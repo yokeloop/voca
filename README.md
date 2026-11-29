@@ -46,29 +46,36 @@ Check the route with `scripts/check-rtc.sh https://voca.priney.com`. The route h
 
 ### 0.2 Audio stand
 
-audiocpp_server on the CPU with Parakeet-TDT 0.6B v3 (speech recognition) and Supertonic 3 (speech synthesis); gates G1 and G2. The result is [bench/report_g1_g2.md](bench/report_g1_g2.md).
+audiocpp_server in two processes: Parakeet-TDT 0.6B v3 (speech recognition) on the CPU at `:8082` (service `audio`) and Qwen3-TTS (speech synthesis) on the GPU at `:8085` (service `tts`, VOCA-55). Gates G1 and G2 measured Parakeet and Supertonic 3, the earlier synthesis; the result is [bench/report_g1_g2.md](bench/report_g1_g2.md).
 
 **audio.cpp.** Release 0.9.4 (`git: f7ac446f 2026-11-04`, `backends: cpu`), build `ubuntu-x64-cpu-portable`: `https://github.com/0xShug0/audio.cpp/releases/download/v0.9.4/audio-v0.9.4-bin-ubuntu-x64-cpu-portable.tar.gz` — sha256 `02756c556d78ccca8040cab6fbc6c7bf57d4f6ed70fe534e8a9e846bab464687`. `scripts/fetch.sh` downloads the archive to `~/Apps/audio.cpp/0.9.4/` and extracts next to it `audiocpp_server` (sha256 `b4c3e9881165ded6fd63b05e8cefcbf7517bb4c364a518e783d51d2f1a29c6dd`), `libggml.so.0`, `libggml-base.so.0` and every `libggml-cpu-*.so` (ggml picks the variant for the CPU at start; the binary finds them through RUNPATH `$ORIGIN`); each file is a `tar:` line in `scripts/SHA256SUMS`. No build from source. `VOCA_AUDIOCPP_BIN` points at `audiocpp_server`.
 
 **Models.** Hugging Face `audio-cpp/audio.cpp-gguf`, revision `6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6`, ready GGUF files (no `audiocpp_gguf` conversion), placed by `scripts/fetch.sh` in `$VOCA_MODELS_DIR/audio-cpp/`:
 
 - `Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-q8_0.gguf` (915 735 760 bytes) — sha256 `6fa498f10f8cb606f041aa9512733cfee842a932359b00b0c45b9b723c4f4f4b`;
-- `Supertonic-3-GGUF/supertonic-3-q8_0.gguf` (454 076 228 bytes) — sha256 `9edd05cf92feab49c6b29721d14c86566459dca7f4a6eeb99306372cdce03697`.
+- `Supertonic-3-GGUF/supertonic-3-q8_0.gguf` (454 076 228 bytes) — sha256 `9edd05cf92feab49c6b29721d14c86566459dca7f4a6eeb99306372cdce03697`; benches only since VOCA-55 («Benches»).
 
-**Server config.** `scripts/server.json` is a template; `scripts/audiocpp.sh` renders it with `envsubst '${VOCA_MODELS_DIR}'` into `.local/server.json`, checks the binary, both model files and the port, then `exec`s `audiocpp_server --config .local/server.json --no-ui`. `envsubst` (gettext) and `jq` are required. The config: `127.0.0.1:8082`, `backend: cpu`, `threads: 6` (measured against llama-server decode in the report), `lazy_load: false`, `max_loaded_models: 2`, `ui: false`, two models:
+**Server config.** `scripts/server.json` is a template; `scripts/audiocpp.sh audio` (or without a mode) renders it with `envsubst '${VOCA_MODELS_DIR} ${VOCA_ROOT} ${VOCA_TTS_PORT}'` into `.local/server.json`, checks `VOCA_AUDIOCPP_BIN`, the model files, the voice samples and the port, then `exec`s `audiocpp_server --config .local/server.json --no-ui`. `envsubst` (gettext) and `jq` are required. The config: `127.0.0.1:8082`, `backend: cpu`, `threads: 6` (measured against llama-server decode in the report), `lazy_load: false`, `max_loaded_models: 1`, `ui: false`, `ui_management: true`, one model:
 
-- `asr` — Parakeet, `mode: offline`: `openai.STT` posts each segment whole, without `stream=true`, and offline mode resamples any input rate;
-- `tts` — Supertonic, `mode: streaming`: `openai.TTS` always asks for `stream_format: "sse"`, which the server accepts only from a streaming model; `default_voice_preset` `F4` (chosen in G2). Voices are `M1…M5`/`F1…F5`; the plugin default `ash` is rejected. Requests send `language: "ru"`; without it Supertonic reads the text as English.
+- `asr` — Parakeet, `mode: offline`: `openai.STT` posts each segment whole, without `stream=true`, and offline mode resamples any input rate.
+
+**TTS process.** `scripts/server-tts.json` is the second template; `scripts/audiocpp.sh tts` renders it with the same `envsubst '${VOCA_MODELS_DIR} ${VOCA_ROOT} ${VOCA_TTS_PORT}'` into `.local/server-tts.json` (the port is a bare number, so the template is valid JSON only after rendering), runs the same checks with `VOCA_AUDIOCPP_CUDA_BIN` and `exec`s it with `LD_LIBRARY_PATH` set to the binary's directory (an earlier value is kept after it). The config: `127.0.0.1:8085` (`VOCA_TTS_PORT`), `backend: cuda`, `threads: 6`, `lazy_load: false`, `max_loaded_models: 1`, `ui: false`, `ui_management: true`, one model:
+
+- `tts` — `qwen3_tts`, `Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf` (sha256 `92641a8022d521efd79a5db45e952589b3f2b781680f9abfcf26f075d37b86c6`), `mode: streaming` (`openai.TTS` always asks for `stream_format: "sse"`, which the server accepts only from a streaming model), `session_options` `{"qwen3_tts.perf_mode": "cuda_perf"}`;
+- the voice is the preset `clone-perf`, also `default_voice_preset`: a clone of `scripts/voices/qwen3-vd-ru-f2.wav` (sha256 `8fb053e59a3a8576f2fd02d33eb5d7ff625712f3b6a2f07b171cf6bb02f8d512`), `reference_text` from `scripts/voices/qwen3-vd-ru-f2.txt`, `options` `{"seed": 42}`; `voice_ref` is `${VOCA_ROOT}/scripts/voices/…`, and `scripts/audiocpp.sh` stops with «образец голоса … не найден» when the file is missing;
+- the agent asks for `clone-perf` at 24000 Hz with `language: "ru"` (`[agent].tts_voice`, `[agent].tts_sample_rate`).
+
+The sample f2 is a copy of phrase 6 of the VoiceDesign run `qvd-norm` (VOCA-54); the same request does not give these bytes again, so the file in the repository is the source ([bench/report_qwen3_tts.md](bench/report_qwen3_tts.md), section 2).
 
 **Fallback quants.** `scripts/SHA256SUMS` also lists `Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-f16.gguf` (sha256 `1720770887bbb6ae633b3375c6ce4b76b3eaff9cd4efd7b890db734cc0adfe80`) and `Supertonic-3-GGUF/supertonic-3-f16.gguf` (sha256 `7a44c47d1f387e4fb163e2eed9615b58470c77e26ac8b2b1a6be49dfb8670899`) from the same revision; the stand does not load them, the report compares them with q8_0.
 
 **G2 result.** Voice `F4`, Supertonic q8_0, the server's 8 inference steps, `language: "ru"`; f16 and 16 steps sounded no different. G2 passes on condition that the text is prepared before TTS. The wiring for 1.1 (two LLM turns: A without thinking, facts or numbers; B with thinking and numbers as words, then stress marks; `tools` always passed) is in [bench/report_g1_g2.md](bench/report_g1_g2.md), section 6.
 
-**Text before TTS.** Supertonic reads digits badly and does not decline numbers, so the reply text is prepared: the LLM writes numbers as words (one line in the system prompt) and ruaccent 1.5.8.3 (`agent/` dependency, with `transformers` kept below 5: with 5 ruaccent fails on words outside its dictionary) places stress marks (U+0301). Its models are Hugging Face `ruaccent/accentuator` at revision `b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855`, 51 files placed by `scripts/fetch.sh` in `$VOCA_MODELS_DIR/ruaccent/accentuator-b78ae5e/`; `bench/tts_pipeline.py` loads them offline (`HF_HUB_OFFLINE=1`). ruaccent imports its rule engine code (`koziev/`) from its own package directory and otherwise downloads it unpinned, so `scripts/ruaccent-setup.sh` verifies the `koziev/` files of that set against `scripts/SHA256SUMS` and links them into the installed package in `agent/.venv`; it is idempotent and has to run again after `agent/.venv` is recreated.
+**Text before TTS.** The agent writes numbers as words (`normalize_numbers` and `spell_digits` in `agent/src/voca/speech/`); a known gap is that numerals are not declined. Since VOCA-55 the agent places no stress marks and cuts no first fragment: livekit's sentence tokenizer splits the reply. ruaccent stays for the benches only. For Supertonic, which reads digits badly and does not decline numbers, the reply text was prepared further: the LLM writes numbers as words (one line in the system prompt) and ruaccent 1.5.8.3 (`agent/` dependency, with `transformers` kept below 5: with 5 ruaccent fails on words outside its dictionary) places stress marks (U+0301). Its models are Hugging Face `ruaccent/accentuator` at revision `b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855`, 51 files placed by `scripts/fetch.sh` in `$VOCA_MODELS_DIR/ruaccent/accentuator-b78ae5e/`; `bench/tts_pipeline.py` loads them offline (`HF_HUB_OFFLINE=1`). ruaccent imports its rule engine code (`koziev/`) from its own package directory and otherwise downloads it unpinned, so `scripts/ruaccent-setup.sh` verifies the `koziev/` files of that set against `scripts/SHA256SUMS` and links them into the installed package in `agent/.venv`; it is idempotent and has to run again after `agent/.venv` is recreated.
 
 **Qwen3-TTS comparison (VOCA-54).** Qwen3-TTS on the GPU against Supertonic F4. The result and the engineer's decisions are in [bench/report_qwen3_tts.md](bench/report_qwen3_tts.md).
 
-- Models, from the same revision `6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6` in `$VOCA_MODELS_DIR/audio-cpp/` (the stand does not load them):
+- Models, from the same revision `6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6` in `$VOCA_MODELS_DIR/audio-cpp/` (the stand's TTS process loads 1.7B-Base q8_0_v2, the others are bench only):
   - `Qwen3-TTS-12Hz-0.6B-Base-GGUF/qwen3-tts-12hz-0.6b-base-q8_0.gguf` (1 991 217 728 bytes), sha256 `c7d0e6c9485a25ae1f6a4c0796f0023230a0051c44cbd2bd05d73770f2cce637`;
   - `Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf` (2 695 186 240 bytes), sha256 `92641a8022d521efd79a5db45e952589b3f2b781680f9abfcf26f075d37b86c6`;
   - `Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf` (2 817 000 064 bytes), sha256 `b86e03d1d2077bbaed157ab7a7fc646c3e309e69afa52c5e1c86b622b4715057`.
@@ -78,7 +85,7 @@ audiocpp_server on the CPU with Parakeet-TDT 0.6B v3 (speech recognition) and Su
   - `libnccl.so.2`, which neither archive carries, comes from the PyPI wheel `nvidia-nccl-cu12` 2.32.3 (a `zip:` line in `scripts/SHA256SUMS`).
 
   The binary's RUNPATH is `/usr/local/cuda/lib64`, so it runs with `LD_LIBRARY_PATH` set to its own directory.
-- Bench server: `bench/server-qwen3.json`, `127.0.0.1:8085`, `backend: cuda`. It holds six entries: `qwen-0.6b`, `qwen-1.7b`, `qwen-vd` and the same three with `-perf` (`cuda_perf`). `max_loaded_models: 1` keeps one model at a time. The voice is a preset: `clone*` for Base, `design*` for VoiceDesign. Render and start it from bash, since `scripts/env.sh` needs `BASH_SOURCE`:
+- Bench server: `bench/server-qwen3.json`, `127.0.0.1:8085`, `backend: cuda`; it shares the port with the stand's `tts`, so stop that first with `scripts/down.sh agent tts`. It holds six entries: `qwen-0.6b`, `qwen-1.7b`, `qwen-vd` and the same three with `-perf` (`cuda_perf`). `max_loaded_models: 1` keeps one model at a time. The voice is a preset: `clone*` for Base, `design*` for VoiceDesign. Render and start it from bash, since `scripts/env.sh` needs `BASH_SOURCE`:
 
   ```sh
   . scripts/env.sh
@@ -92,13 +99,13 @@ audiocpp_server on the CPU with Parakeet-TDT 0.6B v3 (speech recognition) and Su
   - It is generated once by VoiceDesign on a server holding only `qwen-vd`: `jq '.models |= map(select(.id == "qwen-vd"))'` over the rendered config.
   - Request: `curl -fsS http://127.0.0.1:8085/v1/audio/speech -H 'Content-Type: application/json' -d @scripts/voices/qwen3-vd-ru-f.request.json -o scripts/voices/qwen3-vd-ru-f.wav`.
   - Model `qwen-vd`, `seed: 42`. `instruct`: «Спокойный приветливый голос взрослой женщины, чистая литературная русская речь, ровный неторопливый темп, мягкая интонация.» Text: «Здравствуйте. Я ваш голосовой помощник: подскажу ответ, напомню о деле и найду нужную заметку.»
-  - The finalist's voice is the second sample `qwen3-vd-ru-f2.wav`, on the VOCA-55 branch.
+  - The finalist's voice is the second sample `qwen3-vd-ru-f2.wav` («TTS process»).
 - Comparison commands, all `uv run --project agent python bench/tts_ru.py <candidate> --variants ru --tag <tag> --corpus orig|norm|stress …`. The candidate is, for example, `--base-url http://127.0.0.1:8085/v1 --model qwen-1.7b --sample-rate 24000 --voice clone`.
   - `check`, `render [--accent]`, `asr` (Parakeet on :8082), `replies`;
   - `listen` and `blind --tags …` for a person;
   - `bench/tts_pipeline.py --base-url http://127.0.0.1:8085/v1 --model <id> --sample-rate 24000 --voice <preset> --tag <key> chunks`.
 
-**Requirements.** x86_64 Linux; no GPU. Both models load before `/health` answers; `scripts/up.sh audio` waits up to 120 s. The Qwen3-TTS comparison needs an NVIDIA GPU with a driver for CUDA 12.8.
+**Requirements.** x86_64 Linux and an NVIDIA GPU with a driver for CUDA 12.8 (the TTS process and the Qwen3-TTS comparison). Each process loads its model before `/health` answers; `scripts/up.sh audio` and `scripts/up.sh tts` wait up to 120 s each.
 
 **Steps**, from the repository root:
 
@@ -107,12 +114,14 @@ cp .env.example .env
 scripts/fetch.sh
 scripts/fetch.sh --check
 (cd agent && uv sync --locked)
-scripts/ruaccent-setup.sh
 scripts/audiocpp.sh --check
-scripts/up.sh audio
+scripts/up.sh audio tts
 curl http://127.0.0.1:8082/health
-scripts/down.sh audio
+curl http://127.0.0.1:8085/health
+scripts/down.sh tts audio
 ```
+
+`scripts/audiocpp.sh --check` checks both modes, `audio` and then `tts`. `:8082/health` answers `backend: cpu`, `models: 1`; `:8085/health` answers `backend: cuda`, `models: 1`.
 
 **Benches** (server up), the gate details are in [bench/README.md](bench/README.md):
 
@@ -129,9 +138,9 @@ uv run --project agent python bench/tts_pipeline.py chunks
 uv run --project agent python bench/tts_pipeline.py think
 ```
 
-`bench/tts_pipeline.py run` also needs `scripts/up.sh llm` (0.3). A person records the G1 phrases with `bench/stt_ru.py record` and listens with `bench/tts_ru.py listen`, `ab`, `ab2` and `bench/tts_pipeline.py listen`; recordings and synthesis stay in `.local/bench/`. `ab-render`, `ab`, `ab2-render`, `ab2` and `voiceprobe` use Supertonic q8_0 and f16 as two models of one server: `jq '.max_loaded_models = 3 | .models += [(.models[1] | .id = "tts-f16" | .path |= sub("q8_0"; "f16"))]' .local/server.json > .local/bench/server-ab.json` and start `$VOCA_AUDIOCPP_BIN --config .local/bench/server-ab.json --no-ui` instead of `scripts/up.sh audio`.
+`bench/tts_pipeline.py run` also needs `scripts/up.sh llm` (0.3). A person records the G1 phrases with `bench/stt_ru.py record` and listens with `bench/tts_ru.py listen`, `ab`, `ab2` and `bench/tts_pipeline.py listen`; recordings and synthesis stay in `.local/bench/`. Supertonic is no longer the stand's `tts`; the benches that use it (`tts_ru.py` and `tts_pipeline.py` with their defaults `--model tts`, `--voice F4`, `--sample-rate 44100`) take it from `scripts/server.json` of `main` commit `5946937`, the last one with the Supertonic entry: `mode: streaming`, `default_voice_preset` `F4` (chosen in G2; voices are `M1…M5`/`F1…F5`, the plugin default `ash` is rejected), and requests send `language: "ru"`, without which Supertonic reads the text as English. Render it with `git show 5946937:scripts/server.json | envsubst '${VOCA_MODELS_DIR}' >.local/bench/server-supertonic.json` and start `$VOCA_AUDIOCPP_BIN --config .local/bench/server-supertonic.json --no-ui` instead of `scripts/up.sh audio`. `ab-render`, `ab`, `ab2-render`, `ab2` and `voiceprobe` use Supertonic q8_0 and f16 as two models of one server: `jq '.max_loaded_models = 3 | .models += [(.models[1] | .id = "tts-f16" | .path |= sub("q8_0"; "f16"))]' .local/bench/server-supertonic.json > .local/bench/server-ab.json` and start `$VOCA_AUDIOCPP_BIN --config .local/bench/server-ab.json --no-ui` instead. The Supertonic benches that need stress marks also need `scripts/ruaccent-setup.sh` («Text before TTS»).
 
-**Variables** (`.env.example`): `VOCA_AUDIOCPP_BIN`, `VOCA_AUDIOCPP_CUDA_BIN`, plus `VOCA_APPS_DIR` and `VOCA_MODELS_DIR` from 0.1.
+**Variables** (`.env.example`): `VOCA_AUDIOCPP_BIN`, `VOCA_AUDIOCPP_CUDA_BIN`, `VOCA_TTS_PORT`, `VOCA_TTS_URL`, plus `VOCA_APPS_DIR` and `VOCA_MODELS_DIR` from 0.1.
 
 ### 0.3 LLM stand
 
@@ -285,13 +294,12 @@ Host, LiteLLM and Traefik details, and how to revoke the key, live in the owner'
 
 ### 1.1 Agent
 
-The `agent` service is the voice agent: a LiveKit worker (`voca agent start`) that joins the room `voca` when a participant enters and talks in Russian — Silero VAD, STT on audio.cpp, the LLM on llama-server with the `delegate` tool (gives a task to Hermes, [1.3](#13-delegation)), text preparation (numbers, stress, the first short fragment) and Supertonic TTS with voice F4. It needs the whole stand: LiveKit, audio.cpp ([0.2](#02-audio-stand)), llama-server ([0.3](#03-llm-stand)) and the page ([0.1](#01-repository-and-launch)).
+The `agent` service is the voice agent: a LiveKit worker (`voca agent start`) that joins the room `voca` when a participant enters and talks in Russian — Silero VAD, STT on audio.cpp `:8082`, the LLM on llama-server with the `delegate` tool (gives a task to Hermes, [1.3](#13-delegation)), text preparation (numbers as words; no stress marks and no first fragment, livekit's sentence tokenizer splits the reply) and Qwen3-TTS with the voice preset `clone-perf` on the audio.cpp TTS process `:8085`. It needs the whole stand: LiveKit, both audio.cpp processes ([0.2](#02-audio-stand)), llama-server ([0.3](#03-llm-stand)) and the page ([0.1](#01-repository-and-launch)).
 
 **Steps**, from the repository root:
 
 ```sh
 (cd agent && uv sync --locked)
-scripts/ruaccent-setup.sh
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web build
 mkdir -p ~/.voca/instructions && cp instructions.example/*.md ~/.voca/instructions/
@@ -301,7 +309,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8084/
 scripts/down.sh
 ```
 
-`scripts/ruaccent-setup.sh` is needed once per `agent/.venv`: the agent loads ruaccent in prewarm. `scripts/up.sh` without arguments starts `livekit audio llm decision web agent` in that order; `agent` is up when `http://127.0.0.1:8084/` answers `200` (503 until the worker has registered with livekit-server). `scripts/down.sh` stops `agent` first.
+`scripts/up.sh` without arguments starts `livekit audio tts llm decision web agent` in that order; `agent` is up when `http://127.0.0.1:8084/` answers `200` (503 until the worker has registered with livekit-server). `scripts/down.sh` stops `agent` first.
 
 **Talking.** Open `http://127.0.0.1:8083/?device=host`, press «Подключиться» and allow the microphone. The page publishes the microphone with echo cancellation, noise suppression and auto gain, plays the agent, shows the transcript (`вы`/`агент`) and the state («слушает», «думает», «говорит»). «Отключиться» leaves the room. The agent stays in it until livekit-server closes the empty room (`departure_timeout`, 20 s): «Подключиться» within that window returns to the same job and conversation; later the room closes and the next «Подключиться» gets a new job, which lifts the conversation from the session store (`~/.voca/sessions.sqlite3`, [AGENTS.md](AGENTS.md#session-store)): the agent remembers what was said; on every join the page shows the session's last replies (`[session].history_on_join`, 50 by default) and the compaction markers «— контекст сжат —» from the agent's `voca.history` message, then the new ones. A page that joins under another device (a new `?device=`, a private window, cleared storage) is heard at once: the agent relinks its audio to the `user-*` participant that joined when the linked one has left (`relink` in `app/worker.py`).
 
@@ -311,7 +319,7 @@ scripts/down.sh
 
 **Sorter and glue.** While the agent speaks (its current speech has sounded and is not done and not interrupted, a VAD pause included) the sorter stands in `stt_node`: a final transcript judged noise is not passed on, no turn starts, and the paused speech resumes after livekit's `false_interruption_timeout` (2 s, not a VOCA setting). Before the reply's first sound (thinking) a final transcript passes `stt_node` unjudged, so a continuation of an unanswered fragment can be glued. In silence, and for such a transcript, the sorter is asked in `on_user_turn_completed`, and noise ends the turn with `StopResponse`; a reply already judged in `stt_node` is not asked again, and a reply that glues to a fragment is never dropped as noise. Only a reply of at most `[decision].sorter_max_words` (4) words with none of `sorter_keep_words` (нет, не, ни, стоп, да, давай, хватит, стой, подожди, подождите, погоди, замолчи, замолчите, достаточно, тихо) is dropped as noise. Stop commands (хватит, стой, подожди, замолчи, достаточно, тихо…) are keep words, so said during the agent's speech they interrupt it. When the sorter fails or times out (`sorter_timeout_s`, 0.3 s) while the agent speaks, the length threshold decides: a reply of fewer than `sorter_min_words` (2) words without a keep word is dropped; in silence a failure gives an ordinary turn. With `[decision].enabled = false` there is no sorter and no filter. A user fragment the agent did not answer aloud (its reply was interrupted before the first sentence ended) is glued to the next reply when the gap is within `[agent].glue_window_s` (3.0 s): the cancelled turn leaves the context and stays only in the archive. `delegate` waits `[agent].action_silence_s` (0.5 s) of user silence, counted from the end of speech or the last final transcript, whichever is later; when the user spoke again after the last final transcript, it first waits for that speech's final transcript (STT gives it ~0.7–0.9 s after the end of speech), at most 3 s after the end of speech. If the turn is interrupted meanwhile, the task is not sent and the tool answers `"event": "not_sent"`. Measured on the VOCA-46 stand (the 12 questions of the g6 corpus, `bench/report.py`), `[agent].endpointing_min_delay` 0.2 with `preemptive_generation = true` cut the warm `e2e_latency_ms` p50 from 2700 to 1656 ms and p95 from 5066 to 3515 ms against 0.5 and false, so these are the defaults now (in the 0.5/false run the paused reply was not glued because of the `delegate` hold race this task fixed).
 
-**Variables** (`.env.example`, defaults in [AGENTS.md](AGENTS.md#stand-variables)): `VOCA_LIVEKIT_URL`, `VOCA_AUDIO_URL`, `VOCA_LLM_URL`, `VOCA_AGENT_PORT`, `VOCA_STATE_DIR`; the agent's behaviour lives in `~/.voca/config.toml` (`VOCA_CONFIG`, sample `config.example.toml`, [AGENTS.md](AGENTS.md#agent-config)); a one-off override is `VOCA_<SECTION>__<FIELD>`; a broken file stops `scripts/up.sh agent` with the line `конфиг не прочитан`.
+**Variables** (`.env.example`, defaults in [AGENTS.md](AGENTS.md#stand-variables)): `VOCA_LIVEKIT_URL`, `VOCA_AUDIO_URL`, `VOCA_TTS_URL`, `VOCA_LLM_URL`, `VOCA_AGENT_PORT`, `VOCA_STATE_DIR`; the agent's behaviour lives in `~/.voca/config.toml` (`VOCA_CONFIG`, sample `config.example.toml`, [AGENTS.md](AGENTS.md#agent-config)); a one-off override is `VOCA_<SECTION>__<FIELD>`; a broken file stops `scripts/up.sh agent` with the line `конфиг не прочитан`.
 
 **Memory.** `~/.voca/memory.md` (`[memory].path`, `VOCA_MEMORY__PATH`) holds facts about the user; the agent appends it to the instructions under the header «[ПАМЯТЬ — ТОЛЬКО СПРАВКА]» at job start, after an adopted summary and when the instructions change. A missing or empty file means no memory; the file is written by hand and by the memory model ([AGENTS.md](AGENTS.md#agent-memory)). Every `[memory].every_turns` (10) user turns the memory model (`[memory.model]`, `glm-5.3-flash` through LiteLLM, [0.5](#05-litellm-route)) adds, replaces and removes its entries from the new archive messages, within `[memory].max_chars` (2200); its cursor is `~/.voca/memory.state.json`, deleting it makes the next run read the archive from the start ([AGENTS.md](AGENTS.md#agent-memory)).
 
@@ -432,7 +440,7 @@ The pairs are kept in the session snapshot and survive a restart; they are not a
 
 ### 1.4 Model memory
 
-**What it is.** The agent's four models can leave memory and come back without taking the stand down: `llm` (the main llama-server), `decision` (the decision llama-server), `asr` and `tts` (audio.cpp). `llm` and `decision` are processes: unloading stops the service with `scripts/down.sh <service>` and frees all of its VRAM and RSS; loading starts it with `scripts/up.sh <service>` (up to 120 s until `/health`). `asr` and `tts` stay inside the running audio.cpp server: unloading is `POST /v1/tasks/unload_models` with `{"model_ids": [...]}`, loading is `POST /v1/models/load` with the model's `id`, `path`, `family`, `task` and `mode` from `.local/server.json`; audio.cpp accepts an explicit load only with `"ui_management": true` in `scripts/server.json` ([AGENTS.md](AGENTS.md#stand)), otherwise it answers 403. A load of `asr` or `tts` needs the `audio` service running (`scripts/up.sh audio`). The VAD (Silero) and ruaccent live in the agent's process and are not unloaded. CLI, API, the page and the voice tools all call one controller, `ModelControl` (`agent/src/voca/models/control.py`), which reads the state live every time: the pid files `.local/run/<service>.pid`, `/health` of llama-server, `GET /v1/models` of audio.cpp, `nvidia-smi` and `/proc/<pid>/status`.
+**What it is.** The agent's four models can leave memory and come back without taking the stand down: `llm` (the main llama-server), `decision` (the decision llama-server), `asr` and `tts` (two audio.cpp processes). `llm` and `decision` are processes: unloading stops the service with `scripts/down.sh <service>` and frees all of its VRAM and RSS; loading starts it with `scripts/up.sh <service>` (up to 120 s until `/health`). `asr` and `tts` stay inside their running audio.cpp server, `asr` in the process `audio` (`scripts/server.json`, `.local/server.json`) and `tts` in the process `tts` (`scripts/server-tts.json`, `.local/server-tts.json`): unloading is `POST /v1/tasks/unload_models` with `{"model_ids": [...]}`, loading is `POST /v1/models/load` with the model's `id`, `path`, `family`, `task` and `mode`, plus `session_options` when the entry has them (`tts` keeps `cuda_perf` this way), from the rendered config; audio.cpp accepts an explicit load only with `"ui_management": true` in the matching template ([AGENTS.md](AGENTS.md#stand)), otherwise it answers 403. A load of `asr` needs the `audio` service running (`scripts/up.sh audio`), a load of `tts` the `tts` service (`scripts/up.sh tts`). The VAD (Silero) lives in the agent's process and is not unloaded. CLI, API, the page and the voice tools all call one controller, `ModelControl` (`agent/src/voca/models/control.py`), which reads the state live every time: the pid files `.local/run/<service>.pid`, `/health` of llama-server, `GET /v1/models` of audio.cpp, `nvidia-smi` and `/proc/<pid>/status`.
 
 **CLI.** `voca models [status|unload|load] [name…|all]` calls the controller directly and works without `voca web`:
 
@@ -461,7 +469,7 @@ The answer is synchronous: a POST returns when the action has finished (loading 
   {"name": "llm", "service": "llm", "loaded": true, "pid": 4242, "vram_mib": 3788, "ram_mib": 2600},
   {"name": "decision", "service": "decision", "loaded": false, "pid": null, "vram_mib": null, "ram_mib": null},
   {"name": "asr", "service": "audio", "loaded": true, "pid": 4250, "vram_mib": null, "ram_mib": 410},
-  {"name": "tts", "service": "audio", "loaded": true, "pid": 4250, "vram_mib": null, "ram_mib": 410}
+  {"name": "tts", "service": "tts", "loaded": true, "pid": 4262, "vram_mib": 9100, "ram_mib": 1300}
 ]}
 ```
 
@@ -477,7 +485,7 @@ curl -s -X POST https://voca.priney.com/api/models/load
 
 **Security.** There is no authorisation, as with `/api/token`: the API is reachable only inside the tailnet, through Traefik ([0.1](#01-repository-and-launch)).
 
-**Memory figures.** `vram_mib` and `ram_mib` are the memory of the model's process by pid (`nvidia-smi --query-compute-apps`, `VmRSS` of `/proc/<pid>/status`), in MiB. `asr` and `tts` share one audio.cpp process, so both show its pid and the same figures.
+**Memory figures.** `vram_mib` and `ram_mib` are the memory of the model's process by pid (`nvidia-smi --query-compute-apps`, `VmRSS` of `/proc/<pid>/status`), in MiB. `asr` and `tts` each have their own audio.cpp process, so each shows its own pid and figures.
 
 **Page.** The block «Модели» on the page shows every model (`загружена` with VRAM and RAM, or `выгружена`) with «Выгрузить» or «Загрузить», plus «Выгрузить все» and «Загрузить все». It polls `GET /api/models` every 5 s and after every action; while a POST runs the row shows «выгружается…» or «загружается…» and the buttons are off. It needs only `voca web`, not the room.
 

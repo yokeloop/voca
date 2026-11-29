@@ -70,11 +70,15 @@ Scripts:
   server from `.local/bench/server-ab.json`, README 0.2); `soak` needs a
   `render` with the same `--voice`. Global options (VOCA-54):
   - `--model` (TTS model id, default `tts`) and `--sample-rate` (default 44100);
+    these defaults and `--voice F4` are the Supertonic server of the README 0.2
+    «Benches» recipe, not the stand;
   - `--tag` (output subdirectory of `.local/bench/tts/`; empty keeps the G2 paths);
   - `--variants` (a subset of `default,ru`) and `--corpus orig|norm|stress`;
   - `--asr-url` (Parakeet, default :8082).
 
-  Commands for the Qwen3-TTS comparison (`bench/report_qwen3_tts.md`):
+  Commands for the Qwen3-TTS comparison (`bench/report_qwen3_tts.md`; the bench
+  server `bench/server-qwen3.json` and the stand's `tts` do not share `:8085`,
+  so `scripts/down.sh agent tts` comes first):
   - `render --accent` (ruaccent before synthesis);
   - `asr` (Parakeet round-trip of the rendered WAV into `asr.tsv`);
   - `blind --tags T1,T2,… [--numbers 1,2,4] [--name blind]` (for a person: blind listening of rendered tags);
@@ -95,7 +99,9 @@ Scripts:
   needs
   `scripts/ruaccent-setup.sh` once per `agent/.venv`. Global `--voice`
   (default `F4`), `--model` (default `tts`), `--sample-rate` (default 44100)
-  and `--tag` (VOCA-54): with a tag, `chunks` writes `chunks-<tag>.tsv`.
+  and `--tag` (VOCA-54): with a tag, `chunks` writes `chunks-<tag>.tsv`. The
+  defaults are the Supertonic server of the README 0.2 «Benches» recipe, not
+  the stand.
 - `tts_prepare.py` (VOCA-12) — the text path of the agent before TTS: `norm`
   (numbers normalizer against `corpus/tts_ru.txt` → `tts_ru_norm.txt`, no
   models), `run [--omograph turbo3.1]` (`corpus/tts_pipeline.json` and
