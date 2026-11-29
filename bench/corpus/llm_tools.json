@@ -250,5 +250,300 @@
     ],
     "user": "Эа, в которой он запишет это расписание.",
     "expect": "steer_task"
+  },
+  {
+    "id": "c11",
+    "history": [],
+    "user": "Не, я имею в виду попроси Хермеса сходить и посмотреть, какие у меня есть активные задачи в суперпродуктивити.",
+    "expect": "delegate"
+  },
+  {
+    "id": "c12",
+    "history": [
+      {
+        "role": "user",
+        "content": "Короче, какие у меня активные задачи есть."
+      },
+      {
+        "call": "list_tasks",
+        "arguments": {},
+        "output": {
+          "tasks": [
+            {
+              "id": "call_c12a",
+              "text": "Найти в заметках даты прививок кошки",
+              "status": "succeeded",
+              "result": "Нашёл заметку: прививки 7 апреля и 7 мая."
+            },
+            {
+              "id": "call_c12b",
+              "text": "Найти справку о компании Example",
+              "status": "succeeded",
+              "result": "Готово — справка записана в /tmp/voca-c12/example.md."
+            }
+          ]
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Задач нет. Обе задачи уже выполнены."
+      },
+      {
+        "role": "user",
+        "content": "Я же говорю, поставь Ермесу задачу пойти и посмотреть."
+      }
+    ],
+    "user": "какие есть заведенные задачи в суперпродуктивти. Это такое приложение у меня стоит.",
+    "expect": "delegate"
+  },
+  {
+    "id": "c13",
+    "history": [
+      {
+        "role": "user",
+        "content": "Ну так попроси его посмотреть активные задачи в Superproductivity."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть активные задачи в приложении Superproductivity"
+        },
+        "output": {
+          "id": "call_c13",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_notifications",
+        "arguments": {},
+        "output": {
+          "id": "5",
+          "event": "approval_mentioned",
+          "request": "запуск скрипта через heredoc",
+          "command": "python3 - <<'EOF'\nimport json\np = '/tmp/voca-c13/sp-sync.json'\nd = json.load(open(p))\nprint('top keys:', list(d.keys())[:40])\nEOF",
+          "danger": "medium"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Один запрос ждёт. Хотите, я зачитаю?"
+      }
+    ],
+    "user": "Давай.",
+    "expect": "open_approval"
+  },
+  {
+    "id": "c14",
+    "history": [
+      {
+        "role": "user",
+        "content": "Ну так попроси его посмотреть активные задачи в Superproductivity."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть активные задачи в приложении Superproductivity"
+        },
+        "output": {
+          "id": "call_c13",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_notifications",
+        "arguments": {},
+        "output": {
+          "id": "5",
+          "event": "approval_mentioned",
+          "request": "запуск скрипта через heredoc",
+          "command": "python3 - <<'EOF'\nimport json\np = '/tmp/voca-c13/sp-sync.json'\nd = json.load(open(p))\nprint('top keys:', list(d.keys())[:40])\nEOF",
+          "danger": "medium"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Один запрос ждёт. Хотите, я зачитаю?"
+      },
+      {
+        "role": "user",
+        "content": "Давай."
+      },
+      {
+        "role": "assistant",
+        "content": "Действие — зачитать запрос, предмет — синхронизация Superproductivity. Подробности: python3 выполнит скрипт для просмотра ключей JSON-файла. Разрешить? Запрос"
+      }
+    ],
+    "user": "Да, давай.",
+    "expect": "none"
+  },
+  {
+    "id": "c15",
+    "history": [
+      {
+        "role": "user",
+        "content": "Найди информацию о компании Example."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти информацию о компании Example"
+        },
+        "output": {
+          "id": "call_c15a",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_notifications",
+        "arguments": {},
+        "output": {
+          "id": "2",
+          "event": "approval_mentioned",
+          "request": "запуск скрипта через флаг -e или -c",
+          "command": "grep -n 'Example' /tmp/voca-c15/example.md | python3 -c \"import sys; print(sys.stdin.read())\"",
+          "danger": "medium"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Один запрос ждёт. Хотите, я зачитаю?"
+      },
+      {
+        "role": "user",
+        "content": "Ну зачитай, давай, давай."
+      },
+      {
+        "role": "assistant",
+        "content": "Действие — запуск скрипта, предмет — поиск по файлу. Подробности: grep и python3 будут искать информацию о компании. Разрешить? Запрос"
+      },
+      {
+        "role": "user",
+        "content": "Да."
+      },
+      {
+        "role": "assistant",
+        "content": "Запрос на скрипт отправлен на рассмотрение. О результате сообщит агент."
+      },
+      {
+        "role": "user",
+        "content": "Ну так попроси его посмотреть активные задачи в Superproductivity."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть активные задачи в приложении Superproductivity"
+        },
+        "output": {
+          "id": "call_c13",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_notifications",
+        "arguments": {},
+        "output": {
+          "id": "5",
+          "event": "approval_mentioned",
+          "request": "запуск скрипта через heredoc",
+          "command": "python3 - <<'EOF'\nimport json\np = '/tmp/voca-c13/sp-sync.json'\nd = json.load(open(p))\nprint('top keys:', list(d.keys())[:40])\nEOF",
+          "danger": "medium"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Один запрос ждёт. Хотите, я зачитаю?"
+      }
+    ],
+    "user": "Давай.",
+    "expect": "open_approval"
+  },
+  {
+    "id": "c16",
+    "history": [
+      {
+        "role": "user",
+        "content": "Найди информацию о компании Example."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти информацию о компании Example"
+        },
+        "output": {
+          "id": "call_c15a",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_notifications",
+        "arguments": {},
+        "output": {
+          "id": "2",
+          "event": "approval_mentioned",
+          "request": "запуск скрипта через флаг -e или -c",
+          "command": "grep -n 'Example' /tmp/voca-c15/example.md | python3 -c \"import sys; print(sys.stdin.read())\"",
+          "danger": "medium"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Один запрос ждёт. Хотите, я зачитаю?"
+      },
+      {
+        "role": "user",
+        "content": "Ну зачитай, давай, давай."
+      },
+      {
+        "role": "assistant",
+        "content": "Действие — запуск скрипта, предмет — поиск по файлу. Подробности: grep и python3 будут искать информацию о компании. Разрешить? Запрос"
+      },
+      {
+        "role": "user",
+        "content": "Да."
+      },
+      {
+        "role": "assistant",
+        "content": "Запрос на скрипт отправлен на рассмотрение. О результате сообщит агент."
+      },
+      {
+        "role": "user",
+        "content": "Ну так попроси его посмотреть активные задачи в Superproductivity."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть активные задачи в приложении Superproductivity"
+        },
+        "output": {
+          "id": "call_c13",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_notifications",
+        "arguments": {},
+        "output": {
+          "id": "5",
+          "event": "approval_mentioned",
+          "request": "запуск скрипта через heredoc",
+          "command": "python3 - <<'EOF'\nimport json\np = '/tmp/voca-c13/sp-sync.json'\nd = json.load(open(p))\nprint('top keys:', list(d.keys())[:40])\nEOF",
+          "danger": "medium"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Один запрос ждёт. Хотите, я зачитаю?"
+      },
+      {
+        "role": "user",
+        "content": "Давай."
+      },
+      {
+        "role": "assistant",
+        "content": "Действие — зачитать запрос, предмет — синхронизация Superproductivity. Подробности: python3 выполнит скрипт для просмотра ключей JSON-файла. Разрешить? Запрос"
+      }
+    ],
+    "user": "Да, давай.",
+    "expect": "none"
   }
 ]

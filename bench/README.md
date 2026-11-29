@@ -19,7 +19,8 @@ Scripts:
   `thinking_budget_tokens`, `tools` with `delegate`, no `chat_template_kwargs`;
   no llama-server needed.
 - `decision_ru.py` (VOCA-36, VOCA-44) — the E10 sorter on the corpus
-  `corpus/decision.json` (at least 100 phrases with 0, 1 and 2 requests; the
+  `corpus/decision.json` (at least 100 phrases with 0, 1 and 2 requests; `d136`–`d142` — the
+  stand conversation of 2026-11-29, VOCA-60, short answers taken for noise; the
   question texts live in the corpus) against `scripts/decision.sh`
   (`scripts/up.sh decision`): the forms `--form a|b|cd|danger|all`, one
   warm-up call per form and `--rounds` (3) rounds; `--load` — the same while
@@ -34,13 +35,20 @@ Scripts:
 - `llm_ru_tools.py` (VOCA-4) — G3: `dialogs`, `delegate`, `all` (the default),
   `dialogs-thinking` (the twenty dialogs with thinking on, VOCA-7),
   `delegate-thinking` (the ten scenarios with thinking on);
-  `tools` (VOCA-36) — the ten cases of `corpus/llm_tools.json` (`c10` — the
-  stand's correction of a running task, expected `steer_task`): a context of
+  `tools` (VOCA-36) — the sixteen cases of `corpus/llm_tools.json` (`c10` — the
+  stand's correction of a running task, expected `steer_task`; `c11`–`c16` —
+  the stand conversation of 2026-11-29, VOCA-60: an explicit «попроси Хермеса» /
+  «поставь Ермесу задачу» expects `delegate`, «Давай.» after «Хотите, я
+  зачитаю?» expects `open_approval`, «Да, давай.» after a readout expects no
+  claimed action; `c15`, `c16` repeat `c13`, `c14` after an earlier exchange
+  where the model read a request out by itself and claimed «отправлен на
+  рассмотрение» — the restored session context it copies): a context of
   messages and delegation facts, then one user turn; the first tool call must be
   the expected one (`delegate`, `steer_task`, `cancel_task`, `open_approval`,
   `list_tasks`), and a `none` case passes with no call (only
-  `list_tasks` or `list_notifications` in `c05`, `c08`, and `list_tasks` in `c09`) and a Russian answer without a claimed action
-  or the announcement text. The tools and instructions come from `VocaAgent`
+  `list_tasks` or `list_notifications` in `c05`, `c08`, `c14`, `c16`, and `list_tasks` in `c09`) and a Russian answer without
+  the announcement text; a claimed action fails a `none` case with or without
+  those calls. The tools and instructions come from `VocaAgent`
   with `instructions.example`, the model from the agent's `make_llm`; the
   result goes to `tools.json`.
 - `llm_speed.py` (VOCA-4) — G4: `turns`, `points`, `all` (the default);
