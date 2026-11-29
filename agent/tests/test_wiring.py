@@ -23,6 +23,7 @@ from voca.app.wiring import (
     make_decider,
     make_llm,
     make_memory_model,
+    make_stt,
     make_summarizer,
     make_tts,
 )
@@ -30,6 +31,7 @@ from voca.app.worker import run, server_options
 from voca.config import Settings
 from voca.conversation.compaction import Limits
 from voca.conversation.verdict import DecisionFailure
+from voca.speech.fragments import FirstFragmentTokenizer
 from voca.speech.prepare import Prepared
 from voca.telemetry.jsonl import JsonlLog
 
@@ -44,7 +46,6 @@ def test_build_session_options() -> None:
             session = build_session(
                 settings,
                 vad=vad,
-                stress=lambda text: text,
                 executor=executor,
                 on_prepared=lambda text, prepared, ms: None,
             )
@@ -80,17 +81,18 @@ def test_prepared_tts_body() -> None:
 
     async def speech(request: web.Request) -> web.Response:
         bodies.append(await request.json())
-        return web.Response(body=bytes(4410 * 2), content_type="audio/pcm")
+        return web.Response(body=bytes(2400 * 2), content_type="audio/pcm")
 
     async def main() -> None:
         app = web.Application()
         app.router.add_post("/v1/audio/speech", speech)
         async with TestServer(app, host="127.0.0.1") as server:
-            settings = Settings(audio_url=str(server.make_url("/v1")))
+            settings = Settings(
+                audio_url="http://127.0.0.1:9/v1", tts_url=str(server.make_url("/v1"))
+            )
             with ThreadPoolExecutor(max_workers=1) as executor:
                 adapter = make_tts(
                     settings,
-                    lambda text: text,
                     executor,
                     lambda text, prepared, ms: calls.append((text, prepared, ms)),
                 )
@@ -103,10 +105,42 @@ def test_prepared_tts_body() -> None:
     assert len(bodies) == 1
     body = bodies[0]
     assert body["language"] == "ru"
-    assert body["voice"] == "F4"
+    assert body["voice"] == "clone-perf"
     assert not any(char.isdigit() for char in body["input"])
     assert len(calls) == 1
     assert calls[0][1].leftover_digits == 0
+
+
+def test_stt_and_tts_urls() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    async def speech(request: web.Request) -> web.Response:
+        bodies.append(await request.json())
+        return web.Response(body=bytes(2400 * 2), content_type="audio/pcm")
+
+    async def main() -> None:
+        app = web.Application()
+        app.router.add_post("/v1/audio/speech", speech)
+        async with TestServer(app, host="127.0.0.1") as server:
+            settings = Settings(
+                audio_url="http://127.0.0.1:9/v1", tts_url=str(server.make_url("/v1"))
+            )
+            stt_adapter = make_stt(settings, silero.VAD.load(min_silence_duration=0.3))
+            assert stt_adapter.wrapped_stt.provider == "127.0.0.1:9"
+            with ThreadPoolExecutor(max_workers=1) as executor:
+                adapter = make_tts(settings, executor, lambda text, prepared, ms: None)
+                assert adapter.sample_rate == 24000
+                assert not isinstance(
+                    adapter._sentence_tokenizer, FirstFragmentTokenizer
+                )
+                async with adapter.synthesize("Привет.") as stream:
+                    async for _ in stream:
+                        pass
+                await adapter.aclose()
+
+    asyncio.run(main())
+    assert len(bodies) == 1
+    assert bodies[0]["voice"] == "clone-perf"
 
 
 def test_server_options() -> None:

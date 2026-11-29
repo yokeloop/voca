@@ -50,7 +50,7 @@ f566d505c942662deb30c60e54d6cdb148181840a016933de48b573d11d31a90  apps/audio.cpp
 2f10f7e17f6c2fed62931c192a6a1601bca72e2f75e35ee46cb8972a4d29042c  apps/audio.cpp/0.9.4/libggml-cpu-x64.so  tar:audio-v0.9.4-bin-ubuntu-x64-cpu-portable.tar.gz
 cf892ea22d6bc6932905728cf61ab0753780f1181c8eeb1f441cbf68ad5b2e99  apps/audio.cpp/0.9.4/libggml-cpu-zen4.so  tar:audio-v0.9.4-bin-ubuntu-x64-cpu-portable.tar.gz
 c49d529d031df33c2b015c7e69c28da38cfefff35e762f0822126579b6446e87  apps/audio.cpp/0.9.4/libggml.so.0  tar:audio-v0.9.4-bin-ubuntu-x64-cpu-portable.tar.gz
-# audio.cpp 0.9.4 CUDA 12.8 build: the Qwen3-TTS bench server on :8085 (VOCA-54); Parakeet stays on the CPU build above.
+# audio.cpp 0.9.4 CUDA 12.8 build: the stand's TTS process on :8085 (scripts/server-tts.json, VOCA-55) and the Qwen3-TTS bench server; Parakeet stays on the CPU build above.
 5b6708aa781a8a7b08d506abc6104ff9e642cb33c4271c768e81205c4c8df686  apps/audio.cpp/0.9.4-cuda12.8/audio-v0.9.4-bin-ubuntu-x64-cuda12.8-colab.tar.gz  https://github.com/0xShug0/audio.cpp/releases/download/v0.9.4/audio-v0.9.4-bin-ubuntu-x64-cuda12.8-colab.tar.gz
 48ab6515a4a924c128309bdeebed10c8e6a647f0399e66d46c986c6ba4e7c50f  apps/audio.cpp/0.9.4-cuda12.8/audio-v0.9.4-cudart-ubuntu-x64-cuda12.8.tar.gz  https://github.com/0xShug0/audio.cpp/releases/download/v0.9.4/audio-v0.9.4-cudart-ubuntu-x64-cuda12.8.tar.gz
 3a0893aeef3f44785301b2b93fcae568cf9a4951f815363161835a602a6ce22b  apps/audio.cpp/0.9.4-cuda12.8/audiocpp_server  tar:audio-v0.9.4-bin-ubuntu-x64-cuda12.8-colab.tar.gz
@@ -66,7 +66,7 @@ a23d2e3e47ad7f8987ac73eb04a373d6d40cfbb3a7a5bf41a9e0e8434817559b  apps/audio.cpp
 # G2 fallback: Supertonic 3 f16, compared against q8_0 in bench/tts_ru.py ab.
 7a44c47d1f387e4fb163e2eed9615b58470c77e26ac8b2b1a6be49dfb8670899  models/audio-cpp/Supertonic-3-GGUF/supertonic-3-f16.gguf  https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/Supertonic-3-GGUF/supertonic-3-f16.gguf
 1720770887bbb6ae633b3375c6ce4b76b3eaff9cd4efd7b890db734cc0adfe80  models/audio-cpp/Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-f16.gguf  https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/Parakeet-TDT-0.6B-v3-GGUF/parakeet-tdt-0.6b-v3-f16.gguf
-# E9 (VOCA-54): Qwen3-TTS Q8 candidates, compared in bench/report_qwen3_tts.md; the stand does not load them.
+# E9 (VOCA-54): Qwen3-TTS Q8 candidates, compared in bench/report_qwen3_tts.md; the stand loads 1.7B-Base q8_0_v2 (scripts/server-tts.json, VOCA-55), the others are bench only.
 c7d0e6c9485a25ae1f6a4c0796f0023230a0051c44cbd2bd05d73770f2cce637  models/audio-cpp/Qwen3-TTS-12Hz-0.6B-Base-GGUF/qwen3-tts-12hz-0.6b-base-q8_0.gguf  https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/Qwen3-TTS-12Hz-0.6B-Base-GGUF/qwen3-tts-12hz-0.6b-base-q8_0.gguf
 92641a8022d521efd79a5db45e952589b3f2b781680f9abfcf26f075d37b86c6  models/audio-cpp/Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf  https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf
 b86e03d1d2077bbaed157ab7a7fc646c3e309e69afa52c5e1c86b622b4715057  models/audio-cpp/Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf  https://huggingface.co/audio-cpp/audio.cpp-gguf/resolve/6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6/Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf

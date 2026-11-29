@@ -15,8 +15,8 @@ thinking_budget = 128
 # repeat_penalty = …
 
 [agent]
-# Supertonic voice of the agent.
-tts_voice = "F4"
+# Qwen3-TTS voice preset of the agent: a preset of scripts/server-tts.json (clone of scripts/voices/qwen3-vd-ru-f2.wav).
+tts_voice = "clone-perf"
 # Silence in seconds that ends speech for Silero VAD.
 vad_min_silence = 0.3
 # Seconds of user speech that interrupt the agent; G5 tunes it.
