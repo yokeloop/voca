@@ -86,14 +86,22 @@ class ModelControl:
     @classmethod
     def from_settings(cls, settings: Settings) -> "ModelControl":
         root = settings.models.root
-        server = AudioServer(
-            settings.audio_url.rstrip("/"), "audio", root / ".local" / "server.json"
-        )
         return cls(
             root=root,
             llm_url=settings.llm_url.rstrip("/").removesuffix("/v1"),
             decision_url=settings.decision.url.rstrip("/"),
-            audio={"asr": server, "tts": server},
+            audio={
+                "asr": AudioServer(
+                    settings.audio_url.rstrip("/"),
+                    "audio",
+                    root / ".local" / "server.json",
+                ),
+                "tts": AudioServer(
+                    settings.tts_url.rstrip("/"),
+                    "tts",
+                    root / ".local" / "server-tts.json",
+                ),
+            },
         )
 
     def _service(self, name: str) -> str:
@@ -235,7 +243,8 @@ class ModelControl:
         if response.status_code == 403:
             raise ModelError(
                 "audiocpp отказал в загрузке (403): нужен "
-                '"ui_management": true в scripts/server.json, перезапуск audio'
+                f'"ui_management": true в scripts/{server.config.name}, '
+                f"перезапуск {server.service}"
             )
         if response.status_code != 200:
             raise ModelError(
