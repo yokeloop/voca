@@ -54,3 +54,11 @@ def test_prepare_maps_rejected_quotes() -> None:
     assert prepare("«Ёлка» и \"дом\" и 'сад' и ’").text == (
         "«Ёлка» и \"дом\" и 'сад' и ’"
     )
+
+
+def test_prepare_numbers_as_words_without_stress() -> None:
+    text = prepare("Через 5 минут, в 2024 году — 3 задачи.").text
+    assert (
+        text == "Через пять минут, в две тысячи двадцать четвёртом году — три задачи."
+    )
+    assert "́" not in text
