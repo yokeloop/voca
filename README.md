@@ -138,7 +138,7 @@ uv run --project agent python bench/tts_pipeline.py chunks
 uv run --project agent python bench/tts_pipeline.py think
 ```
 
-`bench/tts_pipeline.py run` also needs `scripts/up.sh llm` (0.3). A person records the G1 phrases with `bench/stt_ru.py record` and listens with `bench/tts_ru.py listen`, `ab`, `ab2` and `bench/tts_pipeline.py listen`; recordings and synthesis stay in `.local/bench/`. Supertonic is no longer the stand's `tts`; the benches that use it (`tts_ru.py` and `tts_pipeline.py` with their defaults `--model tts`, `--voice F4`, `--sample-rate 44100`) take it from `scripts/server.json` of `main` commit `5946937`, the last one with the Supertonic entry: `mode: streaming`, `default_voice_preset` `F4` (chosen in G2; voices are `M1…M5`/`F1…F5`, the plugin default `ash` is rejected), and requests send `language: "ru"`, without which Supertonic reads the text as English. Render it with `git show 5946937:scripts/server.json | envsubst '${VOCA_MODELS_DIR}' >.local/bench/server-supertonic.json` and start `$VOCA_AUDIOCPP_BIN --config .local/bench/server-supertonic.json --no-ui` instead of `scripts/up.sh audio`. `ab-render`, `ab`, `ab2-render`, `ab2` and `voiceprobe` use Supertonic q8_0 and f16 as two models of one server: `jq '.max_loaded_models = 3 | .models += [(.models[1] | .id = "tts-f16" | .path |= sub("q8_0"; "f16"))]' .local/bench/server-supertonic.json > .local/bench/server-ab.json` and start `$VOCA_AUDIOCPP_BIN --config .local/bench/server-ab.json --no-ui` instead. The Supertonic benches that need stress marks also need `scripts/ruaccent-setup.sh` («Text before TTS»).
+`bench/tts_pipeline.py run` also needs `scripts/up.sh llm` (0.3). A person records the G1 phrases with `bench/stt_ru.py record` and listens with `bench/tts_ru.py listen`, `ab`, `ab2` and `bench/tts_pipeline.py listen`; recordings and synthesis stay in `.local/bench/`. Supertonic is no longer the stand's `tts`; the benches that use it (`tts_ru.py` and `tts_pipeline.py` with their defaults `--model tts`, `--voice F4`, `--sample-rate 44100`, `tts_prepare.py render` with F4 and `audio_parallel.py` with F1, all on `:8082`) take it from `scripts/server.json` of `main` commit `5946937`, the last one with the Supertonic entry: `mode: streaming`, `default_voice_preset` `F4` (chosen in G2; voices are `M1…M5`/`F1…F5`, the plugin default `ash` is rejected), and requests send `language: "ru"`, without which Supertonic reads the text as English. Render it with `git show 5946937:scripts/server.json | envsubst '${VOCA_MODELS_DIR}' >.local/bench/server-supertonic.json` and start `$VOCA_AUDIOCPP_BIN --config .local/bench/server-supertonic.json --no-ui` instead of `scripts/up.sh audio`. `ab-render`, `ab`, `ab2-render`, `ab2` and `voiceprobe` use Supertonic q8_0 and f16 as two models of one server: `jq '.max_loaded_models = 3 | .models += [(.models[1] | .id = "tts-f16" | .path |= sub("q8_0"; "f16"))]' .local/bench/server-supertonic.json > .local/bench/server-ab.json` and start `$VOCA_AUDIOCPP_BIN --config .local/bench/server-ab.json --no-ui` instead. The Supertonic benches that need stress marks also need `scripts/ruaccent-setup.sh` («Text before TTS»).
 
 **Variables** (`.env.example`): `VOCA_AUDIOCPP_BIN`, `VOCA_AUDIOCPP_CUDA_BIN`, `VOCA_TTS_PORT`, `VOCA_TTS_URL`, plus `VOCA_APPS_DIR` and `VOCA_MODELS_DIR` from 0.1.
 
@@ -340,7 +340,7 @@ scripts/down.sh
 - retries: STT and TTS 1, LLM 0, connection timeout 5 s;
 - a component returns to `ok` after its first successful call;
 - a series of failures does not close the session;
-- audio.cpp serves both STT and TTS, so `scripts/down.sh audio` takes both down.
+- STT and TTS run in two audio.cpp processes: `audio` (`:8082`) is STT, `tts` (`:8085`) is TTS; `scripts/down.sh audio` takes down only STT, `scripts/down.sh tts` only TTS.
 
 **Page.** The indicator `STT · LLM · TTS · инструкции`, the error line, the `voca.cards` (`state`, `task`, `tasks`) and `voca.history` channels and the task cards ([AGENTS.md](AGENTS.md#client-channel)). After a disconnect the user did not ask for (a livekit restart, the network) the page reconnects by itself: after 1, 2, 4, 8, then every 15 s, until «Отключиться» is pressed. The page does not reconnect when the server removes the participant or the same device joins from another tab (`DUPLICATE_IDENTITY`, `PARTICIPANT_REMOVED`); the error line then shows «отключено сервером: <reason>». On load the page waits for «Подключиться».
 
@@ -469,7 +469,7 @@ The answer is synchronous: a POST returns when the action has finished (loading 
   {"name": "llm", "service": "llm", "loaded": true, "pid": 4242, "vram_mib": 3788, "ram_mib": 2600},
   {"name": "decision", "service": "decision", "loaded": false, "pid": null, "vram_mib": null, "ram_mib": null},
   {"name": "asr", "service": "audio", "loaded": true, "pid": 4250, "vram_mib": null, "ram_mib": 410},
-  {"name": "tts", "service": "tts", "loaded": true, "pid": 4262, "vram_mib": 9100, "ram_mib": 1300}
+  {"name": "tts", "service": "tts", "loaded": true, "pid": 4262, "vram_mib": 1864, "ram_mib": 1300}
 ]}
 ```
 
@@ -485,7 +485,7 @@ curl -s -X POST https://voca.priney.com/api/models/load
 
 **Security.** There is no authorisation, as with `/api/token`: the API is reachable only inside the tailnet, through Traefik ([0.1](#01-repository-and-launch)).
 
-**Memory figures.** `vram_mib` and `ram_mib` are the memory of the model's process by pid (`nvidia-smi --query-compute-apps`, `VmRSS` of `/proc/<pid>/status`), in MiB. `asr` and `tts` each have their own audio.cpp process, so each shows its own pid and figures.
+**Memory figures.** `vram_mib` and `ram_mib` are the memory of the model's process by pid (`nvidia-smi --query-compute-apps`, `VmRSS` of `/proc/<pid>/status`), in MiB. `asr` and `tts` each have their own audio.cpp process, so each shows its own pid and figures. In the example above only the `tts` `vram_mib` is measured (1864 MiB after load, [bench/report_qwen3_tts.md](bench/report_qwen3_tts.md), section 9); the other numbers are illustrative.
 
 **Page.** The block «Модели» on the page shows every model (`загружена` with VRAM and RAM, or `выгружена`) with «Выгрузить» or «Загрузить», plus «Выгрузить все» and «Загрузить все». It polls `GET /api/models` every 5 s and after every action; while a POST runs the row shows «выгружается…» or «загружается…» and the buttons are off. It needs only `voca web`, not the room.
 
