@@ -16,6 +16,7 @@ from voca.models.model import (
     UnknownModel,
     audio_loaded,
     load_body,
+    model_line,
     parse_gpu,
     parse_rss,
     resolve,
@@ -277,3 +278,12 @@ def test_up_sh_failure(tmp_path: Path) -> None:
 def test_from_settings_audio_from_audio_url() -> None:
     control = ModelControl.from_settings(Settings(audio_url="http://h:9/v1/"))
     assert control.audio["asr"].url == control.audio["tts"].url == "http://h:9/v1"
+
+
+def test_model_line() -> None:
+    assert model_line(ModelState("llm", "llm", True, 11, 3788, 2600)) == (
+        "llm\tloaded\tpid 11\tvram 3788 MiB\tram 2600 MiB"
+    )
+    assert model_line(ModelState("tts", "audio", False, None, None, None)) == (
+        "tts\tunloaded\tpid -\tvram - MiB\tram - MiB"
+    )

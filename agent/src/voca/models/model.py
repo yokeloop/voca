@@ -47,6 +47,14 @@ def view(states: Sequence[ModelState]) -> dict[str, object]:
     return {"models": [asdict(state) for state in states]}
 
 
+def model_line(state: ModelState) -> str:
+    return (
+        f"{state.name}\t{'loaded' if state.loaded else 'unloaded'}"
+        f"\tpid {state.pid or '-'}\tvram {state.vram_mib or '-'} MiB"
+        f"\tram {state.ram_mib or '-'} MiB"
+    )
+
+
 def parse_gpu(text: str) -> dict[int, int]:
     gpu: dict[int, int] = {}
     for line in text.splitlines():

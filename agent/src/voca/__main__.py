@@ -138,6 +138,36 @@ async def bench_delegate(settings: Settings, args: argparse.Namespace) -> int:
         repo.close()
 
 
+async def models_command(settings: Settings, args: argparse.Namespace) -> int:
+    from voca.models.control import ModelControl
+    from voca.models.model import ModelError, UnknownModel, model_line, resolve
+
+    if args.action != "status" and not args.names:
+        print("voca models: назовите модели или all", file=sys.stderr)
+        return 2
+    try:
+        names = resolve(args.names)
+    except UnknownModel as error:
+        print(f"voca models: {error}", file=sys.stderr)
+        return 2
+    control = ModelControl.from_settings(settings)
+    code = 0
+    try:
+        if args.action == "unload":
+            states = await control.unload(names)
+        elif args.action == "load":
+            states = await control.load(names)
+        else:
+            states = await control.status(names)
+    except ModelError as error:
+        print(f"voca models: {error}", file=sys.stderr)
+        states = await control.status(names)
+        code = 1
+    for state in states:
+        print(model_line(state))
+    return code
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(prog="voca")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -158,6 +188,13 @@ def main() -> None:
     delegate.add_argument("--recover", action="store_true")
     delegate.add_argument("--timeout", type=float)
     delegate.add_argument("--approve", choices=["once", "deny"])
+    models = commands.add_parser(
+        "models", help="show, unload and load the agent's models"
+    )
+    models.add_argument(
+        "action", nargs="?", default="status", choices=["status", "unload", "load"]
+    )
+    models.add_argument("names", nargs="*")
     args = parser.parse_args()
     if args.command == "agent":
         from voca.app.worker import run
@@ -175,6 +212,16 @@ def main() -> None:
             sys.exit(2)
         archive_search(settings.session.path, args.query, args.limit)
         return
+    if args.command == "models":
+        try:
+            settings = Settings()
+        except ValueError as error:
+            print(
+                f"voca models: конфиг не прочитан ({config_path()}): {error}",
+                file=sys.stderr,
+            )
+            sys.exit(2)
+        sys.exit(asyncio.run(models_command(settings, args)))
     if args.command == "bench":
         try:
             settings = Settings()
