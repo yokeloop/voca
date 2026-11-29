@@ -236,7 +236,9 @@ class ModelControl:
             raise ModelError(f"{server.config} не читается: {error}") from None
         try:
             response = await client.post(
-                f"{server.url}/models/load", json=load_body(config, name), timeout=60
+                f"{server.url}/models/load",
+                json=load_body(config, name, server.config.name),
+                timeout=60,
             )
         except httpx.HTTPError as error:
             raise ModelError(f"{name}: загрузка не удалась: {error}") from None

@@ -87,12 +87,12 @@ def audio_loaded(body: object) -> dict[str, bool]:
     return loaded
 
 
-def load_body(config: object, model_id: str) -> dict[str, object]:
+def load_body(config: object, model_id: str, config_name: str) -> dict[str, object]:
     models = config.get("models") if isinstance(config, dict) else None
     for entry in models if isinstance(models, list) else []:
         if isinstance(entry, dict) and entry.get("id") == model_id:
             return {field: entry[field] for field in LOAD_FIELDS if field in entry}
-    raise ModelError(f"{model_id} нет в server.json")
+    raise ModelError(f"{model_id} нет в {config_name}")
 
 
 class Models(Protocol):

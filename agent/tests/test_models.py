@@ -100,7 +100,7 @@ def test_audio_loaded() -> None:
 
 
 def test_load_body() -> None:
-    assert load_body(SERVER_TTS_JSON, "tts") == {
+    assert load_body(SERVER_TTS_JSON, "tts", "server-tts.json") == {
         "id": "tts",
         "path": "/m/qwen3.gguf",
         "family": "qwen3_tts",
@@ -108,9 +108,11 @@ def test_load_body() -> None:
         "mode": "streaming",
         "session_options": {"qwen3_tts.perf_mode": "cuda_perf"},
     }
-    assert "session_options" not in load_body(SERVER_JSON, "asr")
+    assert "session_options" not in load_body(SERVER_JSON, "asr", "server.json")
     with pytest.raises(ModelError, match="vad нет в server.json"):
-        load_body(SERVER_JSON, "vad")
+        load_body(SERVER_JSON, "vad", "server.json")
+    with pytest.raises(ModelError, match="asr нет в server-tts.json"):
+        load_body(SERVER_TTS_JSON, "asr", "server-tts.json")
 
 
 def test_view() -> None:
@@ -280,8 +282,8 @@ def test_load_order_and_up_sh(tmp_path: Path) -> None:
     posts = [r for r in env.requests if r.method == "POST"]
     assert [r.url.path for r in posts] == ["/v1/models/load", "/v1/models/load"]
     assert [json.loads(r.content) for r in posts] == [
-        load_body(SERVER_JSON, "asr"),
-        load_body(SERVER_JSON, "tts"),
+        load_body(SERVER_JSON, "asr", "server.json"),
+        load_body(SERVER_JSON, "tts", "server.json"),
     ]
 
 
@@ -302,7 +304,9 @@ def test_tts_on_its_own_server(tmp_path: Path) -> None:
     asyncio.run(control.load(["tts"]))
     posts = [r for r in env.requests if r.method == "POST"]
     assert [(r.url.host, r.url.path) for r in posts] == [("tts", "/v1/models/load")]
-    assert json.loads(posts[0].content) == load_body(SERVER_TTS_JSON, "tts")
+    assert json.loads(posts[0].content) == load_body(
+        SERVER_TTS_JSON, "tts", "server-tts.json"
+    )
     states = asyncio.run(control.status(["asr", "tts"]))
     assert [(state.service, state.pid) for state in states] == [
         ("audio", 13),
