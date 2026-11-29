@@ -89,6 +89,7 @@ from voca.delegation.ports import (
     Unavailable,
 )
 from voca.delegation.service import DelegationService
+from voca.models.model import ModelError, Models, UnknownModel, resolve, view
 from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
 
@@ -119,6 +120,11 @@ APPROVAL_GONE = "Запрос подтверждения уже не актив�
 APPROVAL_FAILED = "Не удалось передать подтверждение"
 REQUEST_UNKNOWN = "Нет такого запроса"
 REQUEST_AMBIGUOUS = "Неясно, какой запрос: назовите id из list_notifications"
+MODELS_UNAVAILABLE = "Управление моделями недоступно"
+MODEL_UNKNOWN = "Нет такой модели: llm, decision, asr или tts"
+MODELS_FAILED = "Не удалось выгрузить или загрузить модели"
+MODELS_UNLOADING = "Выгружаю модели."
+MODELS_UNLOAD_FAILED = "Не удалось выгрузить модели."
 APPROVAL_KEY = "approval:"
 REMIND_KEY = "remind:"
 BUTTON_KEY = "button:"
@@ -466,6 +472,8 @@ class VocaAgent(Agent):
         approval_timeout_s: float = APPROVAL_TIMEOUT_S,
         approval_reminder_s: float = APPROVAL_REMINDER_S,
         memory_path: Path | None = None,
+        models: Models | None = None,
+        load_words: frozenset[str] = frozenset(),
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -535,6 +543,9 @@ class VocaAgent(Agent):
         self.agent_state: str = "initializing"
         self.replied = False
         self.stalled: list[str] = []
+        self.models = models
+        self.load_words = load_words
+        self.waking = False
 
     def set_present(self, present: bool) -> None:
         if present:
@@ -1803,6 +1814,78 @@ class VocaAgent(Agent):
         return json.dumps(
             notification_view(event, task, self.delegation.clock()), ensure_ascii=False
         )
+
+    @function_tool
+    async def unload_models(
+        self, context: RunContext[Any], model: str | None = None
+    ) -> llm.ToolResult:
+        """Выгрузить модели из памяти, когда пользователь просит выгрузить модели или освободить память. model — llm, decision, asr или tts; не указывай, чтобы выгрузить все. Ничего не говори до и после вызова: агент скажет сам. После выгрузки llm ты не отвечаешь, пока пользователь не скажет слово загрузки."""
+        if self.models is None:
+            raise ToolError(MODELS_UNAVAILABLE)
+        try:
+            names = resolve([model] if model else [])
+        except UnknownModel:
+            raise ToolError(MODEL_UNKNOWN) from None
+        handle = context.session.say(
+            MODELS_UNLOADING, allow_interruptions=False, add_to_chat_ctx=False
+        )
+        self._spawn(self._unload_after(context.session, handle, names))
+        output = {"event": "unloading", "models": list(names)}
+        return llm.ToolResult(
+            json.dumps(output, ensure_ascii=False), reply_required=False
+        )
+
+    async def _unload_after(
+        self,
+        session: AgentSession[Any],
+        handle: SpeechHandle,
+        names: tuple[str, ...],
+    ) -> None:
+        assert self.models is not None
+        await handle.wait_for_playout()
+        try:
+            await self.models.unload(names)
+        except ModelError as error:
+            self.log.write(
+                "models",
+                action="unload",
+                by="tool",
+                names=list(names),
+                error=str(error),
+            )
+            try:
+                session.say(
+                    MODELS_UNLOAD_FAILED,
+                    allow_interruptions=True,
+                    add_to_chat_ctx=False,
+                )
+            except RuntimeError:
+                pass
+            return
+        self.log.write(
+            "models", action="unload", by="tool", names=list(names), error=None
+        )
+
+    @function_tool
+    async def load_models(self, model: str | None = None) -> str:
+        """Загрузить выгруженные модели обратно: model — llm, decision, asr или tts; не указывай, чтобы загрузить все. Скажи пользователю, что загружено, по ответу инструмента."""
+        if self.models is None:
+            raise ToolError(MODELS_UNAVAILABLE)
+        try:
+            names = resolve([model] if model else [])
+        except UnknownModel:
+            raise ToolError(MODEL_UNKNOWN) from None
+        try:
+            states = await self.models.load(names)
+        except ModelError as error:
+            self.log.write(
+                "models", action="load", by="tool", names=list(names), error=str(error)
+            )
+            raise ToolError(MODELS_FAILED) from None
+        self.log.write(
+            "models", action="load", by="tool", names=list(names), error=None
+        )
+        return json.dumps(view(states), ensure_ascii=False)
 
     async def llm_node(
         self,
