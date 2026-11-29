@@ -56,6 +56,8 @@ def test_tool_names(tmp_path: Path) -> None:
         "cancel_task",
         "steer_task",
         "open_approval",
+        "unload_models",
+        "load_models",
     }
     assert not any("approve" in name for name in names)
 

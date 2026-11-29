@@ -50,6 +50,7 @@ from voca.delegation.events import Event, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import ApprovalNotActive, RunState
 from voca.delegation.service import DelegationService
+from voca.models.model import Models
 from voca.telemetry.jsonl import JsonlLog
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "instructions.example"
@@ -405,6 +406,7 @@ class Stand:
         clock: Callable[[], float] = lambda: NOW,
         limits: Limits | None = None,
         summarizer: Summarizer | None = None,
+        models: Models | None = None,
     ) -> None:
         self.sorter = sorter
         directory = tmp_path / "instructions"
@@ -420,6 +422,7 @@ class Stand:
         self.approval_reminder_s = approval_reminder_s
         self.limits = limits
         self.summarizer = summarizer
+        self.models = models
         self.agent = self.make_agent()
         self.history = asyncio.Event()
 
@@ -439,6 +442,8 @@ class Stand:
             sorter_prompt=SORTER_PROMPT,
             rules=self.rules,
             approval_reminder_s=self.approval_reminder_s,
+            models=self.models,
+            load_words=frozenset({"загрузи"}),
         )
         self.service.on_change = agent.on_task_change
         return agent

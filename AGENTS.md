@@ -7,13 +7,14 @@ Hermes. This file is the working contract for agents and contributors.
 ## Layout
 
 - `agent/` — the Python package `voca` (uv project, Python 3.13). `voca web`
-  serves the page, `GET /healthz` and `POST /api/token`.
+  serves the page, `GET /healthz`, `POST /api/token` and `/api/models`
+  («Model memory», README 1.4); `voca models` is the model unload and load CLI.
   `voca agent {dev|start|console}` runs the LiveKit worker: `app/worker.py`
   (prewarm, entrypoint, `WorkerOptions`), `app/wiring.py` (the plugins,
   `PreparedTTS`, `build_session`, `SpeechLanguageClient`), `conversation/`
   (`VocaAgent`: the tool-call markup filter in `llm_node`, the `delegate`,
-  `list_tasks`, `list_notifications`, `cancel_task`, `steer_task` and `open_approval`
-  tools, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record, after `[agent].event_silence_s` of silence or at the end of the agent's answer), approval requests in the event speech, `open_approval` with the mark «essence spoken», the judge of a reply while requests wait in `on_user_turn_completed` (three checks, thresholds by danger, 0.5 s of silence before the answer to Hermes), the reminder before the expiry and the short reply after a button, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
+  `list_tasks`, `list_notifications`, `cancel_task`, `steer_task`, `open_approval`, `unload_models` and `load_models`
+  tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record, after `[agent].event_silence_s` of silence or at the end of the agent's answer), approval requests in the event speech, `open_approval` with the mark «essence spoken», the judge of a reply while requests wait in `on_user_turn_completed` (three checks, thresholds by danger, 0.5 s of silence before the answer to Hermes), the reminder before the expiry and the short reply after a button, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
   summary and the emergency context trim in `on_user_turn_completed`, the threshold trigger `maybe_compact`,
   the idle and daily check `check_due`, failures spoken aloud;
   `instructions.py`: `InstructionLoader` with the last valid set; `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
@@ -26,13 +27,16 @@ Hermes. This file is the working contract for agents and contributors.
   deadline with `/stop`, `recover()` and `approve()`; `hermes.py` — the Runs
   API adapter and the only status mapping; `sqlite.py` — the task file
   `[delegation].path`; `events.py` — the event kinds and states, the event on
-  arrival; `danger.py` — the table of danger levels by Hermes descriptions; `voca bench delegate`), `config.py` (`Settings`: the
+  arrival; `danger.py` — the table of danger levels by Hermes descriptions; `voca bench delegate`), `models/`
+  (`ModelControl` in `control.py`: the hybrid unload and load — `scripts/down.sh`/`up.sh`
+  for `llm` and `decision`, audio.cpp for `asr` and `tts` — and the live state;
+  `model.py`: the names, the state, the parsers, the `Models` port — pure), `config.py` (`Settings`: the
   environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
   filter, LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
   `“”›` → `»`), numbers as words, stress and the first fragment.
   `markup`, `numbers`, `prepare`, `conversation/context`,
-  `conversation/compaction`, `conversation/memory`, `conversation/approval_judge`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/instructions`, `session/model`,
+  `conversation/compaction`, `conversation/memory`, `conversation/approval_judge`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/instructions`, `session/model`, `models/model`,
   `delegation/model`, `delegation/ports`, `delegation/service`,
   `delegation/events` and `delegation/danger` are pure
   modules, which
@@ -42,7 +46,8 @@ Hermes. This file is the working contract for agents and contributors.
 - `config.example.toml` — a sample agent config; the real file is
   `~/.voca/config.toml` (`VOCA_CONFIG`), outside the repository.
 - `web/` — the page (Vite + TypeScript, `livekit-client`); `pnpm --dir web build`
-  writes `web/dist/`, which `voca web` serves.
+  writes `web/dist/`, which `voca web` serves. The model block is
+  `web/src/models.ts`.
 - `bench/` — stand scripts and their reports; they run in the `agent/`
   environment (`bench/README.md`).
 - `scripts/` — the stand: `up.sh`, `down.sh`, `fetch.sh`, `env.sh`, `decision.sh`, the
@@ -167,6 +172,12 @@ a section) are no longer read.
   here; the one-turn records the agent gives the main model are code
   constants. The model file is not here: `VOCA_DECISION_MODEL` for
   `scripts/decision.sh`.
+- `[models]` — model unload and load (README 1.4): `root` (default: the clone
+  the package runs from; env `VOCA_MODELS__ROOT`; `scripts/up.sh`,
+  `scripts/down.sh`, `.local/run/<service>.pid` and `.local/server.json` are
+  read from it) and `load_words` (single words; while `llm` is unloaded a reply
+  with one of them loads every model; the first one is spoken in the reply; an
+  empty list is refused).
 
 `[session].history_on_join` is how many archive rows a joining client gets
 in `voca.history` («Client channel»); `[session].path` is the session store
@@ -254,6 +265,11 @@ reverse order, `agent` first.
 and its port (8082) is free; with `--check` it stops there. Otherwise it `exec`s
 `audiocpp_server --config .local/server.json --no-ui` (README 0.2): Parakeet as
 `asr` in `mode: offline`, Supertonic as `tts` in `mode: streaming` with voice `F4`.
+
+`scripts/server.json` sets `"ui_management": true`: audio.cpp then accepts an
+explicit `POST /v1/models/load`, which `voca models load asr|tts` uses; the web
+UI stays off (`"ui": false`, `--no-ui`). `voca models unload|load llm|decision`
+calls `scripts/down.sh` or `scripts/up.sh` for that one service (README 1.4).
 
 `scripts/ruaccent-setup.sh` verifies the ruaccent `koziev/` files in
 `$VOCA_MODELS_DIR/ruaccent/accentuator-b78ae5e/` against `SHA256SUMS` and links
@@ -373,6 +389,8 @@ classes come from `livekit-api` in the `agent/` environment.
   track stays above −50 dBFS for two 10 ms ticks.
 - The agent writes a JSONL `client` row; an invalid message only logs a
   warning.
+- The page reads the model state by polling `GET /api/models` of `voca web`
+  every 5 s and after every action (README 1.4), not through `voca.cards`.
 
 ## Session store
 
