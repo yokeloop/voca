@@ -24,7 +24,6 @@ from voca.config import CompressionModel, MemoryModel, Settings
 from voca.conversation.compaction import Limits
 from voca.conversation.decision import DecisionClient
 from voca.conversation.summarizer import Summarizer
-from voca.speech.fragments import FirstFragmentTokenizer
 from voca.speech.markup import strip_latex_and_tables
 from voca.speech.prepare import Prepared, prepare
 from voca.telemetry.jsonl import JsonlLog
@@ -236,15 +235,12 @@ def make_tts(
         sample_rate=settings.agent.tts_sample_rate,
         client=SpeechLanguageClient(
             speech_language="ru",
-            base_url=settings.tts_url or settings.audio_url,
+            base_url=settings.tts_url,
             api_key="none",
             max_retries=0,
         ),
     )
-    return tts.StreamAdapter(
-        tts=PreparedTTS(inner, executor, on_prepared),
-        sentence_tokenizer=FirstFragmentTokenizer(),
-    )
+    return tts.StreamAdapter(tts=PreparedTTS(inner, executor, on_prepared))
 
 
 def build_session(
