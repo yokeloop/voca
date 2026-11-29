@@ -1,4 +1,5 @@
 import { ConnectionState, DisconnectReason, type Room } from "livekit-client";
+import { mountModels } from "./models";
 import { act, connect, deviceName, disconnect, type Handlers } from "./room";
 import {
   render,
@@ -23,6 +24,7 @@ const FINAL_REASONS = new Set<DisconnectReason>([
 const app = document.querySelector<HTMLElement>("#app");
 if (app) {
   const button = render(app);
+  mountModels(app);
   let room: Room | undefined;
   setTaskActions(async ({ kind, card }) => {
     if (room === undefined) {

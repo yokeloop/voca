@@ -101,6 +101,13 @@ approval_timeout_s = 300
 # The agent reminds once this many seconds before the expiry, in silence; 0 turns the reminder off.
 approval_reminder_s = 60
 
+[models]
+# Model unload and load (voca models, /api/models, the unload_models and load_models tools).
+# The clone root: scripts/up.sh, scripts/down.sh, .local/run/<service>.pid, .local/server.json.
+# root = "/path/to/voca"   (default: the clone this package runs from)
+# While llm is unloaded, a reply with one of these words loads every model back.
+load_words = ["загрузи", "загрузить", "загрузись", "проснись"]
+
 [decision]
 # The decision model sorts every user reply into noise or a reply (VOCA-46) and, while Hermes approval
 # requests wait, answers the questions of the approval judge (VOCA-48):
