@@ -1,0 +1,32 @@
+{
+  "host": "127.0.0.1",
+  "port": ${VOCA_TTS_PORT},
+  "backend": "cuda",
+  "threads": 6,
+  "lazy_load": false,
+  "max_loaded_models": 1,
+  "ui": false,
+  "ui_management": true,
+  "models": [
+    {
+      "id": "tts",
+      "family": "qwen3_tts",
+      "path": "${VOCA_MODELS_DIR}/audio-cpp/Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf",
+      "task": "tts",
+      "mode": "streaming",
+      "session_options": {
+        "qwen3_tts.perf_mode": "cuda_perf"
+      },
+      "voice_presets": {
+        "clone-perf": {
+          "voice_ref": "${VOCA_ROOT}/scripts/voices/qwen3-vd-ru-f2.wav",
+          "reference_text": "В зале было триста двенадцать человек, а пришло только девяносто семь.",
+          "options": {
+            "seed": 42
+          }
+        }
+      },
+      "default_voice_preset": "clone-perf"
+    }
+  ]
+}
