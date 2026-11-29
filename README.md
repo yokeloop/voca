@@ -283,7 +283,7 @@ scripts/down.sh
 
 **Memory.** `~/.voca/memory.md` (`[memory].path`, `VOCA_MEMORY__PATH`) holds facts about the user; the agent appends it to the instructions under the header «[ПАМЯТЬ — ТОЛЬКО СПРАВКА]» at job start, after an adopted summary and when the instructions change. A missing or empty file means no memory; the file is written by hand and by the memory model ([AGENTS.md](AGENTS.md#agent-memory)). Every `[memory].every_turns` (10) user turns the memory model (`[memory.model]`, `glm-5.3-flash` through LiteLLM, [0.5](#05-litellm-route)) adds, replaces and removes its entries from the new archive messages, within `[memory].max_chars` (2200); its cursor is `~/.voca/memory.state.json`, deleting it makes the next run read the archive from the start ([AGENTS.md](AGENTS.md#agent-memory)).
 
-**Events.** The agent appends to `.local/events.jsonl` (`VOCA_STATE_DIR`), one JSON object per line with `ts`, `session` (the job id), `turn` (the user's turn number), `device` and `kind`: `user_input_transcribed`, `agent_state`, `user_state`, `metrics`, `false_interruption`, `interruption`, `error` (`component`, `recoverable`, `message`), `instructions`, `context_trimmed`, `context_mismatch` (`n_ctx`, `context_tokens`: llama-server `-c` differs from `[model].context_tokens`), `session_restored` (`session_id`, `items`, `estimate`), `session_write_failed` (`error`), `compaction` (`trigger`: `threshold`, `idle` or `daily`, `estimate_before`, `after`, `folded_turns`, `ms`, `summary_tokens`), `compaction_failed` (`trigger`, `reason`, `estimate_before`, `ms`; `error` — the exception class, only when the summary task raised), `compaction_blocked` (`strikes`, `estimate`, `threshold`, `retry_in_s`: compaction is paused after two adoptions that left the estimate above the threshold), `memory_loaded` (`chars`, `sha256`: the memory file was read into the instructions), `memory_updated` (`added`, `replaced`, `removed`, `chars_before`, `chars_after`, `messages`, `user_turns`, `last_message_id`, `ms`, `attempts`: the memory model's operations were applied), `memory_failed` (`reason`, `ms`, `messages`, `attempts`; `error` — the exception class), `task` (delegation, [1.3](#13-delegation)), `sorter` (`branch`: `stt`, `hook` or `judge`, `text`, `speaking`, `choice` (`noise` or `reply`) and `confidence`, or `fallback` — the failure reason, `ms`, `dropped`), `glue` (`removed`, `fragment`, `gap_s`), `close` and one `turn` row per agent reply. A `turn` row carries `user_text`, `text`, `e2e_latency_ms`, `first_audio_ms`, `end_of_turn_delay_ms`, `transcription_delay_ms`, `stt_ms`, `llm_ttft_ms`, `first_sentence_ms`, `tts_ttfb_ms`, `tokens_in`, `ctx_size`, `cached_tokens`, `cache_hit`, `first_fragment`, `first_fragment_chars`, `prepare_ms`, `leftover_digits`, `markdown_removed`, `interrupted`, `started_speaking_at`, `stopped_speaking_at` and `cold`. The worker log is `.local/logs/agent.log`.
+**Events.** The agent appends to `.local/events.jsonl` (`VOCA_STATE_DIR`), one JSON object per line with `ts`, `session` (the job id), `turn` (the user's turn number), `device` and `kind`: `user_input_transcribed`, `agent_state`, `user_state`, `metrics`, `false_interruption`, `interruption`, `error` (`component`, `recoverable`, `message`), `instructions`, `context_trimmed`, `context_mismatch` (`n_ctx`, `context_tokens`: llama-server `-c` differs from `[model].context_tokens`), `session_restored` (`session_id`, `items`, `estimate`), `session_write_failed` (`error`), `compaction` (`trigger`: `threshold`, `idle` or `daily`, `estimate_before`, `after`, `folded_turns`, `ms`, `summary_tokens`), `compaction_failed` (`trigger`, `reason`, `estimate_before`, `ms`; `error` — the exception class, only when the summary task raised), `compaction_blocked` (`strikes`, `estimate`, `threshold`, `retry_in_s`: compaction is paused after two adoptions that left the estimate above the threshold), `memory_loaded` (`chars`, `sha256`: the memory file was read into the instructions), `memory_updated` (`added`, `replaced`, `removed`, `chars_before`, `chars_after`, `messages`, `user_turns`, `last_message_id`, `ms`, `attempts`: the memory model's operations were applied), `memory_failed` (`reason`, `ms`, `messages`, `attempts`; `error` — the exception class), `task` (delegation, [1.3](#13-delegation)), `sorter` (`branch`: `stt`, `hook` or `judge`, `text`, `speaking`, `choice` (`noise` or `reply`) and `confidence`, or `fallback` — the failure reason, `ms`, `dropped`), `glue` (`removed`, `fragment`, `gap_s`), `models` (`action`: `unload` or `load`, `by`: `tool` or `voice`, `names`, `error`: null or the failure, [1.4](#14-model-memory)), `close` and one `turn` row per agent reply. A `turn` row carries `user_text`, `text`, `e2e_latency_ms`, `first_audio_ms`, `end_of_turn_delay_ms`, `transcription_delay_ms`, `stt_ms`, `llm_ttft_ms`, `first_sentence_ms`, `tts_ttfb_ms`, `tokens_in`, `ctx_size`, `cached_tokens`, `cache_hit`, `first_fragment`, `first_fragment_chars`, `prepare_ms`, `leftover_digits`, `markdown_removed`, `interrupted`, `started_speaking_at`, `stopped_speaking_at` and `cold`. The worker log is `.local/logs/agent.log`.
 
 **G5 (barge-in on speakers).** Needs the speakers as the default output, the host's microphone and PipeWire with `pw-record`, `pw-link` and `pactl`. Per variant: `scripts/down.sh agent`, `VOCA_AGENT__INTERRUPTION_MIN_DURATION=<x> VOCA_AGENT__AEC_WARMUP=<y> scripts/up.sh agent`, then «Отключиться» and «Подключиться» on the page; `uv run --project agent python bench/barge_in.py record --run <run>` runs for the whole run, then `analyze`, `false` and `history` (`bench/README.md`). G5 is prepared but not run: the stand has no speakers, only a headset (the engineer's decision of 2026-11-13: «Отложить G5 до колонок»); the thresholds stay the `Settings` defaults (`[agent]` `interruption_min_duration` 0.5, `interruption_min_words` 0, `aec_warmup` 3.0). The status, the method and the runbook for the future run are in [bench/report_g5.md](bench/report_g5.md).
 
@@ -397,6 +397,63 @@ The pairs are kept in the session snapshot and survive a restart; they are not a
 **Stand (VOCA-35, 2026-11-16).** Against `https://hermes-voca.priney.com` (Hermes `3cbe7b1`) on a temporary `VOCA_DELEGATION__PATH`: a simple task created the directory `/tmp/voca-approval-once` with `a.txt`, `queued` → `running` → `succeeded`; the task «`rm -r` that directory» gave `waiting_approval` with `description` «delete in root path» and `command` `rm -r /tmp/voca-approval-once` (choices once/deny/session/always); the answer `once` → `running` → `succeeded`, the directory is gone; on the second directory `/tmp/voca-approval-deny` the answer `deny` → `succeeded` with the command not run, one approval request and no repeat, the directory stays. In this probe `voca bench delegate --approve` still read only `approval` and printed «запрос подтверждения не активен», so both answers were sent to `POST /v1/runs/{id}/approval` directly; the CLI path was fixed in VOCA-31 and checked on this profile (the paragraph above).
 
 **Stand (VOCA-34, 2026-11-17).** Against `https://hermes-voca.priney.com` (Hermes `3cbe7b1`) on a temporary `VOCA_DELEGATION__PATH`: L1 — an interrupted `rm -r` task of `voca bench delegate` reached `waiting_approval` under the agent's `recover()`, the announcement played whole (a `task` row with `announced: true`, `interrupted: false`), `--approve once` → `running` → `succeeded`, the result was spoken once and the directory is gone; the first run found audio.cpp answering HTTP 500 for „“, fixed by the quote mapping in speech preparation. L2 — a task already in `waiting_approval` when the client joined was announced first; `--approve deny` → `succeeded`, the directory stays. L3 — after `scripts/down.sh agent` `.local/logs/agent.log` has no «Task was destroyed but it is pending», «delivery failed» or «delegation task failed».
+
+### 1.4 Model memory
+
+**What it is.** The agent's four models can leave memory and come back without taking the stand down: `llm` (the main llama-server), `decision` (the decision llama-server), `asr` and `tts` (audio.cpp). `llm` and `decision` are processes: unloading stops the service with `scripts/down.sh <service>` and frees all of its VRAM and RSS; loading starts it with `scripts/up.sh <service>` (up to 120 s until `/health`). `asr` and `tts` stay inside the running audio.cpp server: unloading is `POST /v1/tasks/unload_models` with `{"model_ids": [...]}`, loading is `POST /v1/models/load` with the model's `id`, `path`, `family`, `task` and `mode` from `.local/server.json`; audio.cpp accepts an explicit load only with `"ui_management": true` in `scripts/server.json` ([AGENTS.md](AGENTS.md#stand)), otherwise it answers 403. A load of `asr` or `tts` needs the `audio` service running (`scripts/up.sh audio`). The VAD (Silero) and ruaccent live in the agent's process and are not unloaded. CLI, API, the page and the voice tools all call one controller, `ModelControl` (`agent/src/voca/models/control.py`), which reads the state live every time: the pid files `.local/run/<service>.pid`, `/health` of llama-server, `GET /v1/models` of audio.cpp, `nvidia-smi` and `/proc/<pid>/status`.
+
+**CLI.** `voca models [status|unload|load] [name…|all]` calls the controller directly and works without `voca web`:
+
+```sh
+agent/.venv/bin/voca models                 # the state of all four
+agent/.venv/bin/voca models unload all
+agent/.venv/bin/voca models load llm
+```
+
+One line per model, the fields separated by tabs: `llm<TAB>loaded<TAB>pid 4242<TAB>vram 3788 MiB<TAB>ram 2600 MiB`, `-` for a missing value. `unload` and `load` need names or `all`. Exit codes: 0 done, 1 the action failed (the error on stderr, the state on stdout), 2 usage, an unknown model or the config.
+
+**API.** `voca web` (8083) serves:
+
+| Method and path | Does |
+| --- | --- |
+| `GET /api/models` | the state of all four |
+| `POST /api/models/unload` | unloads all four |
+| `POST /api/models/load` | loads all four |
+| `POST /api/models/{name}/unload` | unloads one: `llm`, `decision`, `asr` or `tts` |
+| `POST /api/models/{name}/load` | loads one |
+
+The answer is synchronous: a POST returns when the action has finished (loading `llm` takes up to 120 s). Every answer has the same form:
+
+```json
+{"models": [
+  {"name": "llm", "service": "llm", "loaded": true, "pid": 4242, "vram_mib": 3788, "ram_mib": 2600},
+  {"name": "decision", "service": "decision", "loaded": false, "pid": null, "vram_mib": null, "ram_mib": null},
+  {"name": "asr", "service": "audio", "loaded": true, "pid": 4250, "vram_mib": null, "ram_mib": 410},
+  {"name": "tts", "service": "audio", "loaded": true, "pid": 4250, "vram_mib": null, "ram_mib": 410}
+]}
+```
+
+Codes: 200 — done, the new state; 404 — an unknown name, `{"error"}`; 502 — the action failed, `{"error", "models"}` with the state of the named models.
+
+```sh
+curl -s http://127.0.0.1:8083/api/models | jq
+curl -s -X POST http://127.0.0.1:8083/api/models/unload
+curl -s -X POST http://127.0.0.1:8083/api/models/decision/load
+curl -s https://voca.priney.com/api/models | jq
+curl -s -X POST https://voca.priney.com/api/models/load
+```
+
+**Security.** There is no authorisation, as with `/api/token`: the API is reachable only inside the tailnet, through Traefik ([0.1](#01-repository-and-launch)).
+
+**Memory figures.** `vram_mib` and `ram_mib` are the memory of the model's process by pid (`nvidia-smi --query-compute-apps`, `VmRSS` of `/proc/<pid>/status`), in MiB. `asr` and `tts` share one audio.cpp process, so both show its pid and the same figures.
+
+**Page.** The block «Модели» on the page shows every model (`загружена` with VRAM and RAM, or `выгружена`) with «Выгрузить» or «Загрузить», plus «Выгрузить все» and «Загрузить все». It polls `GET /api/models` every 5 s and after every action; while a POST runs the row shows «выгружается…» or «загружается…» and the buttons are off. It needs only `voca web`, not the room.
+
+**Voice.** The main model has two tools: `unload_models(model?)` — the agent says «Выгружаю модели.», waits until it has played, unloads and writes a `models` row; nothing more is said — and `load_models(model?)`, which returns the new state for the model to speak about. Without `model` both take all four. While `llm` is unloaded the agent does not call the main model: a reply with one of `[models].load_words` (загрузи, загрузить, загрузись, проснись; [AGENTS.md](AGENTS.md#agent-config)) loads every model («Загружаю модели, это до двух минут.», then «Модели загружены.»), any other reply gets «Модели выгружены. Скажите «загрузи», чтобы я снова отвечал.» and nothing else.
+
+**Limitation.** audio.cpp loads `asr` and `tts` by itself on the next request to them (≈1.4 s and ≈0.7 s), so after «выгрузи модели» by voice only `llm` and `decision` stay unloaded: the next speech brings `asr` and `tts` back.
+
+**Later.** Unloading on idle — llama-server's `--sleep-idle-seconds` and audio.cpp's `--idle-unload-ms` — is not turned on here.
 
 ## Contributing
 
