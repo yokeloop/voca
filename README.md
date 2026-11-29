@@ -66,7 +66,39 @@ audiocpp_server on the CPU with Parakeet-TDT 0.6B v3 (speech recognition) and Su
 
 **Text before TTS.** Supertonic reads digits badly and does not decline numbers, so the reply text is prepared: the LLM writes numbers as words (one line in the system prompt) and ruaccent 1.5.8.3 (`agent/` dependency, with `transformers` kept below 5: with 5 ruaccent fails on words outside its dictionary) places stress marks (U+0301). Its models are Hugging Face `ruaccent/accentuator` at revision `b78ae5ea1e62beaf138bed1865cd8c3b0b5ca855`, 51 files placed by `scripts/fetch.sh` in `$VOCA_MODELS_DIR/ruaccent/accentuator-b78ae5e/`; `bench/tts_pipeline.py` loads them offline (`HF_HUB_OFFLINE=1`). ruaccent imports its rule engine code (`koziev/`) from its own package directory and otherwise downloads it unpinned, so `scripts/ruaccent-setup.sh` verifies the `koziev/` files of that set against `scripts/SHA256SUMS` and links them into the installed package in `agent/.venv`; it is idempotent and has to run again after `agent/.venv` is recreated.
 
-**Requirements.** x86_64 Linux; no GPU. Both models load before `/health` answers; `scripts/up.sh audio` waits up to 120 s.
+**Qwen3-TTS comparison (VOCA-54).** Qwen3-TTS on the GPU against Supertonic F4. The result and the engineer's decisions are in [bench/report_qwen3_tts.md](bench/report_qwen3_tts.md).
+
+- Models, from the same revision `6f45df32f8fb283e4cfce3d3e1cb7688986fcbe6` in `$VOCA_MODELS_DIR/audio-cpp/` (the stand does not load them):
+  - `Qwen3-TTS-12Hz-0.6B-Base-GGUF/qwen3-tts-12hz-0.6b-base-q8_0.gguf` (1 991 217 728 bytes), sha256 `c7d0e6c9485a25ae1f6a4c0796f0023230a0051c44cbd2bd05d73770f2cce637`;
+  - `Qwen3-TTS-12Hz-1.7B-Base-GGUF/qwen3-tts-12hz-1.7b-base-q8_0_v2.gguf` (2 695 186 240 bytes), sha256 `92641a8022d521efd79a5db45e952589b3f2b781680f9abfcf26f075d37b86c6`;
+  - `Qwen3-TTS-12Hz-1.7B-VoiceDesign-GGUF/qwen3-tts-12hz-1.7b-voicedesign-q8_0.gguf` (2 817 000 064 bytes), sha256 `b86e03d1d2077bbaed157ab7a7fc646c3e309e69afa52c5e1c86b622b4715057`.
+- audio.cpp 0.9.4 CUDA 12.8 build in `~/Apps/audio.cpp/0.9.4-cuda12.8/`, `VOCA_AUDIOCPP_CUDA_BIN`:
+  - `audio-v0.9.4-bin-ubuntu-x64-cuda12.8-colab.tar.gz`, sha256 `5b6708aa781a8a7b08d506abc6104ff9e642cb33c4271c768e81205c4c8df686`;
+  - `audio-v0.9.4-cudart-ubuntu-x64-cuda12.8.tar.gz`, sha256 `48ab6515a4a924c128309bdeebed10c8e6a647f0399e66d46c986c6ba4e7c50f`;
+  - `libnccl.so.2`, which neither archive carries, comes from the PyPI wheel `nvidia-nccl-cu12` 2.32.3 (a `zip:` line in `scripts/SHA256SUMS`).
+
+  The binary's RUNPATH is `/usr/local/cuda/lib64`, so it runs with `LD_LIBRARY_PATH` set to its own directory.
+- Bench server: `bench/server-qwen3.json`, `127.0.0.1:8085`, `backend: cuda`. It holds six entries: `qwen-0.6b`, `qwen-1.7b`, `qwen-vd` and the same three with `-perf` (`cuda_perf`). `max_loaded_models: 1` keeps one model at a time. The voice is a preset: `clone*` for Base, `design*` for VoiceDesign. Render and start it from bash, since `scripts/env.sh` needs `BASH_SOURCE`:
+
+  ```sh
+  . scripts/env.sh
+  mkdir -p .local/bench .local/logs
+  envsubst '${VOCA_MODELS_DIR} ${VOCA_ROOT}' <bench/server-qwen3.json >.local/bench/server-qwen3.json
+  LD_LIBRARY_PATH="$(dirname "$VOCA_AUDIOCPP_CUDA_BIN")" "$VOCA_AUDIOCPP_CUDA_BIN" --config .local/bench/server-qwen3.json --no-ui >.local/logs/qwen3-bench.log 2>&1 &
+  curl http://127.0.0.1:8085/health
+  ```
+
+- Voice sample `scripts/voices/qwen3-vd-ru-f.wav`: 24000 Hz, 8.24 s, sha256 `f820c7528d48777198f938bf283577356f915ce5d74066e45987dd95a4b9fa05`.
+  - It is generated once by VoiceDesign on a server holding only `qwen-vd`: `jq '.models |= map(select(.id == "qwen-vd"))'` over the rendered config.
+  - Request: `curl -fsS http://127.0.0.1:8085/v1/audio/speech -H 'Content-Type: application/json' -d @scripts/voices/qwen3-vd-ru-f.request.json -o scripts/voices/qwen3-vd-ru-f.wav`.
+  - Model `qwen-vd`, `seed: 42`. `instruct`: «Спокойный приветливый голос взрослой женщины, чистая литературная русская речь, ровный неторопливый темп, мягкая интонация.» Text: «Здравствуйте. Я ваш голосовой помощник: подскажу ответ, напомню о деле и найду нужную заметку.»
+  - The finalist's voice is the second sample `qwen3-vd-ru-f2.wav`, on the VOCA-55 branch.
+- Comparison commands, all `uv run --project agent python bench/tts_ru.py <candidate> --variants ru --tag <tag> --corpus orig|norm|stress …`. The candidate is, for example, `--base-url http://127.0.0.1:8085/v1 --model qwen-1.7b --sample-rate 24000 --voice clone`.
+  - `check`, `render [--accent]`, `asr` (Parakeet on :8082), `replies`;
+  - `listen` and `blind --tags …` for a person;
+  - `bench/tts_pipeline.py --base-url http://127.0.0.1:8085/v1 --model <id> --sample-rate 24000 --voice <preset> --tag <key> chunks`.
+
+**Requirements.** x86_64 Linux; no GPU. Both models load before `/health` answers; `scripts/up.sh audio` waits up to 120 s. The Qwen3-TTS comparison needs an NVIDIA GPU with a driver for CUDA 12.8.
 
 **Steps**, from the repository root:
 
@@ -99,7 +131,7 @@ uv run --project agent python bench/tts_pipeline.py think
 
 `bench/tts_pipeline.py run` also needs `scripts/up.sh llm` (0.3). A person records the G1 phrases with `bench/stt_ru.py record` and listens with `bench/tts_ru.py listen`, `ab`, `ab2` and `bench/tts_pipeline.py listen`; recordings and synthesis stay in `.local/bench/`. `ab-render`, `ab`, `ab2-render`, `ab2` and `voiceprobe` use Supertonic q8_0 and f16 as two models of one server: `jq '.max_loaded_models = 3 | .models += [(.models[1] | .id = "tts-f16" | .path |= sub("q8_0"; "f16"))]' .local/server.json > .local/bench/server-ab.json` and start `$VOCA_AUDIOCPP_BIN --config .local/bench/server-ab.json --no-ui` instead of `scripts/up.sh audio`.
 
-**Variables** (`.env.example`): `VOCA_AUDIOCPP_BIN`, plus `VOCA_APPS_DIR` and `VOCA_MODELS_DIR` from 0.1.
+**Variables** (`.env.example`): `VOCA_AUDIOCPP_BIN`, `VOCA_AUDIOCPP_CUDA_BIN`, plus `VOCA_APPS_DIR` and `VOCA_MODELS_DIR` from 0.1.
 
 ### 0.3 LLM stand
 
