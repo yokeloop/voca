@@ -88,7 +88,7 @@ stand's downloads; it is a stand check, not a CI check.
 | `VOCA_MODELS_DIR` | `$HOME/models` | Root of downloaded models, `models/` in `SHA256SUMS` |
 | `VOCA_LIVEKIT_BIN` | `$VOCA_APPS_DIR/livekit/1.13.11/livekit-server` | livekit-server release binary |
 | `VOCA_AUDIOCPP_BIN` | `$VOCA_APPS_DIR/audio.cpp/0.9.4/audiocpp_server` | audio.cpp server release binary (CPU); its ggml libraries sit next to it |
-| `VOCA_AUDIOCPP_CUDA_BIN` | `$VOCA_APPS_DIR/audio.cpp/0.9.4-cuda12.8/audiocpp_server` | audio.cpp server, CUDA 12.8 release build; only the Qwen3-TTS bench server (`bench/server-qwen3.json`, port 8085); its ggml and cudart libraries sit next to it |
+| `VOCA_AUDIOCPP_CUDA_BIN` | `$VOCA_APPS_DIR/audio.cpp/0.9.4-cuda12.8/audiocpp_server` | audio.cpp server, CUDA 12.8 release build; only the Qwen3-TTS bench server (`bench/server-qwen3.json`, port 8085); its CUDA runtime libraries (cudart archive) and libnccl.so.2 (PyPI wheel) sit next to it; ggml is linked in |
 | `VOCA_LLAMA_BIN` | `$VOCA_APPS_DIR/llama.cpp/llama-b12167/llama-server` | llama-server of the llama.cpp CUDA release; its libraries sit next to it |
 | `VOCA_LLM_PROFILE` | `bolt-e4b` | llama-server model profile, `scripts/llm-profiles/<name>.sh`; only this model is loaded. `bolt-e4b` is the agent's model; `lfm2.5-2.6b` and `lfm3-1.7b` are alternatives, set explicitly |
 | `VOCA_LIVEKIT_NODE_IP` | `127.0.0.1` | `--node-ip`: the address livekit-server announces for media |
