@@ -584,6 +584,7 @@ classes come from `livekit-api` in the `agent/` environment.
 | 8081 TCP | llama-server (127.0.0.1) |
 | 8084 TCP | voca agent health (127.0.0.1, `VOCA_AGENT_PORT`) |
 | 8086 TCP | llama-server of the decision model d1-2B (127.0.0.1, `VOCA_DECISION_PORT`; GPU by default) |
+| 8085 TCP | audio.cpp CUDA bench server, Qwen3-TTS (127.0.0.1; bench only, bench/server-qwen3.json, VOCA-54) |
 
 Deviation from `derive:eb1id854:§1`: `voca web` listens on 8083, not 8090,
 because 8090 is taken on the stand host (hyperhdr).
