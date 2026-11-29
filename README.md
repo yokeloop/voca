@@ -491,7 +491,7 @@ curl -s -X POST https://voca.priney.com/api/models/load
 
 **Voice.** The main model has two tools: `unload_models(model?)` — the agent says «Выгружаю модели.», waits until it has played, unloads and writes a `models` row; nothing more is said — and `load_models(model?)`, which returns the new state for the model to speak about. Without `model` both take all four. While `llm` is unloaded the agent does not call the main model: a reply with one of `[models].load_words` (загрузи, загрузить, загрузись, проснись; [AGENTS.md](AGENTS.md#agent-config)) loads every model («Загружаю модели, это до двух минут.», then «Модели загружены.»), any other reply gets «Модели выгружены. Скажите «загрузи», чтобы я снова отвечал.» and nothing else.
 
-**Limitation.** audio.cpp loads `asr` and `tts` by itself on the next request to them (≈1.4 s and ≈0.7 s), so after «выгрузи модели» by voice only `llm` and `decision` stay unloaded: the next speech brings `asr` and `tts` back.
+**Limitation.** audio.cpp loads `asr` and `tts` by itself on the next request to them (≈1.4 s for `asr`; ≈0.7 s for `tts` was measured on Supertonic, the Qwen3-TTS figure comes from the VOCA-55 stand check), so after «выгрузи модели» by voice only `llm` and `decision` stay unloaded: the next speech brings `asr` and `tts` back.
 
 **Later.** Unloading on idle — llama-server's `--sleep-idle-seconds` and audio.cpp's `--idle-unload-ms` — is not turned on here.
 
