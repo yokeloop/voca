@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# Bench only (bench/tts_pipeline.py, bench/tts_ru.py render --accent, bench/tts_prepare.py): the agent does not use ruaccent since VOCA-55.
 set -euo pipefail
 . "$(dirname "$0")/env.sh"
 
