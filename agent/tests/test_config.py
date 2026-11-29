@@ -3,7 +3,7 @@ from pathlib import Path
 import pydantic
 import pytest
 
-from voca.config import Settings
+from voca.config import Settings, default_root
 from voca.conversation.approval_judge import Rules
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "config.example.toml"
@@ -357,4 +357,42 @@ def test_sorter_rejected(
 ) -> None:
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
+        Settings()
+
+
+def test_models_defaults() -> None:
+    models = Settings().models
+    assert models.root == default_root()
+    assert (models.root / "scripts" / "up.sh").is_file()
+    assert models.load_words == ["загрузи", "загрузить", "загрузись", "проснись"]
+    assert models.words() == frozenset(
+        {"загрузи", "загрузить", "загрузись", "проснись"}
+    )
+
+
+def test_models_words_lowercase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(tmp_path, monkeypatch, '[models]\nload_words = ["Ещё", "ПРОСНИСЬ"]\n')
+    assert Settings().models.words() == frozenset({"еще", "проснись"})
+
+
+def test_models_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("VOCA_MODELS__ROOT", "/tmp/x")
+    assert Settings().models.root == Path("/tmp/x")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[models]\nload_words = []\n",
+        '[models]\nload_words = ["два слова"]\n',
+        '[models]\nextra = "x"\n',
+    ],
+)
+def test_models_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    write_config(tmp_path, monkeypatch, text)
+    with pytest.raises(ValueError):
         Settings()

@@ -29,6 +29,10 @@ def default_state_dir() -> Path:
     return Path(__file__).resolve().parents[3] / ".local"
 
 
+def default_root() -> Path:
+    return Path(__file__).resolve().parents[3]
+
+
 def config_path() -> Path:
     return Path(os.environ.get("VOCA_CONFIG", "~/.voca/config.toml")).expanduser()
 
@@ -302,6 +306,25 @@ class DelegationConfig(BaseModel):
         return self
 
 
+class ModelsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    root: Path = Field(default_factory=default_root)
+    load_words: list[str] = ["загрузи", "загрузить", "загрузись", "проснись"]
+
+    @model_validator(mode="after")
+    def single_words(self) -> Self:
+        if not self.load_words:
+            raise ValueError("models.load_words: нужно хотя бы одно слово")
+        for word in self.load_words:
+            if not WORD.match(word):
+                raise ValueError(f"models.load_words: одно слово: {word!r}")
+        return self
+
+    def words(self) -> frozenset[str]:
+        return frozenset(word.lower().replace("ё", "е") for word in self.load_words)
+
+
 class ConfigFile(TomlConfigSettingsSource):
     def __call__(self) -> dict[str, Any]:
         data = super().__call__()
@@ -346,6 +369,7 @@ class Settings(BaseSettings):
     compression: CompressionConfig = Field(default_factory=CompressionConfig)
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
+    models: ModelsConfig = Field(default_factory=ModelsConfig)
 
     @field_validator("instructions_dir")
     @classmethod

@@ -68,7 +68,17 @@ Scripts:
   [--model tts-f16] [--steps 16]` (all 10 voices on phrases 1, 2, 4, scored by
   a Parakeet round-trip; its default model `tts-f16` exists only on the
   server from `.local/bench/server-ab.json`, README 0.2); `soak` needs a
-  `render` with the same `--voice`.
+  `render` with the same `--voice`. Global options (VOCA-54):
+  - `--model` (TTS model id, default `tts`) and `--sample-rate` (default 44100);
+  - `--tag` (output subdirectory of `.local/bench/tts/`; empty keeps the G2 paths);
+  - `--variants` (a subset of `default,ru`) and `--corpus orig|norm|stress`;
+  - `--asr-url` (Parakeet, default :8082).
+
+  Commands for the Qwen3-TTS comparison (`bench/report_qwen3_tts.md`):
+  - `render --accent` (ruaccent before synthesis);
+  - `asr` (Parakeet round-trip of the rendered WAV into `asr.tsv`);
+  - `blind --tags T1,T2,… [--numbers 1,2,4] [--name blind]` (for a person: blind listening of rendered tags);
+  - `replies [--groups 1-3,4-6,7-9]` (several phrases as separate requests, glued into one reply WAV).
 - `tts_pipeline.py` (VOCA-5) — the text path before TTS: `accent [--omograph
   tiny2.1,turbo3.1]` (ruaccent latency and accuracy against
   `corpus/tts_ru_stress.tsv`), `run [--omograph turbo3.1]` (LLM reply with
@@ -83,7 +93,9 @@ Scripts:
   `think-<mode>-digits.tsv` and `think-digits.tsv`), `caps` (stress on a capital
   vowel at the start of a phrase), `listen` and `caps-listen` (for a person);
   needs
-  `scripts/ruaccent-setup.sh` once per `agent/.venv`.
+  `scripts/ruaccent-setup.sh` once per `agent/.venv`. Global `--voice`
+  (default `F4`), `--model` (default `tts`), `--sample-rate` (default 44100)
+  and `--tag` (VOCA-54): with a tag, `chunks` writes `chunks-<tag>.tsv`.
 - `tts_prepare.py` (VOCA-12) — the text path of the agent before TTS: `norm`
   (numbers normalizer against `corpus/tts_ru.txt` → `tts_ru_norm.txt`, no
   models), `run [--omograph turbo3.1]` (`corpus/tts_pipeline.json` and
