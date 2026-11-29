@@ -104,12 +104,12 @@ Scripts:
   the stand.
 - `tts_prepare.py` (VOCA-12) — the text path of the agent before TTS: `norm`
   (numbers normalizer against `corpus/tts_ru.txt` → `tts_ru_norm.txt`, no
-  models), `run [--omograph turbo3.1]` (`corpus/tts_pipeline.json` and
-  `corpus/tts_prepare.json` through markup filters, first fragment, numbers
-  and stress; leftover digits and markup, `prepare` p50/p95), `render` (5
-  phrases with F4, needs the Supertonic server of the README 0.2 «Benches»
-  recipe instead of `scripts/up.sh audio`), `listen` (for a person); needs
-  `scripts/ruaccent-setup.sh` once per `agent/.venv`.
+  models), `run` (`corpus/tts_pipeline.json` and `corpus/tts_prepare.json`
+  through markup filters, cut by `FirstFragmentTokenizer` (bench only), then
+  `prepare`: numbers as words, no stress marks; leftover digits and markup,
+  `prepare` p50/p95), `render` (5 phrases with F4, needs the Supertonic server
+  of the README 0.2 «Benches» recipe instead of `scripts/up.sh audio`),
+  `listen` (for a person).
 - `audio_parallel.py` (VOCA-5) — «STT does not wait for TTS» and llama-server
   decode under audio load: `--skip-llm`, `--threads-label N`, `--llm-url`; its
   TTS is Supertonic F1 on `:8082`, so it needs the Supertonic server of the
