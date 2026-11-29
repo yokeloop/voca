@@ -1,5 +1,5 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -8,6 +8,7 @@ from livekit import api
 
 from voca.app.web import create_app
 from voca.config import Settings
+from voca.models.model import NAMES, ModelError, Models, ModelState
 
 
 def make_dist(tmp_path: Path) -> Path:
@@ -19,9 +20,11 @@ def run(
     settings: Settings,
     dist: Path,
     scenario: Callable[[TestClient[object, object]], Awaitable[None]],
+    models: Models | None = None,
 ) -> None:
     async def main() -> None:
-        async with TestClient(TestServer(create_app(settings, dist))) as client:
+        app = create_app(settings, dist, models)
+        async with TestClient(TestServer(app)) as client:
             await scenario(client)
 
     asyncio.run(main())
@@ -76,3 +79,88 @@ def test_token_rejects_bad_device(tmp_path: Path) -> None:
 def test_missing_dist(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="pnpm --dir web build"):
         create_app(Settings(), tmp_path)
+
+
+class FakeModels:
+    def __init__(self, error: ModelError | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple[str, tuple[str, ...]]] = []
+
+    def running(self, name: str) -> bool:
+        return True
+
+    def states(self, names: Sequence[str]) -> list[ModelState]:
+        return [ModelState(name, name, True, 1, None, None) for name in names]
+
+    async def status(self, names: Sequence[str] = NAMES) -> list[ModelState]:
+        return self.states(names)
+
+    async def unload(self, names: Sequence[str]) -> list[ModelState]:
+        self.calls.append(("unload", tuple(names)))
+        if self.error is not None:
+            raise self.error
+        return self.states(names)
+
+    async def load(self, names: Sequence[str]) -> list[ModelState]:
+        self.calls.append(("load", tuple(names)))
+        if self.error is not None:
+            raise self.error
+        return self.states(names)
+
+
+def test_models_status(tmp_path: Path) -> None:
+    async def scenario(client: TestClient[object, object]) -> None:
+        response = await client.get("/api/models")
+        assert response.status == 200
+        body = await response.json()
+        assert [model["name"] for model in body["models"]] == list(NAMES)
+
+    run(Settings(), make_dist(tmp_path), scenario, FakeModels())
+
+
+def test_models_unload_all(tmp_path: Path) -> None:
+    models = FakeModels()
+
+    async def scenario(client: TestClient[object, object]) -> None:
+        response = await client.post("/api/models/unload")
+        assert response.status == 200
+        assert len((await response.json())["models"]) == 4
+
+    run(Settings(), make_dist(tmp_path), scenario, models)
+    assert models.calls == [("unload", NAMES)]
+
+
+def test_models_load_one(tmp_path: Path) -> None:
+    models = FakeModels()
+
+    async def scenario(client: TestClient[object, object]) -> None:
+        response = await client.post("/api/models/decision/load")
+        assert response.status == 200
+
+    run(Settings(), make_dist(tmp_path), scenario, models)
+    assert models.calls == [("load", ("decision",))]
+
+
+def test_models_unknown_name(tmp_path: Path) -> None:
+    models = FakeModels()
+
+    async def scenario(client: TestClient[object, object]) -> None:
+        response = await client.post("/api/models/gpu/unload")
+        assert response.status == 404
+        assert "неизвестная модель gpu" in (await response.json())["error"]
+
+    run(Settings(), make_dist(tmp_path), scenario, models)
+    assert models.calls == []
+
+
+def test_models_error_is_502(tmp_path: Path) -> None:
+    models = FakeModels(ModelError("llm: scripts/up.sh вернул 1: нет ответа"))
+
+    async def scenario(client: TestClient[object, object]) -> None:
+        response = await client.post("/api/models/llm/load")
+        assert response.status == 502
+        body = await response.json()
+        assert body["error"] == "llm: scripts/up.sh вернул 1: нет ответа"
+        assert [model["name"] for model in body["models"]] == ["llm"]
+
+    run(Settings(), make_dist(tmp_path), scenario, models)

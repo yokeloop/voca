@@ -37,6 +37,7 @@ from voca.conversation.memory_keeper import MemoryKeeper
 from voca.delegation.hermes import HermesBackend
 from voca.delegation.service import DelegationService
 from voca.delegation.sqlite import SqliteTaskRepository, TaskStoreError
+from voca.models.control import ModelControl
 from voca.session.model import ArchiveRow
 from voca.session.store import SessionRecorder, SessionStore, StoreError
 from voca.speech.stress import load_accent
@@ -128,6 +129,7 @@ async def entrypoint(ctx: JobContext) -> None:
     summarizer = make_summarizer(settings)
     memory_model = make_memory_model(settings)
     decider = make_decider(settings)
+    models = ModelControl.from_settings(settings)
     agent = VocaAgent(
         loader=loader,
         instructions=instructions,
@@ -151,6 +153,9 @@ async def entrypoint(ctx: JobContext) -> None:
         approval_timeout_s=settings.delegation.approval_timeout_s,
         approval_reminder_s=settings.delegation.approval_reminder_s,
         memory_path=settings.memory.path,
+        models=models,
+        load_words=settings.models.words(),
+        wake_word=settings.models.load_words[0],
     )
     if delegation is not None:
         delegation.on_change = agent.on_task_change

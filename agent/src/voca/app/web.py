@@ -5,6 +5,8 @@ from aiohttp import web
 from livekit import api
 
 from voca.config import Settings
+from voca.models.control import ModelControl
+from voca.models.model import ModelError, Models, UnknownModel, resolve, view
 
 ROOM = "voca"
 DEVICE_RE = re.compile(r"^[a-z0-9-]{1,32}$")
@@ -14,12 +16,15 @@ def default_dist_dir() -> Path:
     return Path(__file__).resolve().parents[4] / "web" / "dist"
 
 
-def create_app(settings: Settings, dist_dir: Path) -> web.Application:
+def create_app(
+    settings: Settings, dist_dir: Path, models: Models | None = None
+) -> web.Application:
     index = dist_dir / "index.html"
     if not index.is_file():
         raise FileNotFoundError(
             f"{dist_dir}/index.html not found; build the page: pnpm --dir web build"
         )
+    control = models if models is not None else ModelControl.from_settings(settings)
 
     async def healthz(request: web.Request) -> web.Response:
         return web.json_response({"status": "ok"})
@@ -42,12 +47,38 @@ def create_app(settings: Settings, dist_dir: Path) -> web.Application:
         )
         return web.json_response({"token": jwt, "url": settings.public_livekit_url})
 
+    async def models_status(request: web.Request) -> web.Response:
+        return web.json_response(view(await control.status()))
+
+    async def models_action(request: web.Request) -> web.Response:
+        action = request.path.rsplit("/", 1)[-1]
+        name = request.match_info.get("name")
+        try:
+            names = resolve([name] if name else [])
+        except UnknownModel as error:
+            return web.json_response({"error": str(error)}, status=404)
+        try:
+            if action == "unload":
+                states = await control.unload(names)
+            else:
+                states = await control.load(names)
+        except ModelError as error:
+            return web.json_response(
+                {"error": str(error), **view(await control.status(names))}, status=502
+            )
+        return web.json_response(view(states))
+
     async def page(request: web.Request) -> web.FileResponse:
         return web.FileResponse(index)
 
     app = web.Application()
     app.router.add_get("/healthz", healthz)
     app.router.add_post("/api/token", token)
+    app.router.add_get("/api/models", models_status)
+    app.router.add_post("/api/models/unload", models_action)
+    app.router.add_post("/api/models/load", models_action)
+    app.router.add_post("/api/models/{name}/unload", models_action)
+    app.router.add_post("/api/models/{name}/load", models_action)
     app.router.add_get("/", page)
     assets = dist_dir / "assets"
     if assets.is_dir():

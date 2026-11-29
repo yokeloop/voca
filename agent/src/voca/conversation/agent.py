@@ -14,7 +14,7 @@ from collections.abc import (
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, NoReturn
 
 from livekit import rtc
 from livekit.agents import (
@@ -89,6 +89,7 @@ from voca.delegation.ports import (
     Unavailable,
 )
 from voca.delegation.service import DelegationService
+from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, view
 from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
 
@@ -119,6 +120,14 @@ APPROVAL_GONE = "Запрос подтверждения уже не актив�
 APPROVAL_FAILED = "Не удалось передать подтверждение"
 REQUEST_UNKNOWN = "Нет такого запроса"
 REQUEST_AMBIGUOUS = "Неясно, какой запрос: назовите id из list_notifications"
+MODELS_UNAVAILABLE = "Управление моделями недоступно"
+MODEL_UNKNOWN = "Нет такой модели: llm, decision, asr или tts"
+MODELS_FAILED = "Не удалось выгрузить или загрузить модели"
+MODELS_UNLOADING = "Выгружаю модели."
+MODELS_UNLOAD_FAILED = "Не удалось выгрузить модели."
+MODELS_LOADING = "Загружаю модели, это до двух минут."
+MODELS_LOADED = "Модели загружены."
+MODELS_LOAD_FAILED = "Не удалось загрузить модели."
 APPROVAL_KEY = "approval:"
 REMIND_KEY = "remind:"
 BUTTON_KEY = "button:"
@@ -127,6 +136,10 @@ APPROVAL_REMINDER_S = 60.0
 FINAL_WAIT_S = 3.0
 EVENT_SILENCE_S = 1.5
 BUSY = ("thinking", "speaking")
+
+
+def asleep_text(word: str) -> str:
+    return f"Модели выгружены. Скажите «{word}», чтобы я снова отвечал."
 
 
 @dataclass
@@ -466,6 +479,9 @@ class VocaAgent(Agent):
         approval_timeout_s: float = APPROVAL_TIMEOUT_S,
         approval_reminder_s: float = APPROVAL_REMINDER_S,
         memory_path: Path | None = None,
+        models: Models | None = None,
+        load_words: frozenset[str] = frozenset(),
+        wake_word: str = "загрузи",
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -535,6 +551,10 @@ class VocaAgent(Agent):
         self.agent_state: str = "initializing"
         self.replied = False
         self.stalled: list[str] = []
+        self.models = models
+        self.load_words = load_words
+        self.waking = False
+        self.wake_word = wake_word
 
     def set_present(self, present: bool) -> None:
         if present:
@@ -1377,6 +1397,8 @@ class VocaAgent(Agent):
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
     ) -> None:
+        if self.models is not None and not self.models.running("llm"):
+            await self._asleep_turn(new_message.text_content or "")
         glued = glue(
             entries(self.chat_ctx),
             started_at=new_message.metrics.get("started_speaking_at"),
@@ -1461,6 +1483,43 @@ class VocaAgent(Agent):
             turn_ctx.items = self.chat_ctx.copy().items
         if notes.text:
             turn_ctx.add_message(role="system", content=[notes.text])
+
+    async def _asleep_turn(self, text: str) -> NoReturn:
+        session = self.session
+        words = set(re.findall(r"\w+", text.lower().replace("ё", "е")))
+        if self.waking:
+            reply = MODELS_LOADING
+        elif words & self.load_words:
+            self.waking = True
+            reply = MODELS_LOADING
+            self._spawn(self._wake(session))
+        else:
+            reply = asleep_text(self.wake_word)
+        try:
+            session.say(reply, allow_interruptions=True, add_to_chat_ctx=False)
+        except RuntimeError:
+            pass
+        raise StopResponse()
+
+    async def _wake(self, session: AgentSession[Any]) -> None:
+        assert self.models is not None
+        try:
+            await self.models.load(NAMES)
+            self.log.write(
+                "models", action="load", by="voice", names=list(NAMES), error=None
+            )
+            reply = MODELS_LOADED
+        except ModelError as error:
+            self.log.write(
+                "models", action="load", by="voice", names=list(NAMES), error=str(error)
+            )
+            reply = MODELS_LOAD_FAILED
+        finally:
+            self.waking = False
+        try:
+            session.say(reply, allow_interruptions=True, add_to_chat_ctx=False)
+        except RuntimeError:
+            pass
 
     async def _requests(self) -> list[tuple[Event, Task]]:
         if self.delegation is None:
@@ -1803,6 +1862,78 @@ class VocaAgent(Agent):
         return json.dumps(
             notification_view(event, task, self.delegation.clock()), ensure_ascii=False
         )
+
+    @function_tool
+    async def unload_models(
+        self, context: RunContext[Any], model: str | None = None
+    ) -> llm.ToolResult:
+        """Выгрузить модели из памяти, когда пользователь просит выгрузить модели или освободить память. model — llm, decision, asr или tts; не указывай, чтобы выгрузить все. Ничего не говори до и после вызова: агент скажет сам. После выгрузки llm ты не отвечаешь, пока пользователь не скажет слово загрузки."""
+        if self.models is None:
+            raise ToolError(MODELS_UNAVAILABLE)
+        try:
+            names = resolve([model] if model else [])
+        except UnknownModel:
+            raise ToolError(MODEL_UNKNOWN) from None
+        handle = context.session.say(
+            MODELS_UNLOADING, allow_interruptions=False, add_to_chat_ctx=False
+        )
+        self._spawn(self._unload_after(context.session, handle, names))
+        output = {"event": "unloading", "models": list(names)}
+        return llm.ToolResult(
+            json.dumps(output, ensure_ascii=False), reply_required=False
+        )
+
+    async def _unload_after(
+        self,
+        session: AgentSession[Any],
+        handle: SpeechHandle,
+        names: tuple[str, ...],
+    ) -> None:
+        assert self.models is not None
+        await handle.wait_for_playout()
+        try:
+            await self.models.unload(names)
+        except ModelError as error:
+            self.log.write(
+                "models",
+                action="unload",
+                by="tool",
+                names=list(names),
+                error=str(error),
+            )
+            try:
+                session.say(
+                    MODELS_UNLOAD_FAILED,
+                    allow_interruptions=True,
+                    add_to_chat_ctx=False,
+                )
+            except RuntimeError:
+                pass
+            return
+        self.log.write(
+            "models", action="unload", by="tool", names=list(names), error=None
+        )
+
+    @function_tool
+    async def load_models(self, model: str | None = None) -> str:
+        """Загрузить выгруженные модели обратно: model — llm, decision, asr или tts; не указывай, чтобы загрузить все. Скажи пользователю, что загружено, по ответу инструмента."""
+        if self.models is None:
+            raise ToolError(MODELS_UNAVAILABLE)
+        try:
+            names = resolve([model] if model else [])
+        except UnknownModel:
+            raise ToolError(MODEL_UNKNOWN) from None
+        try:
+            states = await self.models.load(names)
+        except ModelError as error:
+            self.log.write(
+                "models", action="load", by="tool", names=list(names), error=str(error)
+            )
+            raise ToolError(MODELS_FAILED) from None
+        self.log.write(
+            "models", action="load", by="tool", names=list(names), error=None
+        )
+        return json.dumps(view(states), ensure_ascii=False)
 
     async def llm_node(
         self,
