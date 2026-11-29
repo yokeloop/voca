@@ -107,10 +107,13 @@ Scripts:
   models), `run [--omograph turbo3.1]` (`corpus/tts_pipeline.json` and
   `corpus/tts_prepare.json` through markup filters, first fragment, numbers
   and stress; leftover digits and markup, `prepare` p50/p95), `render` (5
-  phrases with F4, needs `scripts/up.sh audio`), `listen` (for a person); needs
+  phrases with F4, needs the Supertonic server of the README 0.2 «Benches»
+  recipe instead of `scripts/up.sh audio`), `listen` (for a person); needs
   `scripts/ruaccent-setup.sh` once per `agent/.venv`.
 - `audio_parallel.py` (VOCA-5) — «STT does not wait for TTS» and llama-server
-  decode under audio load: `--skip-llm`, `--threads-label N`, `--llm-url`.
+  decode under audio load: `--skip-llm`, `--threads-label N`, `--llm-url`; its
+  TTS is Supertonic F1 on `:8082`, so it needs the Supertonic server of the
+  README 0.2 «Benches» recipe instead of `scripts/up.sh audio`.
 - `barge_in.py` (VOCA-14) — G5, barge-in on speakers:
   `record --run NAME [--mic SOURCE] [--speaker SINK]` (one two-channel PipeWire
   recording: FL — the microphone, FR — the speakers' monitor;
@@ -151,7 +154,10 @@ The scripts take the model name from `GET /v1/models` (`--alias`, the
 the audio-only outputs stay shared.
 Sampling comes from the server profile; the client sends none.
 
-The audio scripts need `scripts/up.sh audio`; their corpora are
+The STT-only audio scripts need `scripts/up.sh audio`; the ones that synthesise
+with Supertonic (`tts_ru.py`, `tts_pipeline.py`, `tts_prepare.py render`,
+`audio_parallel.py`) need the Supertonic server of the README 0.2 «Benches»
+recipe on `:8082` instead (it holds `asr` too); their corpora are
 `bench/corpus/stt_ru.tsv`, `bench/corpus/tts_ru.txt`, `tts_ru_norm.txt`,
 `tts_ru_stress.tsv`, `tts_pipeline.json` and `tts_prepare.json`; their recordings, synthesis and
 tables go to `.local/bench/{stt,tts,parallel,pipeline,prepare}/`.
