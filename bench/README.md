@@ -68,7 +68,21 @@ Scripts:
   [--model tts-f16] [--steps 16]` (all 10 voices on phrases 1, 2, 4, scored by
   a Parakeet round-trip; its default model `tts-f16` exists only on the
   server from `.local/bench/server-ab.json`, README 0.2); `soak` needs a
-  `render` with the same `--voice`.
+  `render` with the same `--voice`. Global options (VOCA-54):
+  - `--model` (TTS model id, default `tts`) and `--sample-rate` (default 44100);
+    these defaults and `--voice F4` are the Supertonic server of the README 0.2
+    «Benches» recipe, not the stand;
+  - `--tag` (output subdirectory of `.local/bench/tts/`; empty keeps the G2 paths);
+  - `--variants` (a subset of `default,ru`) and `--corpus orig|norm|stress`;
+  - `--asr-url` (Parakeet, default :8082).
+
+  Commands for the Qwen3-TTS comparison (`bench/report_qwen3_tts.md`; the bench
+  server `bench/server-qwen3.json` and the stand's `tts` do not share `:8085`,
+  so `scripts/down.sh agent tts` comes first):
+  - `render --accent` (ruaccent before synthesis);
+  - `asr` (Parakeet round-trip of the rendered WAV into `asr.tsv`);
+  - `blind --tags T1,T2,… [--numbers 1,2,4] [--name blind]` (for a person: blind listening of rendered tags);
+  - `replies [--groups 1-3,4-6,7-9]` (several phrases as separate requests, glued into one reply WAV).
 - `tts_pipeline.py` (VOCA-5) — the text path before TTS: `accent [--omograph
   tiny2.1,turbo3.1]` (ruaccent latency and accuracy against
   `corpus/tts_ru_stress.tsv`), `run [--omograph turbo3.1]` (LLM reply with
@@ -83,16 +97,23 @@ Scripts:
   `think-<mode>-digits.tsv` and `think-digits.tsv`), `caps` (stress on a capital
   vowel at the start of a phrase), `listen` and `caps-listen` (for a person);
   needs
-  `scripts/ruaccent-setup.sh` once per `agent/.venv`.
+  `scripts/ruaccent-setup.sh` once per `agent/.venv`. Global `--voice`
+  (default `F4`), `--model` (default `tts`), `--sample-rate` (default 44100)
+  and `--tag` (VOCA-54): with a tag, `chunks` writes `chunks-<tag>.tsv`. The
+  defaults are the Supertonic server of the README 0.2 «Benches» recipe, not
+  the stand.
 - `tts_prepare.py` (VOCA-12) — the text path of the agent before TTS: `norm`
   (numbers normalizer against `corpus/tts_ru.txt` → `tts_ru_norm.txt`, no
-  models), `run [--omograph turbo3.1]` (`corpus/tts_pipeline.json` and
-  `corpus/tts_prepare.json` through markup filters, first fragment, numbers
-  and stress; leftover digits and markup, `prepare` p50/p95), `render` (5
-  phrases with F4, needs `scripts/up.sh audio`), `listen` (for a person); needs
-  `scripts/ruaccent-setup.sh` once per `agent/.venv`.
+  models), `run` (`corpus/tts_pipeline.json` and `corpus/tts_prepare.json`
+  through markup filters, cut by `FirstFragmentTokenizer` (bench only), then
+  `prepare`: numbers as words, no stress marks; leftover digits and markup,
+  `prepare` p50/p95), `render` (5 phrases with F4, needs the Supertonic server
+  of the README 0.2 «Benches» recipe instead of `scripts/up.sh audio`),
+  `listen` (for a person).
 - `audio_parallel.py` (VOCA-5) — «STT does not wait for TTS» and llama-server
-  decode under audio load: `--skip-llm`, `--threads-label N`, `--llm-url`.
+  decode under audio load: `--skip-llm`, `--threads-label N`, `--llm-url`; its
+  TTS is Supertonic F1 on `:8082`, so it needs the Supertonic server of the
+  README 0.2 «Benches» recipe instead of `scripts/up.sh audio`.
 - `barge_in.py` (VOCA-14) — G5, barge-in on speakers:
   `record --run NAME [--mic SOURCE] [--speaker SINK]` (one two-channel PipeWire
   recording: FL — the microphone, FR — the speakers' monitor;
@@ -133,7 +154,10 @@ The scripts take the model name from `GET /v1/models` (`--alias`, the
 the audio-only outputs stay shared.
 Sampling comes from the server profile; the client sends none.
 
-The audio scripts need `scripts/up.sh audio`; their corpora are
+The STT-only audio scripts need `scripts/up.sh audio`; the ones that synthesise
+with Supertonic (`tts_ru.py`, `tts_pipeline.py`, `tts_prepare.py render`,
+`audio_parallel.py`) need the Supertonic server of the README 0.2 «Benches»
+recipe on `:8082` instead (it holds `asr` too); their corpora are
 `bench/corpus/stt_ru.tsv`, `bench/corpus/tts_ru.txt`, `tts_ru_norm.txt`,
 `tts_ru_stress.tsv`, `tts_pipeline.json` and `tts_prepare.json`; their recordings, synthesis and
 tables go to `.local/bench/{stt,tts,parallel,pipeline,prepare}/`.

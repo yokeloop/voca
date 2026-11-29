@@ -47,6 +47,31 @@ SERVER_JSON = {
     ],
 }
 
+SERVER_TTS_JSON = {
+    "host": "127.0.0.1",
+    "port": 8085,
+    "ui": False,
+    "ui_management": True,
+    "models": [
+        {
+            "id": "tts",
+            "family": "qwen3_tts",
+            "path": "/m/qwen3.gguf",
+            "task": "tts",
+            "mode": "streaming",
+            "session_options": {"qwen3_tts.perf_mode": "cuda_perf"},
+            "voice_presets": {
+                "clone-perf": {
+                    "voice_ref": "/v/f2.wav",
+                    "reference_text": "Текст образца.",
+                    "options": {"seed": 42},
+                }
+            },
+            "default_voice_preset": "clone-perf",
+        },
+    ],
+}
+
 
 def test_resolve() -> None:
     assert resolve([]) == NAMES
@@ -75,15 +100,19 @@ def test_audio_loaded() -> None:
 
 
 def test_load_body() -> None:
-    assert load_body(SERVER_JSON, "tts") == {
+    assert load_body(SERVER_TTS_JSON, "tts", "server-tts.json") == {
         "id": "tts",
-        "path": "/m/tts.gguf",
-        "family": "supertonic",
+        "path": "/m/qwen3.gguf",
+        "family": "qwen3_tts",
         "task": "tts",
         "mode": "streaming",
+        "session_options": {"qwen3_tts.perf_mode": "cuda_perf"},
     }
+    assert "session_options" not in load_body(SERVER_JSON, "asr", "server.json")
     with pytest.raises(ModelError, match="vad нет в server.json"):
-        load_body(SERVER_JSON, "vad")
+        load_body(SERVER_JSON, "vad", "server.json")
+    with pytest.raises(ModelError, match="asr нет в server-tts.json"):
+        load_body(SERVER_TTS_JSON, "asr", "server-tts.json")
 
 
 def test_view() -> None:
@@ -144,6 +173,7 @@ class Env:
         for service, pid in pids.items():
             (run_dir / f"{service}.pid").write_text(f"{pid}\n")
         (root / ".local" / "server.json").write_text(json.dumps(SERVER_JSON))
+        (root / ".local" / "server-tts.json").write_text(json.dumps(SERVER_TTS_JSON))
         self.live = set(pids.values()) if alive is None else alive
         self.health = health or {}
         self.audio = audio or {}
@@ -174,15 +204,20 @@ class Env:
             return None
         return f"Name:\tx\nVmRSS:\t {self.rss[pid] * 1024} kB\n"
 
-    def control(self) -> ModelControl:
+    def control(self, split: bool = False) -> ModelControl:
         server = AudioServer(
             "http://audio/v1", "audio", self.root / ".local" / "server.json"
         )
+        tts = server
+        if split:
+            tts = AudioServer(
+                "http://tts/v1", "tts", self.root / ".local" / "server-tts.json"
+            )
         return ModelControl(
             root=self.root,
             llm_url="http://llm",
             decision_url="http://decision",
-            audio={"asr": server, "tts": server},
+            audio={"asr": server, "tts": tts},
             transport=httpx.MockTransport(self.handler),
             run=self.run,
             alive=lambda pid: pid in self.live,
@@ -247,8 +282,8 @@ def test_load_order_and_up_sh(tmp_path: Path) -> None:
     posts = [r for r in env.requests if r.method == "POST"]
     assert [r.url.path for r in posts] == ["/v1/models/load", "/v1/models/load"]
     assert [json.loads(r.content) for r in posts] == [
-        load_body(SERVER_JSON, "asr"),
-        load_body(SERVER_JSON, "tts"),
+        load_body(SERVER_JSON, "asr", "server.json"),
+        load_body(SERVER_JSON, "tts", "server.json"),
     ]
 
 
@@ -263,6 +298,33 @@ def test_load_audio_403(tmp_path: Path) -> None:
         asyncio.run(env.control().load(["asr"]))
 
 
+def test_tts_on_its_own_server(tmp_path: Path) -> None:
+    env = Env(tmp_path, {"audio": 13, "tts": 14}, audio={"tts": False})
+    control = env.control(split=True)
+    asyncio.run(control.load(["tts"]))
+    posts = [r for r in env.requests if r.method == "POST"]
+    assert [(r.url.host, r.url.path) for r in posts] == [("tts", "/v1/models/load")]
+    assert json.loads(posts[0].content) == load_body(
+        SERVER_TTS_JSON, "tts", "server-tts.json"
+    )
+    states = asyncio.run(control.status(["asr", "tts"]))
+    assert [(state.service, state.pid) for state in states] == [
+        ("audio", 13),
+        ("tts", 14),
+    ]
+
+
+def test_load_tts_403_names_its_template(tmp_path: Path) -> None:
+    env = Env(
+        tmp_path,
+        {"audio": 13, "tts": 14},
+        audio={"tts": False},
+        responses={"/v1/models/load": 403},
+    )
+    with pytest.raises(ModelError, match="scripts/server-tts.json"):
+        asyncio.run(env.control(split=True).load(["tts"]))
+
+
 def test_load_audio_down(tmp_path: Path) -> None:
     env = Env(tmp_path, {"audio": 13}, alive=set())
     with pytest.raises(ModelError, match="scripts/up.sh audio"):
@@ -275,9 +337,22 @@ def test_up_sh_failure(tmp_path: Path) -> None:
         asyncio.run(env.control().load(["llm"]))
 
 
-def test_from_settings_audio_from_audio_url() -> None:
-    control = ModelControl.from_settings(Settings(audio_url="http://h:9/v1/"))
-    assert control.audio["asr"].url == control.audio["tts"].url == "http://h:9/v1"
+def test_from_settings_two_audio_servers() -> None:
+    control = ModelControl.from_settings(
+        Settings(audio_url="http://h:9/v1/", tts_url="http://h:5/v1/")
+    )
+    asr = control.audio["asr"]
+    tts = control.audio["tts"]
+    assert (asr.url, asr.service, asr.config.name) == (
+        "http://h:9/v1",
+        "audio",
+        "server.json",
+    )
+    assert (tts.url, tts.service, tts.config.name) == (
+        "http://h:5/v1",
+        "tts",
+        "server-tts.json",
+    )
 
 
 def test_model_line() -> None:

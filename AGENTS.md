@@ -34,7 +34,8 @@ Hermes. This file is the working contract for agents and contributors.
   environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
   filter, LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
-  `“”›` → `»`), numbers as words, stress and the first fragment.
+  `“”›` → `»`), numbers as words; stress (`stress.py`) and the first fragment
+  (`fragments.py`) are bench only.
   `markup`, `numbers`, `prepare`, `conversation/context`,
   `conversation/compaction`, `conversation/memory`, `conversation/approval_judge`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/instructions`, `session/model`, `models/model`,
   `delegation/model`, `delegation/ports`, `delegation/service`,
@@ -51,10 +52,11 @@ Hermes. This file is the working contract for agents and contributors.
 - `bench/` — stand scripts and their reports; they run in the `agent/`
   environment (`bench/README.md`).
 - `scripts/` — the stand: `up.sh`, `down.sh`, `fetch.sh`, `env.sh`, `decision.sh`, the
-  `SHA256SUMS` of every download, the audio.cpp `server.json` template and
+  `SHA256SUMS` of every download, the audio.cpp `server.json` and
+  `server-tts.json` templates, the voice samples in `voices/` and
   `llm-profiles/`, one llama-server model profile per file.
 - `.local/` — only what VOCA itself creates: logs, pid files, the assembled
-  `server.json`, recordings. Never committed.
+  `server.json` and `server-tts.json`, recordings. Never committed.
 
 ## Checks
 
@@ -93,6 +95,7 @@ stand's downloads; it is a stand check, not a CI check.
 | `VOCA_MODELS_DIR` | `$HOME/models` | Root of downloaded models, `models/` in `SHA256SUMS` |
 | `VOCA_LIVEKIT_BIN` | `$VOCA_APPS_DIR/livekit/1.13.11/livekit-server` | livekit-server release binary |
 | `VOCA_AUDIOCPP_BIN` | `$VOCA_APPS_DIR/audio.cpp/0.9.4/audiocpp_server` | audio.cpp server release binary (CPU); its ggml libraries sit next to it |
+| `VOCA_AUDIOCPP_CUDA_BIN` | `$VOCA_APPS_DIR/audio.cpp/0.9.4-cuda12.8/audiocpp_server` | audio.cpp server, CUDA 12.8 release build; the stand's TTS process (`scripts/server-tts.json`, `VOCA_TTS_PORT`) and the Qwen3-TTS bench server (`bench/server-qwen3.json`); its CUDA runtime libraries (cudart archive) and libnccl.so.2 (PyPI wheel) sit next to it; ggml is linked in |
 | `VOCA_LLAMA_BIN` | `$VOCA_APPS_DIR/llama.cpp/llama-b12167/llama-server` | llama-server of the llama.cpp CUDA release; its libraries sit next to it |
 | `VOCA_LLM_PROFILE` | `bolt-e4b` | llama-server model profile, `scripts/llm-profiles/<name>.sh`; only this model is loaded. `bolt-e4b` is the agent's model; `lfm2.5-2.6b` and `lfm3-1.7b` are alternatives, set explicitly |
 | `VOCA_LIVEKIT_NODE_IP` | `127.0.0.1` | `--node-ip`: the address livekit-server announces for media |
@@ -102,7 +105,9 @@ stand's downloads; it is a stand check, not a CI check.
 | `VOCA_WEB_PORT` | `8083` | Port `voca web` listens on |
 | `VOCA_PUBLIC_LIVEKIT_URL` | `ws://127.0.0.1:7880` | LiveKit URL returned with each token |
 | `VOCA_LIVEKIT_URL` | `ws://127.0.0.1:7880` | LiveKit URL the agent worker connects to |
-| `VOCA_AUDIO_URL` | `http://127.0.0.1:8082/v1` | audio.cpp API of the agent's STT and TTS |
+| `VOCA_AUDIO_URL` | `http://127.0.0.1:8082/v1` | audio.cpp API of the agent's STT |
+| `VOCA_TTS_PORT` | `8085` | Port of the audio.cpp CUDA TTS process (127.0.0.1, `scripts/server-tts.json`) |
+| `VOCA_TTS_URL` | `http://127.0.0.1:$VOCA_TTS_PORT/v1` | audio.cpp CUDA API of the agent's TTS |
 | `VOCA_LLM_URL` | `http://127.0.0.1:8081/v1` | llama-server API of the agent's LLM |
 | `VOCA_DECISION_MODEL` | `$VOCA_MODELS_DIR/LiquidAI/d1-2B-Q4_K_M.gguf` | GGUF of the decision model for `scripts/decision.sh` |
 | `VOCA_DECISION_PORT` | `8086` | Port of the decision model's llama-server (127.0.0.1) |
@@ -174,7 +179,8 @@ a section) are no longer read.
   `scripts/decision.sh`.
 - `[models]` — model unload and load (README 1.4): `root` (default: the clone
   the package runs from; env `VOCA_MODELS__ROOT`; `scripts/up.sh`,
-  `scripts/down.sh`, `.local/run/<service>.pid` and `.local/server.json` are
+  `scripts/down.sh`, `.local/run/<service>.pid`, `.local/server.json` and
+  `.local/server-tts.json` are
   read from it) and `load_words` (single words; while `llm` is unloaded a reply
   with one of them loads every model; the first one is spoken in the reply; an
   empty list is refused).
@@ -227,12 +233,16 @@ by spaces, `#` starts a comment:
 - `<source>`: `https://…` downloads the file; `tar:<archive>` extracts `<file>`
   from `<archive>`, where the member is `<file>` or `./<file>`;
   `untar:<archive>` unpacks the whole `<archive>` without its top-level
-  directory. The archive is in the same directory, listed on an earlier line.
+  directory; `zip:<archive>` extracts from the zip `<archive>` (a wheel) the
+  one member named `<file>`, in any directory. The archive is in the same
+  directory, listed on an earlier line.
 
 `scripts/fetch.sh` walks the file in order. An existing file is verified and
 never overwritten: a mismatch stops with «удалите файл и повторите». A missing
 `https` file is downloaded to `<file>.part`, verified and moved in place; a
-missing `tar:` file is extracted and verified. A missing `untar:` file unpacks
+missing `tar:` or `zip:` file is extracted and verified (`zip:` reads the
+archive with `python3`'s `zipfile`; none or several members of that name stop
+the line). A missing `untar:` file unpacks
 the whole archive into its directory without the archive's top-level directory,
 keeping files that already exist, and is verified; the next lines of the same
 archive then find their files and only verify them. Each line prints
@@ -244,34 +254,47 @@ with the line number.
 
 A new download (audio.cpp, llama-server, models) is one line in `SHA256SUMS`
 plus a path variable with its default in `scripts/env.sh` and `.env.example`.
+The audio.cpp CUDA build lives in its own version directory 0.9.4-cuda12.8: its library names match the CPU build in 0.9.4.
+Its `audiocpp_server` has RUNPATH `/usr/local/cuda/lib64` and needs
+`libnccl.so.2`, which neither audio.cpp archive carries: it comes from the
+PyPI wheel `nvidia-nccl-cu12` 2.32.3 (`zip:`), and the server runs with
+`LD_LIBRARY_PATH="$(dirname "$VOCA_AUDIOCPP_CUDA_BIN")"`.
 
 ## Stand
 
-`scripts/up.sh [livekit|audio|llm|decision|web|agent …]` (no arguments: all six) checks
+`scripts/up.sh [livekit|audio|tts|llm|decision|web|agent …]` (no arguments: all seven) checks
 every named service first and starts nothing when a check fails: the binary or
 build exists, the service is not already running, its ports are free; for
-`agent` — `agent/.venv/bin/voca`, the ruaccent `koziev` link
-(`scripts/ruaccent-setup.sh`) and `VOCA_AGENT_PORT`. It then starts them in
+`agent` — `agent/.venv/bin/voca` and `VOCA_AGENT_PORT`. It then starts them in
 order with logs in `.local/logs/<name>.log` and pids in
 `.local/run/<name>.pid`, and waits up to 20 s for each (120 s for `audio`,
-`llm` and `decision`, 60 s for `agent`). `agent` runs `voca agent start`; it is ready when
+`tts`, `llm` and `decision`, 60 s for `agent`). `agent` runs `voca agent start`; it is ready when
 `http://127.0.0.1:$VOCA_AGENT_PORT/` answers 200 (503 until the worker has
 registered with livekit-server). `scripts/down.sh [names…]` stops them in
 reverse order, `agent` first.
 
-`scripts/audiocpp.sh [--check]` renders `scripts/server.json` into
-`.local/server.json` with `envsubst '${VOCA_MODELS_DIR}'`, then checks that
-`VOCA_AUDIOCPP_BIN` is executable, every model path in the rendered config exists
-and its port (8082) is free; with `--check` it stops there. Otherwise it `exec`s
-`audiocpp_server --config .local/server.json --no-ui` (README 0.2): Parakeet as
-`asr` in `mode: offline`, Supertonic as `tts` in `mode: streaming` with voice `F4`.
+`scripts/audiocpp.sh [audio|tts] [--check]` runs one of two audio.cpp
+processes (no mode: `audio`). `audio` renders `scripts/server.json` into
+`.local/server.json` and uses `VOCA_AUDIOCPP_BIN` (CPU): Parakeet as `asr` in
+`mode: offline` on port 8082. `tts` renders `scripts/server-tts.json` into
+`.local/server-tts.json` and uses `VOCA_AUDIOCPP_CUDA_BIN`: Qwen3-TTS
+1.7B-Base q8_0_v2 as `tts` in `mode: streaming` with `cuda_perf` and the voice
+preset `clone-perf` (a clone of `scripts/voices/qwen3-vd-ru-f2.wav`) on
+`VOCA_TTS_PORT` (8085). Both render with `envsubst '${VOCA_MODELS_DIR}
+${VOCA_ROOT} ${VOCA_TTS_PORT}'` (`voice_ref` is `${VOCA_ROOT}/scripts/voices/…`),
+then check that the mode's binary is executable, every model path and every
+`voice_ref` of the rendered config exists and the port is free; with `--check`
+it stops there, and `--check` without a mode checks `audio`, then `tts`.
+Otherwise it `exec`s `audiocpp_server --config <rendered> --no-ui` (README
+0.2); `tts` runs with `LD_LIBRARY_PATH` set to the binary's directory first.
 
-`scripts/server.json` sets `"ui_management": true`: audio.cpp then accepts an
-explicit `POST /v1/models/load`, which `voca models load asr|tts` uses; the web
-UI stays off (`"ui": false`, `--no-ui`). `voca models unload|load llm|decision`
+`scripts/server.json` and `scripts/server-tts.json` set `"ui_management": true`:
+audio.cpp then accepts an explicit `POST /v1/models/load`, which `voca models
+load asr|tts` uses; the web UI stays off (`"ui": false`, `--no-ui`). `voca models unload|load llm|decision`
 calls `scripts/down.sh` or `scripts/up.sh` for that one service (README 1.4).
 
-`scripts/ruaccent-setup.sh` verifies the ruaccent `koziev/` files in
+`scripts/ruaccent-setup.sh` (bench only; the agent does not use ruaccent since
+VOCA-55) verifies the ruaccent `koziev/` files in
 `$VOCA_MODELS_DIR/ruaccent/accentuator-b78ae5e/` against `SHA256SUMS` and links
 them into the `ruaccent` package of `agent/.venv`; it is idempotent, and
 `bench/tts_pipeline.py` stops without the link.
@@ -588,10 +611,11 @@ classes come from `livekit-api` in the `agent/` environment.
 | 7881 TCP | livekit-server media over TCP |
 | 7882 UDP | livekit-server media over UDP |
 | 8083 TCP | `voca web` (`VOCA_WEB_PORT`) |
-| 8082 TCP | audio.cpp server (127.0.0.1) |
+| 8082 TCP | audio.cpp CPU process, Parakeet `asr` (127.0.0.1, `scripts/server.json`) |
 | 8081 TCP | llama-server (127.0.0.1) |
 | 8084 TCP | voca agent health (127.0.0.1, `VOCA_AGENT_PORT`) |
 | 8086 TCP | llama-server of the decision model d1-2B (127.0.0.1, `VOCA_DECISION_PORT`; GPU by default) |
+| 8085 TCP | audio.cpp CUDA TTS process, Qwen3-TTS (127.0.0.1, `VOCA_TTS_PORT`, `scripts/server-tts.json`); the bench server `bench/server-qwen3.json` uses the same port and does not run beside it |
 
 Deviation from `derive:eb1id854:§1`: `voca web` listens on 8083, not 8090,
 because 8090 is taken on the stand host (hyperhdr).
