@@ -22,8 +22,10 @@ def test_defaults_without_file(monkeypatch: pytest.MonkeyPatch) -> None:
     assert settings.state_dir.name == ".local"
     assert settings.instructions_dir == Path.home() / ".voca" / "instructions"
     agent = settings.agent
-    assert agent.tts_voice == "F4"
-    assert agent.tts_sample_rate == 44100
+    assert agent.tts_voice == "clone-perf"
+    assert agent.tts_sample_rate == 24000
+    assert settings.tts_url == "http://127.0.0.1:8085/v1"
+    assert settings.audio_url == "http://127.0.0.1:8082/v1"
     assert agent.vad_min_silence == 0.3
     assert agent.interruption_min_duration == 0.5
     assert agent.interruption_min_words == 0
