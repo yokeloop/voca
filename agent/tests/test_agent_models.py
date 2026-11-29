@@ -6,15 +6,27 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from livekit.agents import RunContext, ToolError
+from livekit.agents import RunContext, StopResponse, ToolError
 
-from tests.test_agent_approval import FakeSession, Stand, opened, until
+from tests.test_agent_approval import (
+    FakeSession,
+    Stand,
+    notes,
+    opened,
+    turn,
+    until,
+)
 from voca.conversation.agent import (
     MODEL_UNKNOWN,
     MODELS_FAILED,
+    MODELS_LOAD_FAILED,
+    MODELS_LOADED,
+    MODELS_LOADING,
     MODELS_UNAVAILABLE,
     MODELS_UNLOAD_FAILED,
     MODELS_UNLOADING,
+    VocaAgent,
+    asleep_text,
 )
 from voca.models.model import NAMES, ModelError, ModelState
 
@@ -181,5 +193,92 @@ def test_no_models_unavailable(tmp_path: Path) -> None:
             await stand.agent.unload_models(tool_ctx(FakeSession()))
         with pytest.raises(ToolError, match=MODELS_UNAVAILABLE):
             await stand.agent.load_models()
+
+    asyncio.run(main())
+
+
+def asleep(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, models: FakeModels
+) -> tuple[Stand, FakeSession]:
+    stand = Stand(tmp_path, models=models)
+    session = FakeSession()
+    monkeypatch.setattr(VocaAgent, "session", property(lambda self: session))
+    return stand, session
+
+
+def spoken(session: FakeSession) -> list[str]:
+    return [text for text, _, _ in session.calls]
+
+
+def test_asleep_other_reply(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        models = FakeModels(llm=False)
+        stand, session = asleep(tmp_path, monkeypatch, models)
+        with pytest.raises(StopResponse):
+            await turn(stand, "Какая погода?")
+        assert session.calls == [(asleep_text("загрузи"), True, False)]
+        assert models.calls == []
+
+    asyncio.run(main())
+
+
+def test_asleep_wake_word(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        models = FakeModels(llm=False)
+        stand, session = asleep(tmp_path, monkeypatch, models)
+        with pytest.raises(StopResponse):
+            await turn(stand, "Загрузи модели")
+        await until(lambda: len(session.calls) == 2)
+        assert spoken(session) == [MODELS_LOADING, MODELS_LOADED]
+        assert models.calls == [("load", NAMES)]
+        row = model_rows(stand)[0]
+        assert (row["action"], row["by"], row["error"]) == ("load", "voice", None)
+        assert row["names"] == list(NAMES)
+        assert stand.agent.waking is False
+
+    asyncio.run(main())
+
+
+def test_asleep_while_waking(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        gate = asyncio.Event()
+        models = FakeModels(llm=False, gate=gate)
+        stand, session = asleep(tmp_path, monkeypatch, models)
+        with pytest.raises(StopResponse):
+            await turn(stand, "загрузи", None)
+        await until(lambda: models.calls == [("load", NAMES)])
+        with pytest.raises(StopResponse):
+            await turn(stand, "Загрузи всё", None)
+        assert spoken(session) == [MODELS_LOADING, MODELS_LOADING]
+        gate.set()
+        await until(lambda: len(session.calls) == 3)
+        assert models.calls == [("load", NAMES)]
+        assert spoken(session)[-1] == MODELS_LOADED
+
+    asyncio.run(main())
+
+
+def test_asleep_wake_failure(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        models = FakeModels(llm=False, error=ModelError("llm: scripts/up.sh вернул 1"))
+        stand, session = asleep(tmp_path, monkeypatch, models)
+        with pytest.raises(StopResponse):
+            await turn(stand, "Загрузи")
+        await until(lambda: len(session.calls) == 2)
+        assert spoken(session) == [MODELS_LOADING, MODELS_LOAD_FAILED]
+        await until(lambda: not stand.agent.waking)
+        assert model_rows(stand)[0]["error"] == "llm: scripts/up.sh вернул 1"
+
+    asyncio.run(main())
+
+
+def test_awake_turn_unchanged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        models = FakeModels()
+        stand, session = asleep(tmp_path, monkeypatch, models)
+        turn_ctx = await turn(stand, "Какая погода?")
+        assert notes(turn_ctx) == []
+        assert session.calls == []
+        assert models.calls == []
 
     asyncio.run(main())
