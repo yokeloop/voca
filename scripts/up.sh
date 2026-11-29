@@ -3,7 +3,7 @@ set -euo pipefail
 . "$(dirname "$0")/env.sh"
 
 if [ "$#" -eq 0 ]; then
-  set -- livekit audio llm decision web agent
+  set -- livekit audio tts llm decision web agent
 fi
 
 run_dir="$VOCA_ROOT/.local/run"
@@ -24,8 +24,8 @@ udp_busy() {
 
 for name in "$@"; do
   case "$name" in
-    livekit | audio | llm | decision | web | agent) ;;
-    *) fail "неизвестный сервис $name: livekit audio llm decision web agent" ;;
+    livekit | audio | tts | llm | decision | web | agent) ;;
+    *) fail "неизвестный сервис $name: livekit audio tts llm decision web agent" ;;
   esac
   pid_file="$run_dir/$name.pid"
   if [ -f "$pid_file" ] && kill -0 "$(cat "$pid_file")" 2>/dev/null; then
@@ -52,12 +52,12 @@ for name in "$@"; do
       ;;
     agent)
       [ -x "$VOCA_ROOT/agent/.venv/bin/voca" ] || fail "нет agent/.venv/bin/voca: (cd agent && uv sync --locked)"
-      [ -e "$VOCA_ROOT/agent/.venv/lib/python3.13/site-packages/ruaccent/koziev" ] || fail "нет ruaccent/koziev: scripts/ruaccent-setup.sh"
       if tcp_busy "$VOCA_AGENT_PORT"; then
         fail "порт $VOCA_AGENT_PORT (VOCA_AGENT_PORT) занят"
       fi
       ;;
-    audio) "$VOCA_ROOT/scripts/audiocpp.sh" --check || exit 1 ;;
+    audio) "$VOCA_ROOT/scripts/audiocpp.sh" audio --check || exit 1 ;;
+    tts) "$VOCA_ROOT/scripts/audiocpp.sh" tts --check || exit 1 ;;
     llm) "$VOCA_ROOT/scripts/llama.sh" --check || exit 1 ;;
     decision) "$VOCA_ROOT/scripts/decision.sh" --check || exit 1 ;;
   esac
@@ -84,8 +84,13 @@ for name in "$@"; do
       wait_s=60
       ;;
     audio)
-      command=("$VOCA_ROOT/scripts/audiocpp.sh")
+      command=("$VOCA_ROOT/scripts/audiocpp.sh" audio)
       ready="http://127.0.0.1:8082/health"
+      wait_s=120
+      ;;
+    tts)
+      command=("$VOCA_ROOT/scripts/audiocpp.sh" tts)
+      ready="http://127.0.0.1:$VOCA_TTS_PORT/health"
       wait_s=120
       ;;
     llm)
