@@ -87,6 +87,15 @@ def test_kind_allows_noise_and_reply() -> None:
     assert bench.score("kind", item, {"kind": ("reply", 0.8)})["passed"] is True
 
 
+def test_kind_noise_kept_by_rule_is_reply() -> None:
+    item = {"allowed": ["reply"], "phrase": "в суперпродуктивити."}
+    kept = bench.score("kind", item, {"kind": ("noise", 0.56)})
+    assert (kept["picked"], kept["move"], kept["passed"]) == ("reply", "noise", True)
+    noise = {"allowed": ["noise"], "phrase": "Угу."}
+    dropped = bench.score("kind", noise, {"kind": ("noise", 0.9)})
+    assert (dropped["picked"], dropped["passed"]) == ("noise", True)
+
+
 def test_forms_send_agent_questions() -> None:
     assert list(bench.questions_of("kind")) == ["kind"]
     assert list(bench.questions_of("read")) == ["kind", "read"]
