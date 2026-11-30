@@ -322,6 +322,7 @@ def entries(ctx: llm.ChatContext) -> list[Entry]:
                     interrupted=item.interrupted,
                     started_at=item.metrics.get("started_speaking_at"),
                     stopped_at=item.metrics.get("stopped_speaking_at"),
+                    created_at=item.created_at,
                 )
             )
         elif item.type == "function_call":
@@ -1305,9 +1306,12 @@ class VocaAgent(Agent):
             finally:
                 stream.busy = False
                 await self._stream_prune()
+        started_at = new_message.metrics.get("started_speaking_at")
+        if started_at is None:
+            started_at = new_message.created_at
         glued = glue(
             entries(self.chat_ctx),
-            started_at=new_message.metrics.get("started_speaking_at"),
+            started_at=started_at,
             window_s=self.glue_window_s,
         )
         pairs = await self._requests()

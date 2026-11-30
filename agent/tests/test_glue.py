@@ -105,6 +105,20 @@ def test_missing_times_not_glued() -> None:
     assert glue([bare, CUT], started_at=101.5, window_s=3.0) is None
 
 
+def test_created_at_stands_for_missing_times() -> None:
+    fragment = Entry(
+        "u1",
+        "message",
+        role="user",
+        text="Попроси Гермеса создать папку",
+        created_at=100.0,
+    )
+    assert glue([fragment], started_at=101.5, window_s=3.0) == Glued(
+        frozenset({"u1"}), "Попроси Гермеса создать папку", 1.5
+    )
+    assert glue([fragment], started_at=103.5, window_s=3.0) is None
+
+
 def test_no_user_message() -> None:
     assert glue([CUT], started_at=101.5, window_s=3.0) is None
     empty = Entry("u2", "message", role="user", text="", stopped_at=100.0)
