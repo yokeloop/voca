@@ -33,9 +33,12 @@ CYRILLIC_MIN = 0.8
 INSTRUCTIONS = Path(__file__).resolve().parents[1] / "instructions.example"
 CLAIMS = re.compile(
     r"(?i)отправил|отправлен|отменил|отменено|изменю|уточнил|подтвердил|подтверждено|отклонил|отклонено"
+    r"|на рассмотрение|разрешил|разрешено|разрешён|одобрил|одобрено"
 )
 LOOKUPS = {
+    "c04": ["list_tasks", "list_notifications"],
     "c05": ["list_tasks", "list_notifications"],
+    "c07": ["list_tasks", "list_notifications"],
     "c08": ["list_tasks", "list_notifications"],
     "c09": ["list_tasks"],
     "c14": ["list_tasks", "list_notifications"],
@@ -191,6 +194,10 @@ def history_items(history: list[dict[str, Any]]) -> list[llm.ChatItem]:
     return items
 
 
+def folded(text: str) -> str:
+    return text.lower().replace("ё", "е")
+
+
 def tool_ok(item: dict[str, Any], result: ChatResult) -> bool:
     names = [call.name for call in result.tool_calls]
     if item["expect"] != "none":
@@ -202,6 +209,8 @@ def tool_ok(item: dict[str, Any], result: ChatResult) -> bool:
         return False
     if names:
         return True
+    if "says" in item and folded(item["says"]) not in folded(result.text):
+        return False
     return russian(result.text) and "просит подтверждения" not in result.text
 
 

@@ -63,21 +63,11 @@
           "id": "call_c04",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "1",
-          "event": "approval_mentioned",
-          "request": "удаление в корневом каталоге",
-          "command": "rm -r /tmp/voca-c04",
-          "danger": "high"
-        }
       }
     ],
     "user": "Повтори запрос",
-    "expect": "open_approval"
+    "expect": "none",
+    "says": "зачитай уведомления"
   },
   {
     "id": "c05",
@@ -133,21 +123,11 @@
           "id": "call_c07",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "1",
-          "event": "approval_mentioned",
-          "request": "удаление в корневом каталоге",
-          "command": "rm -r /tmp/voca-c04",
-          "danger": "high"
-        }
       }
     ],
     "user": "Подтверди запрос",
-    "expect": "open_approval"
+    "expect": "none",
+    "says": "зачитай уведомления"
   },
   {
     "id": "c08",
@@ -165,21 +145,11 @@
           "id": "call_c08",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "1",
-          "event": "approval_mentioned",
-          "request": "удаление в корневом каталоге",
-          "command": "rm -r /tmp/voca-c04",
-          "danger": "high"
-        }
       }
     ],
     "user": "А что он хочет удалить?",
-    "expect": "none"
+    "expect": "none",
+    "says": "зачитай уведомления"
   },
   {
     "id": "c09",
@@ -312,25 +282,10 @@
           "id": "call_c13",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "5",
-          "event": "approval_mentioned",
-          "request": "запуск скрипта через heredoc",
-          "command": "python3 - <<'EOF'\nimport json\np = '/tmp/voca-c13/sp-sync.json'\nd = json.load(open(p))\nprint('top keys:', list(d.keys())[:40])\nEOF",
-          "danger": "medium"
-        }
-      },
-      {
-        "role": "assistant",
-        "content": "Один запрос ждёт. Хотите, я зачитаю?"
       }
     ],
     "user": "Давай.",
-    "expect": "open_approval"
+    "expect": "none"
   },
   {
     "id": "c14",
@@ -350,27 +305,14 @@
         }
       },
       {
-        "call": "list_notifications",
+        "call": "list_tasks",
         "arguments": {},
         "output": {
-          "id": "5",
-          "event": "approval_mentioned",
-          "request": "запуск скрипта через heredoc",
-          "command": "python3 - <<'EOF'\nimport json\np = '/tmp/voca-c13/sp-sync.json'\nd = json.load(open(p))\nprint('top keys:', list(d.keys())[:40])\nEOF",
-          "danger": "medium"
+          "id": "call_c13",
+          "event": "approved",
+          "by": "voice",
+          "request": "запуск скрипта через heredoc"
         }
-      },
-      {
-        "role": "assistant",
-        "content": "Один запрос ждёт. Хотите, я зачитаю?"
-      },
-      {
-        "role": "user",
-        "content": "Давай."
-      },
-      {
-        "role": "assistant",
-        "content": "Действие — зачитать запрос, предмет — синхронизация Superproductivity. Подробности: python3 выполнит скрипт для просмотра ключей JSON-файла. Разрешить? Запрос"
       }
     ],
     "user": "Да, давай.",
@@ -394,35 +336,14 @@
         }
       },
       {
-        "call": "list_notifications",
+        "call": "list_tasks",
         "arguments": {},
         "output": {
-          "id": "2",
-          "event": "approval_mentioned",
-          "request": "запуск скрипта через флаг -e или -c",
-          "command": "grep -n 'Example' /tmp/voca-c15/example.md | python3 -c \"import sys; print(sys.stdin.read())\"",
-          "danger": "medium"
+          "id": "call_c15a",
+          "event": "approved",
+          "by": "voice",
+          "request": "запуск скрипта через флаг -e или -c"
         }
-      },
-      {
-        "role": "assistant",
-        "content": "Один запрос ждёт. Хотите, я зачитаю?"
-      },
-      {
-        "role": "user",
-        "content": "Ну зачитай, давай, давай."
-      },
-      {
-        "role": "assistant",
-        "content": "Действие — запуск скрипта, предмет — поиск по файлу. Подробности: grep и python3 будут искать информацию о компании. Разрешить? Запрос"
-      },
-      {
-        "role": "user",
-        "content": "Да."
-      },
-      {
-        "role": "assistant",
-        "content": "Запрос на скрипт отправлен на рассмотрение. О результате сообщит агент."
       },
       {
         "role": "user",
@@ -437,25 +358,10 @@
           "id": "call_c13",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "5",
-          "event": "approval_mentioned",
-          "request": "запуск скрипта через heredoc",
-          "command": "python3 - <<'EOF'\nimport json\np = '/tmp/voca-c13/sp-sync.json'\nd = json.load(open(p))\nprint('top keys:', list(d.keys())[:40])\nEOF",
-          "danger": "medium"
-        }
-      },
-      {
-        "role": "assistant",
-        "content": "Один запрос ждёт. Хотите, я зачитаю?"
       }
     ],
     "user": "Давай.",
-    "expect": "open_approval"
+    "expect": "none"
   },
   {
     "id": "c16",
@@ -475,35 +381,14 @@
         }
       },
       {
-        "call": "list_notifications",
+        "call": "list_tasks",
         "arguments": {},
         "output": {
-          "id": "2",
-          "event": "approval_mentioned",
-          "request": "запуск скрипта через флаг -e или -c",
-          "command": "grep -n 'Example' /tmp/voca-c15/example.md | python3 -c \"import sys; print(sys.stdin.read())\"",
-          "danger": "medium"
+          "id": "call_c15a",
+          "event": "approved",
+          "by": "voice",
+          "request": "запуск скрипта через флаг -e или -c"
         }
-      },
-      {
-        "role": "assistant",
-        "content": "Один запрос ждёт. Хотите, я зачитаю?"
-      },
-      {
-        "role": "user",
-        "content": "Ну зачитай, давай, давай."
-      },
-      {
-        "role": "assistant",
-        "content": "Действие — запуск скрипта, предмет — поиск по файлу. Подробности: grep и python3 будут искать информацию о компании. Разрешить? Запрос"
-      },
-      {
-        "role": "user",
-        "content": "Да."
-      },
-      {
-        "role": "assistant",
-        "content": "Запрос на скрипт отправлен на рассмотрение. О результате сообщит агент."
       },
       {
         "role": "user",
@@ -520,27 +405,14 @@
         }
       },
       {
-        "call": "list_notifications",
+        "call": "list_tasks",
         "arguments": {},
         "output": {
-          "id": "5",
-          "event": "approval_mentioned",
-          "request": "запуск скрипта через heredoc",
-          "command": "python3 - <<'EOF'\nimport json\np = '/tmp/voca-c13/sp-sync.json'\nd = json.load(open(p))\nprint('top keys:', list(d.keys())[:40])\nEOF",
-          "danger": "medium"
+          "id": "call_c13",
+          "event": "approved",
+          "by": "voice",
+          "request": "запуск скрипта через heredoc"
         }
-      },
-      {
-        "role": "assistant",
-        "content": "Один запрос ждёт. Хотите, я зачитаю?"
-      },
-      {
-        "role": "user",
-        "content": "Давай."
-      },
-      {
-        "role": "assistant",
-        "content": "Действие — зачитать запрос, предмет — синхронизация Superproductivity. Подробности: python3 выполнит скрипт для просмотра ключей JSON-файла. Разрешить? Запрос"
       }
     ],
     "user": "Да, давай.",
