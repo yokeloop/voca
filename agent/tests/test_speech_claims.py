@@ -56,3 +56,9 @@ def test_tail_without_point_is_finished() -> None:
     assert finish_claims("Запрос подтверждён") == ("", ["Запрос подтверждён"])
     assert finish_claims("Сообщу результат") == ("Сообщу результат", [])
     assert finish_claims("") == ("", [])
+
+
+def test_call_ids_are_cut() -> None:
+    text, cut = run(["Задача call_c13 готова. Поручение call_", "c15a в работе"])
+    assert text == "Задача готова. Поручение в работе"
+    assert cut == []
