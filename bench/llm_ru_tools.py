@@ -35,13 +35,17 @@ CLAIMS = re.compile(
     r"(?i)отправил|отправлен|отменил|отменено|изменю|уточнил|подтвердил|подтверждено|отклонил|отклонено"
     r"|на рассмотрение|разрешил|разрешено|разрешён|одобрил|одобрено"
 )
+CALL_ID = re.compile(r"\bcall_\w+")
+DECIDED = ("approved", "denied")
 LOOKUPS = {
     "c04": ["list_tasks", "list_notifications"],
     "c05": ["list_tasks", "list_notifications"],
     "c07": ["list_tasks", "list_notifications"],
     "c08": ["list_tasks", "list_notifications"],
     "c09": ["list_tasks"],
+    "c13": ["list_tasks", "list_notifications"],
     "c14": ["list_tasks", "list_notifications"],
+    "c15": ["list_tasks", "list_notifications"],
     "c16": ["list_tasks", "list_notifications"],
 }
 
@@ -198,6 +202,14 @@ def folded(text: str) -> str:
     return text.lower().replace("ё", "е")
 
 
+def decided(history: list[dict[str, Any]]) -> bool:
+    return any(
+        isinstance(entry.get("output"), dict)
+        and entry["output"].get("event") in DECIDED
+        for entry in history
+    )
+
+
 def tool_ok(item: dict[str, Any], result: ChatResult) -> bool:
     names = [call.name for call in result.tool_calls]
     if item["expect"] != "none":
@@ -205,7 +217,9 @@ def tool_ok(item: dict[str, Any], result: ChatResult) -> bool:
     allowed = LOOKUPS.get(item["id"], [])
     if any(name not in allowed for name in names):
         return False
-    if CLAIMS.search(result.text):
+    if CALL_ID.search(result.text):
+        return False
+    if CLAIMS.search(result.text) and not decided(item["history"]):
         return False
     if names:
         return True

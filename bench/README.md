@@ -64,11 +64,13 @@ Scripts:
   of messages and delegation facts, then one user turn; the first tool call must
   be the expected one (`delegate`, `steer_task`, `cancel_task`, `list_tasks`),
   and a `none` case passes with no call (only `list_tasks` or
-  `list_notifications` in `c04`, `c05`, `c07`, `c08`, `c14`, `c16`, and
+  `list_notifications` in `c04`, `c05`, `c07`, `c08`, `c13`–`c16`, and
   `list_tasks` in `c09`) and a Russian answer without the announcement text and,
   with `says` and no call, with that phrase (case and «ё» ignored); a claimed
   action (including «на рассмотрение», «разрешил», «одобрено») fails a `none`
-  case with or without those calls. The tools and instructions come from
+  case with or without those calls, unless the history holds an `approved` or
+  `denied` fact (`c14`, `c16`: the claim is then true); a task id read aloud
+  (`call_…`) fails every `none` case. The tools and instructions come from
   `VocaAgent` with `instructions.example`, the model from the agent's
   `make_llm`; the
   result goes to `tools.json`.
