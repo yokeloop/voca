@@ -4,10 +4,11 @@ from typing import Any, Literal, Protocol, cast
 
 Kind = Literal["noise", "reply"]
 KINDS: tuple[Kind, ...] = ("noise", "reply")
-Relation = Literal["answers", "asks", "other"]
-RELATIONS: tuple[Relation, ...] = ("answers", "asks", "other")
-Reply = Literal["approve", "deny"]
-REPLIES: tuple[Reply, ...] = ("approve", "deny")
+Move = Literal["approve", "deny", "next", "repeat", "ask", "exit", "other"]
+MOVES: tuple[Move, ...] = ("approve", "deny", "next", "repeat", "ask", "exit", "other")
+Read = Literal["read", "other"]
+READS: tuple[Read, ...] = ("read", "other")
+Ask = Literal["plain", "read", "stream"]
 
 
 @dataclass(frozen=True)
@@ -23,31 +24,26 @@ class SorterPrompt:
     keep_words: frozenset[str]
     max_words: int
     min_words: int
-    relation_instructions: str
-    relation_criteria: dict[str, str]
-    answer_instructions: str
-    answer_criteria: dict[str, str]
-    target_instructions: str
-    target_request: str
-    target_unclear: str
+    read_instructions: str
+    read_criteria: dict[str, str]
+    stream_instructions: str
+    stream_criteria: dict[str, str]
 
 
 @dataclass(frozen=True)
 class Sorted:
-    kind: Kind
+    kind: Kind | None
     confidence: float
     ms: int
-    relation: Relation | None = None
-    relation_confidence: float = 0.0
-    answer: Reply | None = None
-    answer_confidence: float = 0.0
-    target: int | None = None
-    target_confidence: float = 0.0
+    read: Read | None = None
+    read_confidence: float = 0.0
+    move: Move | None = None
+    move_confidence: float = 0.0
 
 
 class Sorter(Protocol):
     async def sort(
-        self, state: dict[str, str], requests: int = 0
+        self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure: ...
 
 
@@ -59,27 +55,23 @@ def _share(value: object) -> float | None:
     return float(value)
 
 
-def sorter_state(
-    agent_last: str, requests: list[tuple[str, str | None]], phrase: str
-) -> dict[str, str]:
-    state = {"последняя фраза агента": agent_last}
-    if len(requests) == 1:
-        description, command = requests[0]
-        state["запрос"] = description
-        if command is not None:
-            state["команда"] = command
-    else:
-        for number, (description, command) in enumerate(requests, 1):
-            state[f"запрос {number}"] = description
-            if command is not None:
-                state[f"команда {number}"] = command
-    state["фраза пользователя"] = phrase
-    return state
+def sorter_state(agent_last: str, phrase: str) -> dict[str, str]:
+    return {"последняя фраза агента": agent_last, "фраза пользователя": phrase}
 
 
 def sorter_body(
-    prompt: SorterPrompt, state: dict[str, str], model: str, requests: int = 0
+    prompt: SorterPrompt,
+    state: dict[str, str],
+    model: str,
+    ask: Ask = "plain",
 ) -> dict[str, Any]:
+    if ask == "stream":
+        stream = {
+            "type": "choice",
+            "instructions": prompt.stream_instructions,
+            "criteria": {name: prompt.stream_criteria[name] for name in MOVES},
+        }
+        return {"model": model, "state": state, "questions": {"stream": stream}}
     questions: dict[str, Any] = {
         "kind": {
             "type": "choice",
@@ -87,28 +79,11 @@ def sorter_body(
             "criteria": {name: prompt.criteria[name] for name in KINDS},
         },
     }
-    if requests >= 1:
-        questions["relation"] = {
+    if ask == "read":
+        questions["read"] = {
             "type": "choice",
-            "instructions": prompt.relation_instructions,
-            "criteria": {name: prompt.relation_criteria[name] for name in RELATIONS},
-        }
-        questions["answer"] = {
-            "type": "choice",
-            "instructions": prompt.answer_instructions,
-            "criteria": {name: prompt.answer_criteria[name] for name in REPLIES},
-        }
-    if requests >= 2:
-        questions["target"] = {
-            "type": "choice",
-            "instructions": prompt.target_instructions,
-            "criteria": {
-                **{
-                    f"request_{n}": prompt.target_request.format(n=n)
-                    for n in range(1, requests + 1)
-                },
-                "unclear": prompt.target_unclear,
-            },
+            "instructions": prompt.read_instructions,
+            "criteria": {name: prompt.read_criteria[name] for name in READS},
         }
     return {"model": model, "state": state, "questions": questions}
 
@@ -126,36 +101,25 @@ def _pick(
     return picked, confidence
 
 
-def read_sort(data: object, ms: int, requests: int = 0) -> Sorted | DecisionFailure:
+def read_sort(data: object, ms: int, ask: Ask = "plain") -> Sorted | DecisionFailure:
     failure = DecisionFailure("bad_answer", ms)
     answers = data.get("answers") if isinstance(data, dict) else None
     if not isinstance(answers, dict):
         return failure
+    if ask == "stream":
+        move = _pick(answers, "stream", MOVES)
+        if move is None:
+            return failure
+        return Sorted(None, 0.0, ms, move=cast(Move, move[0]), move_confidence=move[1])
     kind = _pick(answers, "kind", KINDS)
     if kind is None:
         return failure
     result = Sorted(cast(Kind, kind[0]), kind[1], ms)
-    if requests >= 1:
-        relation = _pick(answers, "relation", RELATIONS)
-        answer = _pick(answers, "answer", REPLIES)
-        if relation is None or answer is None:
+    if ask == "read":
+        read = _pick(answers, "read", READS)
+        if read is None:
             return failure
-        result = replace(
-            result,
-            relation=cast(Relation, relation[0]),
-            relation_confidence=relation[1],
-            answer=cast(Reply, answer[0]),
-            answer_confidence=answer[1],
-        )
-    if requests >= 2:
-        names = (*(f"request_{n}" for n in range(1, requests + 1)), "unclear")
-        target = _pick(answers, "target", names)
-        if target is None:
-            return failure
-        number = (
-            None if target[0] == "unclear" else int(target[0].removeprefix("request_"))
-        )
-        result = replace(result, target=number, target_confidence=target[1])
+        result = replace(result, read=cast(Read, read[0]), read_confidence=read[1])
     return result
 
 

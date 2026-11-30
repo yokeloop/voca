@@ -8,22 +8,25 @@ from livekit.agents import ToolError
 
 from tests.test_agent_approval import (
     APPROVAL,
+    READ,
+    READ_TEXT,
     FakeSession,
     FakeSorter,
     Stand,
+    attach,
     ctx,
     facts,
     finished,
+    play,
     request,
     settle,
     sorted_,
-    turn,
+    stopped,
     until,
     waiting,
 )
 from voca.conversation.agent import (
     APPROVAL_GONE,
-    BUTTON_PROMPT,
     DELEGATE_UNAVAILABLE,
     DENIED_NOTE,
     NOT_STEERABLE,
@@ -55,7 +58,6 @@ def test_tool_names(tmp_path: Path) -> None:
         "list_notifications",
         "cancel_task",
         "steer_task",
-        "open_approval",
         "unload_models",
         "load_models",
     }
@@ -80,10 +82,7 @@ def test_list_tasks_open_and_recent(tmp_path: Path) -> None:
             "done2",
         ]
         assert listed[0]["status"] == "waiting_approval"
-        assert listed[0]["approval"] == {
-            "request": "удаление в корневом каталоге",
-            "command": "rm -r /tmp/x",
-        }
+        assert "approval" not in listed[0]
         assert listed[2]["result"] == "Ответ."
 
     asyncio.run(main())
@@ -126,7 +125,7 @@ def test_list_tasks_marks_denied(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
-def test_list_tasks_waiting_after_deny_keeps_request(tmp_path: Path) -> None:
+def test_list_tasks_waiting_after_deny_stays_waiting(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
         stand.put(waiting("a", {**APPROVAL, "request_id": "p2"}))
@@ -155,10 +154,7 @@ def test_list_tasks_waiting_after_deny_keeps_request(tmp_path: Path) -> None:
         }
         [view] = json.loads(await stand.agent.list_tasks())["tasks"]
         assert view["status"] == "waiting_approval"
-        assert view["approval"] == {
-            "request": "удаление в корневом каталоге",
-            "command": "rm -r /tmp/x",
-        }
+        assert "approval" not in view
 
     asyncio.run(main())
 
@@ -204,8 +200,6 @@ def test_list_notifications_open_events(tmp_path: Path) -> None:
             "age_s": 9,
             "text": "Удали каталог /tmp/x",
             "danger": "high",
-            "request": "удаление в корневом каталоге",
-            "command": "rm -r /tmp/x",
         }
         assert second == {
             "id": "2",
@@ -311,7 +305,7 @@ def test_approve_from_page(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: len(session.replies) == 1)
+        await until(lambda: len(session.calls) == 1)
         result = await stand.agent.approve_from_page("a", "p1", "once")
         assert result == {"ok": True}
         assert stand.backend.approved == [("run_a", "once", APPROVAL)]
@@ -321,9 +315,10 @@ def test_approve_from_page(tmp_path: Path) -> None:
         )
         rows = [row for row in stand.rows("a") if "approval" in row]
         assert [(row["approval"], row["by"]) for row in rows] == [("once", "button")]
+        await until(lambda: len(session.calls) == 2)
         await settle()
-        assert len(session.replies) == 2
-        assert session.replies[1][0].startswith(BUTTON_PROMPT)
+        assert session.calls[1] == ("Разрешил.", True, False)
+        assert session.replies == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -336,7 +331,7 @@ def test_delegate_again_after_deny(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: len(session.replies) == 1)
+        await until(lambda: len(session.calls) == 1)
         assert await stand.agent.approve_from_page("a", "p1", "deny") == {"ok": True}
         assert facts(stand.agent.chat_ctx)[-1] == (
             "list_tasks",
@@ -354,10 +349,13 @@ def test_delegate_again_after_deny(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
-def test_approve_from_page_second_request(tmp_path: Path) -> None:
+def test_approve_from_page_second_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        sorter = FakeSorter({"Да, удаляй": sorted_(confidence=0.97)})
+        sorter = FakeSorter({READ_TEXT: READ, "Да.": sorted_()})
         stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
         await request(stand, waiting("a"))
         await request(stand, waiting("b", created_at=2.0))
         result = await stand.agent.approve_from_page("b", "p1", "deny")
@@ -366,12 +364,15 @@ def test_approve_from_page_second_request(tmp_path: Path) -> None:
         assert stand.agent.waiting["a"] == "p1"
         pairs = await stand.agent._requests()
         assert [event.tool_call_id for event, _ in pairs] == ["a"]
-        await turn(stand, "Да, удаляй")
+        await stopped(stand, READ_TEXT)
+        for _ in range(2):
+            await play(session)
+            await stopped(stand, "Да.")
         assert stand.backend.approved == [
             ("run_b", "deny", APPROVAL),
             ("run_a", "once", APPROVAL),
         ]
-        assert sorter.counts == [1]
+        assert sorter.asks == ["read", "stream", "stream"]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

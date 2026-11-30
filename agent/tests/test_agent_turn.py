@@ -25,7 +25,7 @@ from voca.conversation.compaction import Limits, estimate
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.memory import HEADER
 from voca.conversation.summarizer import Failure, Summarizer, Summary
-from voca.conversation.verdict import DecisionFailure, Sorted, SorterPrompt
+from voca.conversation.verdict import Ask, DecisionFailure, Sorted, SorterPrompt
 from voca.telemetry.jsonl import JsonlLog
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "instructions.example"
@@ -40,13 +40,13 @@ class FakeSorter:
         self.script = script or {}
         self.failure = failure
         self.seen: list[dict[str, str]] = []
-        self.counts: list[int] = []
+        self.asks: list[Ask] = []
 
     async def sort(
-        self, state: dict[str, str], requests: int = 0
+        self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         self.seen.append(state)
-        self.counts.append(requests)
+        self.asks.append(ask)
         found = self.script.get(state["фраза пользователя"])
         return found if found is not None else DecisionFailure(self.failure, 300)
 
@@ -1206,7 +1206,7 @@ def test_sorter_two_options_without_requests(tmp_path: Path) -> None:
         await agent.on_user_turn_completed(llm.ChatContext.empty(), message)
 
     asyncio.run(main())
-    assert sorter.counts == [0, 0]
+    assert sorter.asks == ["plain", "plain"]
 
 
 def test_sorter_none_is_passthrough(tmp_path: Path) -> None:

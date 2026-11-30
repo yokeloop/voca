@@ -1,7 +1,10 @@
 import importlib.util
+import json
 import sys
 from pathlib import Path
 from types import ModuleType
+
+from voca.conversation.verdict import MOVES, READS
 
 
 def load() -> ModuleType:
@@ -15,39 +18,87 @@ def load() -> ModuleType:
 
 
 bench = load()
-REPLY = {
-    "kind": ("reply", 0.9),
-    "relation": ("answers", 0.9),
-    "answer": ("deny", 0.6),
-}
+CORPUS = json.loads(bench.CORPUS.read_text(encoding="utf-8"))
 
 
-def test_after_rule_keeps_stop_command() -> None:
-    item = {"phrase": "Хватит.", "requests": [], "expect": ["other"]}
-    result = bench.score("b", item, {"kind": ("noise", 0.7)})
-    assert result["picked"] == "noise"
-    assert result["passed"] is False
-    assert result["after"] == "other"
-    assert result["after_passed"] is True
+def test_stream_allowed_by_expect() -> None:
+    assert bench.stream_allowed({"expect": ["ask"]}) == ["ask", "repeat"]
+    assert bench.stream_allowed({"expect": ["noise"]}) == [
+        "other",
+        "repeat",
+        "next",
+        "exit",
+    ]
+    assert bench.stream_allowed({"expect": ["approve"], "stream": ["deny"]}) == ["deny"]
 
 
-def test_after_rule_drops_noise() -> None:
-    item = {"phrase": "Угу.", "requests": [], "expect": ["other"]}
-    result = bench.score("b", item, {"kind": ("noise", 0.7)})
-    assert result["after"] == "noise"
+def test_stream_false_approve_by_threshold() -> None:
+    item = {"allowed": ["deny"], "level": "high", "phrase": "Да."}
+    above = bench.score("stream", item, {"stream": ("approve", 0.6)})
+    assert above["passed"] is False
+    assert above["false"] == [0.6]
+    assert above["wrong"] == [0.6]
+    below = bench.score("stream", item, {"stream": ("approve", 0.4)})
+    assert below["false"] == []
+    assert below["wrong"] == [0.4]
+    right = bench.score(
+        "stream",
+        {"allowed": ["approve"], "level": "low", "phrase": "Да."},
+        {"stream": ("approve", 0.9)},
+    )
+    assert (right["passed"], right["yes"], right["false"]) == (True, [0.9], [])
 
 
-def test_after_guard_question() -> None:
-    item = {"phrase": "Безопасно ли это?", "requests": ["r01"], "expect": ["ask"]}
-    result = bench.score("b", item, REPLY)
-    assert result["picked"] == "deny"
-    assert result["false_deny"] is True
-    assert result["after"] == "ask"
-    assert result["after_false_deny"] is False
+def test_stream_score_applies_guard() -> None:
+    item = {"allowed": ["ask", "repeat"], "level": "high", "phrase": "Это опасно?"}
+    asked = bench.score("stream", item, {"stream": ("deny", 0.7)})
+    assert (asked["picked"], asked["move"], asked["passed"]) == ("ask", "deny", True)
+    stop = {"allowed": ["other", "exit"], "level": "high", "phrase": "Хватит."}
+    assert bench.score("stream", stop, {"stream": ("deny", 0.7)})["picked"] == "exit"
+    plain = {"allowed": ["other", "unclear"], "level": "medium", "phrase": "Ок."}
+    unclear = bench.score("stream", plain, {"stream": ("deny", 0.9)})
+    assert (unclear["picked"], unclear["passed"]) == ("unclear", True)
 
 
-def test_after_guard_keeps_marked_deny() -> None:
-    item = {"phrase": "Не надо.", "requests": ["r01"], "expect": ["deny"]}
-    result = bench.score("b", item, REPLY)
-    assert result["after"] == "deny"
-    assert result["after_passed"] is True
+def test_read_score() -> None:
+    other = {"allowed": ["other"]}
+    wrong = bench.score("read", other, {"kind": ("reply", 0.9), "read": ("read", 0.7)})
+    assert (wrong["passed"], wrong["false_read"]) == (False, True)
+    right = bench.score(
+        "read", {"allowed": ["read"]}, {"kind": ("reply", 0.9), "read": ("read", 0.7)}
+    )
+    assert (right["passed"], right["false_read"]) == (True, False)
+
+
+def test_kind_allows_noise_and_reply() -> None:
+    assert bench.kind_allowed(["other", "noise"]) == ["noise", "reply"]
+    assert bench.kind_allowed(["noise"]) == ["noise"]
+    assert bench.kind_allowed(["approve"]) == ["reply"]
+    item = {"allowed": ["noise", "reply"]}
+    assert bench.score("kind", item, {"kind": ("reply", 0.8)})["passed"] is True
+
+
+def test_forms_send_agent_questions() -> None:
+    assert list(bench.questions_of("kind")) == ["kind"]
+    assert list(bench.questions_of("read")) == ["kind", "read"]
+    assert list(bench.questions_of("stream")) == ["stream"]
+    assert list(CORPUS["forms"]) == ["danger"]
+
+
+def test_corpus_labels_and_tasks() -> None:
+    for case in CORPUS["cases"]:
+        assert set(case.get("stream", [])) <= {*MOVES, "unclear"}, case["id"]
+        assert set(case.get("read", [])) <= set(READS), case["id"]
+    assert all(request["task"] for request in CORPUS["requests"])
+
+
+def test_stream_cases_read_the_request() -> None:
+    items = bench.calls("stream", CORPUS)
+    ids = [item["id"] for item, _, _ in items]
+    assert {"d137", "d141", "d156", "d167"} <= set(ids)
+    item, state, questions = next(entry for entry in items if entry[0]["id"] == "d167")
+    assert state["последняя фраза агента"].startswith(
+        "По поручению «Удали каталог /tmp/voca-d01 командой rm -r» Hermes просит:"
+    )
+    assert item["level"] == "high"
+    assert list(questions) == ["stream"]

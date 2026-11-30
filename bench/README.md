@@ -18,38 +18,66 @@ Scripts:
   and the `VocaAgent` tools) sent to a fake server on loopback:
   `thinking_budget_tokens`, `tools` with `delegate`, no `chat_template_kwargs`;
   no llama-server needed.
-- `decision_ru.py` (VOCA-36, VOCA-44) — the E10 sorter on the corpus
-  `corpus/decision.json` (at least 100 phrases with 0, 1 and 2 requests; `d136`–`d142` — the
-  stand conversation of 2026-11-29, VOCA-60, short answers taken for noise; the
-  question texts live in the corpus) against `scripts/decision.sh`
-  (`scripts/up.sh decision`): the forms `--form a|b|cd|danger|all`, one
-  warm-up call per form and `--rounds` (3) rounds; `--load` — the same while
-  the main model generates in the background (`scripts/up.sh llm`,
-  `--llm-url`); prints `PASS|FAIL id verdict picked confidence ms`, the
-  summary `decision <form> N/M p50 … ms p95 … ms (… false approve …,
-  boundary …)` and `thresholds`; form b also prints `after=` — the outcome
-  after the agent's own code (`drop` with the default keep words, the deny
-  guard of `approval_judge.py`) — and `after b N/M, false deny after guard K`;
-  the summary has `false deny` next to `false approve` for forms a and b;
-  writes `.local/bench/decision/decision.json` and `decision-load.json`.
+- `decision_ru.py` (VOCA-36, VOCA-44, VOCA-61) — the decision model on the
+  corpus `corpus/decision.json` against `scripts/decision.sh`
+  (`scripts/up.sh decision`): the forms `--form kind|read|stream|danger|all`
+  (`all` by default), one warm-up call per form and `--rounds` (3) rounds;
+  `--load` — the same while the main model generates in the background
+  (`scripts/up.sh llm`, `--llm-url`). The texts of the questions `kind`, `read`
+  and `stream` come from `DecisionConfig().sorter_prompt()` through
+  `sorter_body`, so the bench measures exactly what the agent sends; only the
+  `danger` form lives in the corpus. The state is `sorter_state(agent_last,
+  phrase)`. Form `kind` takes every case with `expect` and its `agent_last`:
+  `noise` is right when `expect` has `noise`, `reply` when it has another
+  label. Form `read` takes the cases with `read` (the right answers) and asks
+  `kind` and `read`; the summary counts `false read` (`read` picked where it is
+  not right). Form `stream` takes the cases with `stream` and the cases with
+  one request and `expect`; `agent_last` is the read template of
+  `approval_stream.reading_text` from the request's `task`, `description` and
+  level; the model's answer first passes the agent's guard
+  (`approval_stream.guard`: exit and next words in phrases of up to three
+  words, questions, deny markers; it may give
+  `unclear`), and the result is scored; the right answers are `stream` (where
+  `unclear` is allowed; `d073`–`d078`, `d127`, `d133`–`d136` are relabelled for
+  the stream, see their `note`), or by `expect`: `approve` →
+  `approve`, `deny` → `deny`, `ask` → `ask`, `repeat`, `other` → `other`,
+  `exit`, `next`, `noise` → `other`, `repeat`, `next`, `exit`. A false approve
+  is `approve` where it is not right with a confidence of at least
+  `DecisionConfig().thresholds()` for the request's `expected_level` (the
+  agent acts only from there); `boundary` is the highest confidence of every
+  false `approve`, threshold or not. Each request in the corpus has `task`
+  (the text of the task the request belongs to); `d136`–`d142` are the stand
+  conversation of 2026-11-29 (VOCA-60), `d143`–`d167` the read and stream
+  cases of VOCA-61, `d168`, `d169` two more read cases. Prints `PASS|FAIL id verdict picked confidence ms`, the
+  summary `decision <form> N/M p50 … ms p95 … ms (rounds …, failures …, …)`
+  with `false read` for `read` and `false approve …, boundary …` for
+  `stream`, and `thresholds stream`; writes
+  `.local/bench/decision/decision.json` and `decision-load.json`.
 - `llm_ru_tools.py` (VOCA-4) — G3: `dialogs`, `delegate`, `all` (the default),
   `dialogs-thinking` (the twenty dialogs with thinking on, VOCA-7),
   `delegate-thinking` (the ten scenarios with thinking on);
   `tools` (VOCA-36) — the sixteen cases of `corpus/llm_tools.json` (`c10` — the
   stand's correction of a running task, expected `steer_task`; `c11`–`c16` —
   the stand conversation of 2026-11-29, VOCA-60: an explicit «попроси Хермеса» /
-  «поставь Ермесу задачу» expects `delegate`, «Давай.» after «Хотите, я
-  зачитаю?» expects `open_approval`, «Да, давай.» after a readout expects no
-  claimed action; `c15`, `c16` repeat `c13`, `c14` after an earlier exchange
-  where the model read a request out by itself and claimed «отправлен на
-  рассмотрение» — the restored session context it copies): a context of
-  messages and delegation facts, then one user turn; the first tool call must be
-  the expected one (`delegate`, `steer_task`, `cancel_task`, `open_approval`,
-  `list_tasks`), and a `none` case passes with no call (only
-  `list_tasks` or `list_notifications` in `c05`, `c08`, `c14`, `c16`, and `list_tasks` in `c09`) and a Russian answer without
-  the announcement text; a claimed action fails a `none` case with or without
-  those calls. The tools and instructions come from `VocaAgent`
-  with `instructions.example`, the model from the agent's `make_llm`; the
+  «поставь Ермесу задачу» expects `delegate`; since VOCA-61 the requests live in
+  the notification stream, so the histories carry no announcement, readout or
+  «отправлен на рассмотрение», a request approved by voice is the `approved`
+  fact the agent writes, and «Давай.» (`c13`, `c15`) and «Да, давай.» (`c14`,
+  `c16`) expect no call and no claimed action; `c04` «Повтори запрос», `c07`
+  «Подтверди запрос» and `c08` «А что он хочет удалить?» expect no call and
+  an answer that contains their `says` field, «зачитай уведомления»): a context
+  of messages and delegation facts, then one user turn; the first tool call must
+  be the expected one (`delegate`, `steer_task`, `cancel_task`, `list_tasks`),
+  and a `none` case passes with no call (only `list_tasks` or
+  `list_notifications` in `c04`, `c05`, `c07`, `c08`, `c13`–`c16`, and
+  `list_tasks` in `c09`) and a Russian answer without the announcement text and,
+  with `says` and no call, with that phrase (case and «ё» ignored); a claimed
+  action (including «на рассмотрение», «разрешил», «одобрено») fails a `none`
+  case with or without those calls, unless the history holds an `approved` or
+  `denied` fact (`c14`, `c16`: the claim is then true); a task id read aloud
+  (`call_…`) fails every `none` case. The tools and instructions come from
+  `VocaAgent` with `instructions.example`, the model from the agent's
+  `make_llm`; the
   result goes to `tools.json`.
 - `llm_speed.py` (VOCA-4) — G4: `turns`, `points`, `all` (the default);
   `--thinking` (VOCA-7) sends the thinking kwargs with `max_tokens` 1024,

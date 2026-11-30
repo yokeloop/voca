@@ -1,54 +1,47 @@
 import asyncio
 import json
 import shutil
-import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal, cast
+from typing import Any, Literal, Self, cast
 
 import pytest
-from livekit.agents import RunContext, ToolError, llm
+from livekit.agents import RunContext, StopResponse, llm
 from livekit.agents.voice import AgentSession
 from livekit.agents.voice.events import UserStateChangedEvent
 
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig
 from voca.conversation.agent import (
+    APPROVAL_FAILED,
     APPROVAL_GONE,
-    ASK_NOTE,
-    BUTTON_PROMPT,
-    CLARIFY_WHICH_NOTE,
-    CONFIRM_NOTE,
     DENIED_NOTE,
     EVENT_PROMPT,
-    LEFT_NOTE,
-    NO_REQUEST,
-    PENDING_NOTE,
-    REMIND_PROMPT,
-    REQUEST_AMBIGUOUS,
-    REQUEST_PROMPT,
-    REQUEST_UNKNOWN,
-    UNAVAILABLE_NOTE,
     VocaAgent,
-    notification_view,
 )
-from voca.conversation.approval_judge import Rules
+from voca.conversation.approval_stream import (
+    ASK_FAILED,
+    EXIT_TEXT,
+    FAILED_TEXT,
+    Stream,
+    Thresholds,
+)
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
+    Ask,
     DecisionFailure,
-    Relation,
-    Reply,
+    Move,
     Sorted,
     sorter_body,
 )
 from voca.delegation.danger import Danger
 from voca.delegation.events import Event, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
-from voca.delegation.ports import ApprovalNotActive, RunState
+from voca.delegation.ports import ApprovalNotActive, RunState, Unavailable
 from voca.delegation.service import DelegationService
 from voca.models.model import Models
 from voca.telemetry.jsonl import JsonlLog
@@ -231,6 +224,7 @@ def opened() -> asyncio.Event:
 
 
 REPLY = "Кстати, Hermes прислал запрос."
+NOTICE = "Hermes просит разрешения."
 READING = "Он хочет удалить каталог /tmp/x. Разрешить?"
 
 
@@ -280,6 +274,43 @@ class FakeHandle:
         self.events.append(("playout", self.text))
 
 
+class FakeChat:
+    def __init__(self, reply: str, error: Exception | None) -> None:
+        self.reply = reply
+        self.error = error
+
+    async def __aenter__(self) -> Self:
+        if self.error is not None:
+            raise self.error
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    def __aiter__(self) -> AsyncIterator[llm.ChatChunk]:
+        return self.chunks()
+
+    async def chunks(self) -> AsyncIterator[llm.ChatChunk]:
+        for part in self.reply.split(" "):
+            yield llm.ChatChunk(
+                id="c", delta=llm.ChoiceDelta(role="assistant", content=part + " ")
+            )
+
+
+class FakeLLM(llm.LLM):
+    def __init__(
+        self, reply: str = "Пакет voca-48-none.", error: Exception | None = None
+    ) -> None:
+        super().__init__()
+        self.reply = reply
+        self.error = error
+        self.seen: list[llm.ChatContext] = []
+
+    def chat(self, *, chat_ctx: llm.ChatContext, **kwargs: Any) -> Any:
+        self.seen.append(chat_ctx)
+        return FakeChat(self.reply, self.error)
+
+
 class FakeSession:
     def __init__(
         self,
@@ -302,6 +333,7 @@ class FakeSession:
         self.handles: list[FakeHandle] = []
         self.replies: list[tuple[str, Any, bool]] = []
         self.idles = 0
+        self.llm: Any = FakeLLM()
 
     def say(
         self, text: str, *, allow_interruptions: bool, add_to_chat_ctx: bool
@@ -357,23 +389,12 @@ async def settle() -> None:
         await asyncio.sleep(0)
 
 
-def sorted_(
-    relation: Relation = "answers",
-    reply: Reply = "approve",
-    confidence: float = 1.0,
-    target: int | None = None,
-) -> Sorted:
-    return Sorted(
-        "reply",
-        1.0,
-        10,
-        relation=relation,
-        relation_confidence=1.0,
-        answer=reply,
-        answer_confidence=confidence,
-        target=target,
-        target_confidence=1.0,
-    )
+def sorted_(move: Move = "approve", confidence: float = 0.9) -> Sorted:
+    return Sorted(None, 0.0, 10, move=move, move_confidence=confidence)
+
+
+READ = Sorted("reply", 0.9, 10, read="read", read_confidence=0.9)
+READ_TEXT = "Зачитай уведомления."
 
 
 class FakeSorter:
@@ -383,13 +404,13 @@ class FakeSorter:
         self.script = script or {}
         self.failure = failure
         self.seen: list[dict[str, str]] = []
-        self.counts: list[int] = []
+        self.asks: list[Ask] = []
 
     async def sort(
-        self, state: dict[str, str], requests: int = 0
+        self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         self.seen.append(state)
-        self.counts.append(requests)
+        self.asks.append(ask)
         found = self.script.get(state["фраза пользователя"])
         return found if found is not None else DecisionFailure(self.failure, 300)
 
@@ -400,7 +421,7 @@ class Stand:
         tmp_path: Path,
         *,
         sorter: FakeSorter | None = None,
-        rules: Rules | None = None,
+        thresholds: Thresholds | None = None,
         approval_reminder_s: float = 0.0,
         sleep: Callable[[float], Awaitable[None]] = tick,
         clock: Callable[[], float] = lambda: NOW,
@@ -418,7 +439,7 @@ class Stand:
         self.service = DelegationService(
             self.repo, self.backend, run_timeout=900, clock=clock, sleep=sleep
         )
-        self.rules = rules
+        self.thresholds = thresholds
         self.approval_reminder_s = approval_reminder_s
         self.limits = limits
         self.summarizer = summarizer
@@ -440,7 +461,7 @@ class Stand:
             delegation=self.service,
             sorter=self.sorter,
             sorter_prompt=SORTER_PROMPT,
-            rules=self.rules,
+            thresholds=self.thresholds,
             approval_reminder_s=self.approval_reminder_s,
             models=self.models,
             load_words=frozenset({"загрузи"}),
@@ -526,14 +547,6 @@ async def request(stand: Stand, task: Task) -> Event:
     )
 
 
-async def mentioned(stand: Stand, task: Task) -> Event:
-    event = await request(stand, task)
-    assert event.id is not None
-    await stand.repo.advance_event(event.id, EventState.MENTIONED, NOW)
-    await say(stand, "Пришёл запрос от Hermes. Зачитать?")
-    return event
-
-
 def ctx(call_id: str, handle: Any) -> RunContext[Any]:
     return cast(
         RunContext[Any],
@@ -542,40 +555,6 @@ def ctx(call_id: str, handle: Any) -> RunContext[Any]:
             speech_handle=handle,
         ),
     )
-
-
-def reading(
-    stand: Stand,
-    played: str = READING,
-    *,
-    interrupted: bool = False,
-    gate: asyncio.Event | None = None,
-) -> FakeHandle:
-    handle = FakeHandle(
-        played, True, [], stand.agent, interrupted, gate or opened(), played
-    )
-    handle.chat_items.append(
-        llm.FunctionCallOutput(
-            call_id="read", name="open_approval", output="{}", is_error=False
-        )
-    )
-    return handle
-
-
-async def read(
-    stand: Stand,
-    played: str = READING,
-    *,
-    interrupted: bool = False,
-    ids: tuple[str | None, ...] = (None,),
-) -> FakeHandle:
-    gate = asyncio.Event()
-    handle = reading(stand, played, interrupted=interrupted, gate=gate)
-    for id in ids:
-        await stand.agent.open_approval(ctx("read", handle), id)
-    gate.set()
-    await until(lambda: stand.agent.reading is None)
-    return handle
 
 
 async def say(stand: Stand, text: str) -> None:
@@ -632,154 +611,87 @@ def approvals(stand: Stand, key: str) -> list[tuple[object, object]]:
     ]
 
 
-def outcomes(stand: Stand) -> list[object]:
-    return [row["outcome"] for row in stand.all_rows("approval_judge")]
+def attach(
+    monkeypatch: pytest.MonkeyPatch,
+    stand: Stand,
+    interrupts: list[bool] | None = None,
+) -> FakeSession:
+    session = FakeSession(agent=stand.agent, interrupts=interrupts)
+    monkeypatch.setattr(VocaAgent, "session", property(lambda _: session))
+    return session
 
 
-def test_request_mentioned_by_model(tmp_path: Path) -> None:
+async def play(session: FakeSession) -> None:
+    for handle in session.handles:
+        if not handle.finished:
+            await handle.wait_for_playout()
+
+
+async def stopped(stand: Stand, text: str) -> None:
+    with pytest.raises(StopResponse):
+        await turn(stand, text)
+
+
+def spoken(session: FakeSession) -> list[str]:
+    return [call[0] for call in session.calls]
+
+
+def test_request_notice_said(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
         session = FakeSession(agent=stand.agent)
         stand.start(session)
         stand.open()
-        event = await request(stand, waiting("a"))
-        assert event.id is not None
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
-        assert len(session.replies) == 1
-        instructions, tool_choice, interruptible = session.replies[0]
-        assert instructions.startswith(REQUEST_PROMPT)
-        assert EVENT_PROMPT not in instructions
-        assert (tool_choice, interruptible) == ("none", True)
-        items = stand.agent.chat_ctx.items
-        fact = next(
-            index
-            for index, item in enumerate(items)
-            if item.type == "function_call_output"
-        )
-        spoken = next(
-            index
-            for index, item in enumerate(items)
-            if item.type == "message" and item.role == "assistant"
-        )
-        assert fact < spoken
-        assert facts(stand.agent.chat_ctx) == [
-            (
-                "list_notifications",
-                {
-                    "id": "1",
-                    "event": "approval_mentioned",
-                    "request": "удаление в корневом каталоге",
-                    "command": "rm -r /tmp/x",
-                    "danger": "high",
-                },
-            )
-        ]
-        assert stand.all_rows("approval_event") == [
-            {
-                **stand.all_rows("approval_event")[0],
-                "event_id": "1",
-                "tool_call_id": "a",
-                "state": "mentioned",
-            }
-        ]
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_interrupted_mention_repeated(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        gate = asyncio.Event()
-        session = FakeSession(
-            agent=stand.agent, interrupts=[True, False], gates=[opened(), gate]
-        )
-        stand.start(session)
-        stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: len(session.replies) == 2)
+        await until(lambda: len(session.calls) == 1)
+        await settle()
+        assert session.calls == [(NOTICE, True, False)]
+        assert session.replies == []
+        assert facts(stand.agent.chat_ctx) == []
         assert stand.repo.event(1).state == EventState.ARRIVED
-        gate.set()
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
-        assert events_of(stand.agent.chat_ctx) == ["approval_mentioned"]
-        assert all(REQUEST_PROMPT in reply[0] for reply in session.replies)
+        assert stand.agent.code_said is not None
+        assert stand.agent.code_said[0] == NOTICE
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_read_request_not_mentioned(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path, sorter=FakeSorter({"Да": sorted_(confidence=0.96)}))
-        session = FakeSession(agent=stand.agent)
-        await request(stand, waiting("a"))
-        gate = asyncio.Event()
-        await stand.agent.open_approval(ctx("read", reading(stand, gate=gate)))
-        stand.start(session)
-        stand.open()
-        await settle()
-        gate.set()
-        await until(lambda: stand.repo.event(1).state == EventState.ESSENCE)
-        stand.agent.on_task_change(stand.repo.tasks["a"])
-        await settle()
-        assert session.replies == []
-        assert [row["state"] for row in stand.all_rows("approval_event")] == ["essence"]
-        assert events_of(stand.agent.chat_ctx) == []
-        first = await turn(stand, "Да")
-        assert notes(first)[0].startswith(CONFIRM_NOTE)
-        assert outcomes(stand) == ["confirm"]
-        assert stand.all_rows("approval_judge")[0]["binding"] == "place"
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_mention_after_cut_reading(tmp_path: Path) -> None:
+def test_notice_counts_requests(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
         session = FakeSession(agent=stand.agent)
         await request(stand, waiting("a"))
-        gate = asyncio.Event()
-        handle = reading(stand, "Он хочет удал", interrupted=True, gate=gate)
-        await stand.agent.open_approval(ctx("read", handle))
+        await request(stand, waiting("b", PACKAGE, created_at=2.0))
+        await settle()
         stand.start(session)
         stand.open()
+        await until(lambda: len(session.calls) == 1)
         await settle()
-        assert session.replies == []
-        gate.set()
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
-        assert len(session.replies) == 1
-        assert session.replies[0][0].startswith(REQUEST_PROMPT)
-        assert [row["state"] for row in stand.all_rows("approval_event")] == [
-            "mentioned"
+        assert [call[0] for call in session.calls] == [
+            "Hermes просит разрешения, запросов 2."
         ]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_request_and_result_one_reply(tmp_path: Path) -> None:
+def test_interrupted_notice_repeated(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
-        session = FakeSession(agent=stand.agent)
-        done = finished("r")
-        await stand.repo.save(done, NOW, arrival(done, NOW))
-        stand.agent.enqueue(done)
-        await request(stand, waiting("a"))
-        await settle()
+        session = FakeSession(agent=stand.agent, interrupts=[True, False])
         stand.start(session)
         stand.open()
-        await until(lambda: stand.repo.tasks["r"].delivered_at is not None)
-        assert len(session.replies) == 1
-        record = session.replies[0][0]
-        assert record.index(REQUEST_PROMPT) < record.index(EVENT_PROMPT)
-        assert stand.repo.event(2).state == EventState.MENTIONED
+        await request(stand, waiting("a"))
+        await until(lambda: len(session.calls) == 2)
+        await settle()
+        assert [call[0] for call in session.calls] == [NOTICE, NOTICE]
+        assert session.replies == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_mentioned_request_not_mentioned_again(tmp_path: Path) -> None:
+def test_notice_once_per_request(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
         session = FakeSession(agent=stand.agent)
@@ -787,406 +699,400 @@ def test_mentioned_request_not_mentioned_again(tmp_path: Path) -> None:
         stand.open()
         task = waiting("a")
         await request(stand, task)
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
+        await until(lambda: len(session.calls) == 1)
         stand.agent.on_task_change(task)
         await settle()
-        assert len(session.replies) == 1
+        assert len(session.calls) == 1
         await stand.agent.stop_delegation()
-        other = waiting("b", PACKAGE, created_at=2.0)
-        await stand.repo.save(other, NOW, arrival(other, NOW))
-        second = stand.make_agent()
-        fresh = FakeSession(agent=second)
-        stand.start(fresh, second)
-        stand.open(second)
-        await second.enqueue_undelivered()
-        await until(lambda: stand.repo.event(2).state == EventState.MENTIONED)
+
+    asyncio.run(main())
+
+
+def test_notice_and_result(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        session = FakeSession(agent=stand.agent)
+        done = finished("r")
+        await stand.repo.save(done, NOW, arrival(done, NOW))
+        stand.agent.enqueue(done)
+        await request(stand, waiting("a"))
         await settle()
-        assert len(fresh.replies) == 1
-        assert '"id": "2"' in fresh.replies[0][0]
-        assert '"id": "1"' not in fresh.replies[0][0]
-        await second.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_open_approval_returns_request(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        task = waiting("a")
-        event = await request(stand, task)
-        handle = reading(stand, gate=asyncio.Event())
-        bare = json.loads(await stand.agent.open_approval(ctx("x", handle)))
-        named = json.loads(await stand.agent.open_approval(ctx("x", handle), "1"))
-        assert bare == named == notification_view(event, task, NOW)
-        assert stand.agent.reading is not None
-        assert stand.agent.reading.ids == ["1", "1"]
+        stand.start(session)
+        stand.open()
+        await until(lambda: stand.repo.tasks["r"].delivered_at is not None)
+        spoken = [event for event in session.events if event[0] in ("say", "reply")]
+        assert [kind for kind, _ in spoken] == ["say", "reply"]
+        assert spoken[0][1] == NOTICE
+        assert spoken[1][1].startswith(EVENT_PROMPT)
+        assert stand.repo.event(2).state == EventState.ARRIVED
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_open_approval_errors(tmp_path: Path) -> None:
+PACKAGE_READING = (
+    "По поручению «Удали каталог /tmp/x» Hermes просит: удаление пакета. Разрешить?"
+)
+ROOT_READING = (
+    "По поручению «Удали каталог /tmp/x» Hermes просит: "
+    "удаление в корневом каталоге. Разрешить?"
+)
+
+
+def test_read_request_opens_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        stand = Stand(tmp_path)
-        handle = reading(stand, gate=asyncio.Event())
-        with pytest.raises(ToolError, match=NO_REQUEST):
-            await stand.agent.open_approval(ctx("x", handle))
-        await request(stand, waiting("a"))
-        with pytest.raises(ToolError, match=REQUEST_UNKNOWN):
-            await stand.agent.open_approval(ctx("x", handle), "9")
-        await request(stand, waiting("b", PACKAGE, created_at=2.0))
-        with pytest.raises(ToolError, match=REQUEST_AMBIGUOUS):
-            await stand.agent.open_approval(ctx("x", handle))
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_reading_marks_essence(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        await request(stand, waiting("a"))
-        await read(stand, "Он хочет удалить каталог voca-48-a. Разрешить?")
-        assert stand.repo.event(1).state == EventState.ESSENCE
-        [row] = stand.all_rows("approval_read")
-        assert (row["event_ids"], row["essence"], row["interrupted"]) == (
-            ["1"],
-            True,
-            False,
-        )
-        assert row["played"] == "Он хочет удалить каталог voca-48-a. Разрешить?"
-        assert [row["state"] for row in stand.all_rows("approval_event")] == ["essence"]
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_cut_before_first_sentence_keeps_state(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        await request(stand, waiting("a"))
-        await read(stand, "Он хочет удал", interrupted=True)
-        assert stand.repo.event(1).state == EventState.ARRIVED
-        [row] = stand.all_rows("approval_read")
-        assert (row["essence"], row["interrupted"]) == (False, True)
-        assert stand.agent.about == {}
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_cut_after_first_sentence_marks_essence(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        await mentioned(stand, waiting("a", PACKAGE))
-        await read(stand, "Он хочет удалить пакет.", interrupted=True)
-        assert stand.repo.event(1).state == EventState.ESSENCE
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_hook_settles_finished_reading(tmp_path: Path) -> None:
-    async def main() -> None:
-        sorter = FakeSorter({"Да, удаляй": sorted_(confidence=0.97)})
+        sorter = FakeSorter({READ_TEXT: READ})
         stand = Stand(tmp_path, sorter=sorter)
-        await request(stand, waiting("a"))
-        gate = asyncio.Event()
-        handle = reading(stand, gate=gate)
-        await stand.agent.open_approval(ctx("read", handle))
-        await say(stand, READING)
-        handle.chat_items.append(stand.agent.chat_ctx.items[-1])
-        handle.finished = True
-        await turn(stand, "Да, удаляй")
-        assert stand.agent.reading is None
-        assert stand.repo.event(1).state == EventState.ESSENCE
-        assert stand.backend.approved == [("run_a", "once", APPROVAL)]
-        gate.set()
-        await settle()
-        assert len(stand.all_rows("approval_read")) == 1
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        before = [item.id for item in stand.agent.chat_ctx.items]
+        await stopped(stand, READ_TEXT)
+        assert session.calls == [(PACKAGE_READING, True, False)]
+        assert [item.id for item in stand.agent.chat_ctx.items] == before
+        assert stand.agent.stream is not None
+        assert not stand.agent.stream_closed.is_set()
+        assert sorter.asks == ["read"]
+        assert sorter.seen[0]["последняя фраза агента"] == ""
+        assert stand.all_rows("approval_stream")[0]["action"] == "open"
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_conversation_a(tmp_path: Path) -> None:
+def test_yes_after_reading_approves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        sorter = FakeSorter(
-            {
-                "Да, давай": sorted_(confidence=0.97),
-                "Да, удаляй": sorted_(confidence=0.97),
-            }
-        )
+        sorter = FakeSorter({READ_TEXT: READ, "Да.": sorted_()})
         stand = Stand(tmp_path, sorter=sorter)
-        await mentioned(stand, waiting("a"))
-        turn_ctx = stand.agent.chat_ctx.copy()
-        items = turn_ctx.items
-        message = said("Да, давай")
-        await stand.agent.on_user_turn_completed(turn_ctx, message)
-        assert turn_ctx.items is items
-        assert notes(turn_ctx) == []
-        assert stand.backend.approved == []
-        ctx = stand.agent.chat_ctx.copy()
-        ctx.items.append(message)
-        await stand.agent.update_chat_ctx(ctx)
-        await read(stand)
-        await turn(stand, "Да, удаляй")
-        assert stand.backend.approved == [("run_a", "once", APPROVAL)]
-        assert facts(stand.agent.chat_ctx)[-1] == (
-            "list_tasks",
-            {
-                "id": "a",
-                "event": "approved",
-                "by": "voice",
-                "request": "удаление в корневом каталоге",
-            },
-        )
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Да.")
+        assert stand.backend.approved == [("run_a", "once", PACKAGE)]
+        assert facts(stand.agent.chat_ctx) == [
+            (
+                "list_tasks",
+                {
+                    "id": "a",
+                    "event": "approved",
+                    "by": "voice",
+                    "request": "удаление пакета",
+                    "итог": "разрешён голосом",
+                },
+            )
+        ]
+        assert spoken(session)[-1] == "Разрешил. Запросов больше нет."
+        assert sorter.asks == ["read", "stream"]
+        assert sorter.seen[1] == {
+            "последняя фраза агента": PACKAGE_READING,
+            "фраза пользователя": "Да.",
+        }
+        assert stand.agent.stream is None
+        assert stand.agent.stream_closed.is_set()
+        assert [row["action"] for row in stand.all_rows("approval_stream")] == [
+            "open",
+            "approve",
+            "close",
+        ]
         assert approvals(stand, "a") == [("once", "voice")]
-        assert outcomes(stand) == ["pass", "approve"]
-        assert stand.all_rows("approval_judge")[1]["binding"] == "content"
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_conversation_b(tmp_path: Path) -> None:
+def test_yes_after_cut_reading_repeats(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        sorter = FakeSorter(
-            {
-                "А что именно там лежит?": sorted_("asks"),
-                "Не надо, отклони": sorted_(reply="deny", confidence=0.7),
-            }
-        )
-        stand = Stand(tmp_path, sorter=sorter)
-        await mentioned(stand, waiting("a"))
-        await read(stand)
-        asked = await turn(stand, "А что именно там лежит?")
-        [text] = notes(asked)
-        assert text.startswith(ASK_NOTE)
-        assert "rm -r /tmp/x" in text
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        session = attach(monkeypatch, stand, interrupts=[True])
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Да.")
         assert stand.backend.approved == []
-        await turn(stand, "Не надо, отклони")
-        assert stand.backend.approved == [("run_a", "deny", APPROVAL)]
-        assert stand.all_rows("approval_judge")[1]["binding"] == "place"
-        assert facts(stand.agent.chat_ctx)[-1][1]["note"] == DENIED_NOTE
-        assert [event.closed_reason for event in stand.repo.events.values()] == [
-            "denied"
+        assert spoken(session) == [PACKAGE_READING, PACKAGE_READING]
+        [row] = [r for r in stand.all_rows("approval_stream") if "move" in r]
+        assert (row["action"], row["read"], row["heard"]) == ("repeat", False, False)
+        await play(session)
+        await stopped(stand, "Да.")
+        assert stand.backend.approved == [("run_a", "once", PACKAGE)]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_high_needs_second_yes(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a"))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Да.")
+        assert stand.backend.approved == []
+        assert spoken(session)[-1] == "Точно разрешить: удаление в корневом каталоге?"
+        await play(session)
+        await stopped(stand, "Да.")
+        assert stand.backend.approved == [("run_a", "once", APPROVAL)]
+        assert spoken(session) == [
+            ROOT_READING,
+            "Точно разрешить: удаление в корневом каталоге?",
+            "Разрешил. Запросов больше нет.",
         ]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_conversation_v(tmp_path: Path) -> None:
+def test_no_denies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def main() -> None:
-        stand = Stand(tmp_path, sorter=FakeSorter({"Да": sorted_(confidence=0.96)}))
-        await mentioned(stand, waiting("a"))
-        await read(stand)
-        first = await turn(stand, "Да")
-        [text] = notes(first)
-        assert text.startswith(CONFIRM_NOTE)
-        assert stand.backend.approved == []
-        await turn(stand, "Да")
-        assert stand.backend.approved == [("run_a", "once", APPROVAL)]
-        assert outcomes(stand) == ["confirm", "approve"]
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_conversation_g(tmp_path: Path) -> None:
-    async def main() -> None:
-        mixed = "Пакет удаляй, а каталог не трогай"
-        sorter = FakeSorter({"Да, разрешаю": sorted_(), mixed: sorted_(target=2)})
+        sorter = FakeSorter({READ_TEXT: READ, "Нет, не надо.": sorted_("deny")})
         stand = Stand(tmp_path, sorter=sorter)
-        await mentioned(stand, waiting("a"))
-        await request(stand, waiting("b", PACKAGE, created_at=2.0))
-        await read(
-            stand, "Первый удаляет каталог. Второй удаляет пакет.", ids=("1", "2")
-        )
-        first = await turn(stand, "Да, разрешаю")
-        assert notes(first)[0].startswith(CLARIFY_WHICH_NOTE)
-        second = await turn(stand, mixed)
-        assert notes(second)[0].startswith(CLARIFY_WHICH_NOTE)
-        third = await turn(stand, "Да, разрешаю")
-        assert notes(third)[0].startswith(LEFT_NOTE)
-        assert stand.backend.approved == []
-        assert outcomes(stand) == ["clarify_which", "clarify_which", "left"]
-        assert stand.all_rows("approval_judge")[2]["clarified"] == 2
-        assert sorter.counts == [2, 2, 2]
-        assert all(
-            event.state != EventState.CLOSED for event in stand.repo.events.values()
-        )
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_conversation_zh(tmp_path: Path) -> None:
-    async def main() -> None:
-        time_ = "Подожди, а сколько сейчас времени?"
-        sorter = FakeSorter({time_: sorted_("other"), "Да": sorted_()})
-        stand = Stand(tmp_path, sorter=sorter)
-        await mentioned(stand, waiting("a", PACKAGE))
-        await read(stand, "Он хочет удалить пакет voca-48-none. Разрешить?")
-        other = await turn(stand, time_, "Сейчас полдень. Запрос ждёт ответа.")
-        [text] = notes(other)
-        assert text.startswith(PENDING_NOTE)
-        yes = await turn(stand, "Да")
-        assert notes(yes) == []
-        assert stand.backend.approved == []
-        assert outcomes(stand) == ["pass", "pass"]
-        assert stand.all_rows("approval_judge")[0]["event_ids"] == ["1"]
-        assert stand.all_rows("approval_judge")[1]["event_ids"] == []
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_conversation_z(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(
-            tmp_path, sorter=FakeSorter({"Да-да, удаляй": sorted_(confidence=0.9)})
-        )
-        await mentioned(stand, waiting("a", PACKAGE))
-        await read(stand, "Он хочет удалить пакет.", interrupted=True)
-        await turn(stand, "Да-да, удаляй")
-        assert stand.backend.approved == [("run_a", "once", PACKAGE)]
-        assert outcomes(stand) == ["approve"]
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_conversation_i(tmp_path: Path) -> None:
-    async def main() -> None:
-        named = "Не надо читать, пусть удаляет каталог"
-        stand = Stand(tmp_path, sorter=FakeSorter({named: sorted_(confidence=0.96)}))
-        await mentioned(stand, waiting("a"))
-        await turn(stand, named)
-        assert stand.repo.event(1).state == EventState.MENTIONED
-        assert stand.backend.approved == [("run_a", "once", APPROVAL)]
-        assert stand.all_rows("approval_judge")[0]["binding"] == "content"
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_short_yes_after_unrelated_phrase(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path, sorter=FakeSorter({"Да": sorted_()}))
-        await mentioned(stand, waiting("a"))
-        await read(stand)
-        await say(stand, "Кстати, завтра будет дождь.")
-        yes = await turn(stand, "Да")
-        assert notes(yes) == []
-        assert stand.backend.approved == []
-        assert outcomes(stand) == ["pass"]
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_event_speech_after_confirm_is_no_place(tmp_path: Path) -> None:
-    async def main() -> None:
-        unsure = "Ну, может быть"
-        sorter = FakeSorter(
-            {"Да": sorted_(confidence=0.96), unsure: sorted_(confidence=0.3)}
-        )
-        stand = Stand(tmp_path, sorter=sorter)
-        session = FakeSession(agent=stand.agent)
-        await mentioned(stand, waiting("a"))
-        await read(stand)
-        await turn(stand, "Да", None)
-        stand.start(session)
-        stand.open()
-        await say(stand, "Точно удалить каталог целиком?")
-        done = finished("r")
-        await stand.repo.save(done, NOW, arrival(done, NOW))
-        stand.agent.enqueue(done)
-        await until(lambda: stand.repo.tasks["r"].delivered_at is not None)
-        yes = await turn(stand, "Да")
-        assert notes(yes) == []
-        assert stand.backend.approved == []
-        await read(stand)
-        await turn(stand, unsure, None)
-        await say(stand, "Разрешить удаление каталога?")
-        await stand.agent.approve_from_page("a", "p1", "deny")
-        await until(lambda: len(session.replies) == 2)
-        await settle()
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a"))
+        await stopped(stand, READ_TEXT)
+        await stopped(stand, "Нет, не надо.")
         assert stand.backend.approved == [("run_a", "deny", APPROVAL)]
-        assert outcomes(stand) == ["confirm", "pass", "clarify_sure"]
-        assert stand.agent._place() is None
+        assert facts(stand.agent.chat_ctx)[-1][1]["note"] == DENIED_NOTE
+        assert facts(stand.agent.chat_ctx)[-1][1]["event"] == "denied"
+        assert facts(stand.agent.chat_ctx)[-1][1]["итог"] == "отклонён голосом"
+        assert spoken(session)[-1] == "Отклонил. Запросов больше нет."
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_two_clarifications_then_left(tmp_path: Path) -> None:
+def test_next_reads_following(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def main() -> None:
-        unsure = "Ну, может быть"
-        other = "А какая погода?"
-        sorter = FakeSorter({unsure: sorted_(confidence=0.3), other: sorted_("other")})
+        sorter = FakeSorter(
+            {READ_TEXT: READ, "Да.": sorted_(), "Дальше.": sorted_("next")}
+        )
         stand = Stand(tmp_path, sorter=sorter)
-        await mentioned(stand, waiting("a"))
-        await read(stand)
-        await turn(stand, unsure)
-        assert stand.agent.clarified == 1
-        await turn(stand, unsure)
-        assert stand.agent.clarified == 2
-        left = await turn(stand, unsure)
-        assert notes(left)[0].startswith(LEFT_NOTE)
-        assert stand.agent.clarified == 0
-        assert outcomes(stand) == ["clarify_sure", "clarify_sure", "left"]
-        await read(stand)
-        await turn(stand, unsure)
-        assert stand.agent.clarified == 1
-        await turn(stand, other)
-        assert stand.agent.clarified == 0
-        assert stand.backend.approved == []
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await request(stand, waiting("b", created_at=2.0))
+        await stopped(stand, READ_TEXT)
+        assert spoken(session) == [f"Запрос 1 из 2. {PACKAGE_READING}"]
+        await play(session)
+        await stopped(stand, "Да.")
+        assert spoken(session)[-1] == f"Разрешил. Запрос 2 из 2. {ROOT_READING}"
+        await play(session)
+        await stopped(stand, "Дальше.")
+        assert spoken(session)[-1] == EXIT_TEXT
+        assert stand.backend.approved == [("run_a", "once", PACKAGE)]
+        assert stand.agent.stream is None
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_sorter_failure_never_approves(tmp_path: Path) -> None:
+def test_repeat_reads_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def main() -> None:
-        stand = Stand(tmp_path, sorter=FakeSorter())
-        await mentioned(stand, waiting("a"))
-        await read(stand)
-        answered = await turn(stand, "Да, удаляй")
-        [text] = notes(answered)
-        assert text.startswith(UNAVAILABLE_NOTE)
-        assert stand.backend.approved == []
-        assert outcomes(stand) == ["unavailable"]
+        sorter = FakeSorter({READ_TEXT: READ, "Повтори.": sorted_("repeat")})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        first = stand.agent.stream_read
+        await stopped(stand, "Повтори.")
+        assert spoken(session) == [PACKAGE_READING, PACKAGE_READING]
+        assert stand.agent.stream_read is not first
+        assert stand.agent.stream_read is session.handles[-1]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_sorter_off_never_approves(tmp_path: Path) -> None:
+def test_ask_answers_outside_session(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        question = "А что он удалит?"
+        sorter = FakeSorter({READ_TEXT: READ, question: sorted_("ask")})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        before = [item.id for item in stand.agent.chat_ctx.items]
+        await stopped(stand, question)
+        assert spoken(session)[-1] == "Пакет voca-48-none. Разрешить?"
+        assert [item.id for item in stand.agent.chat_ctx.items] == before
+        [ctx_] = session.llm.seen
+        system, user = [item.text_content for item in ctx_.items]
+        assert system is not None and system.startswith(
+            "Пользователь спрашивает о запросе Hermes"
+        )
+        assert '"команда": "apt remove voca-48-none"' in system
+        assert user == question
+        assert stand.backend.approved == []
+        [row] = [r for r in stand.all_rows("approval_stream") if r["action"] == "ask"]
+        assert "ms" in row
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_ask_failure_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        question = "А что он удалит?"
+        stand = Stand(
+            tmp_path, sorter=FakeSorter({READ_TEXT: READ, question: sorted_("ask")})
+        )
+        session = attach(monkeypatch, stand)
+        session.llm = FakeLLM(error=RuntimeError("down"))
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await stopped(stand, question)
+        assert spoken(session)[-1] == f"{ASK_FAILED} Разрешить?"
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_exit_word_closes_without_sorter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = FakeSorter({READ_TEXT: READ})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        sorter.seen.clear()
+        await stopped(stand, "Давай вернёмся.")
+        assert sorter.seen == []
+        assert spoken(session)[-1] == EXIT_TEXT
+        assert stand.agent.stream is None
+        assert stand.backend.approved == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_next_word_skips_without_sorter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = FakeSorter({READ_TEXT: READ})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await request(stand, waiting("b", created_at=2.0))
+        await stopped(stand, READ_TEXT)
+        sorter.seen.clear()
+        await stopped(stand, "Следующий.")
+        assert sorter.seen == []
+        assert spoken(session)[-1] == f"Запрос 2 из 2. {ROOT_READING}"
+        assert stand.all_rows("approval_stream")[-1]["action"] == "skip"
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_other_closes_stream_and_reaches_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        weather = "Какая завтра погода?"
+        sorter = FakeSorter({READ_TEXT: READ, weather: sorted_("other")})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await turn(stand, weather)
+        assert stand.agent.stream is None
+        assert spoken(session) == [PACKAGE_READING]
+        texts = [
+            item.text_content
+            for item in stand.agent.chat_ctx.items
+            if item.type == "message" and item.role == "user"
+        ]
+        assert texts == [weather]
+        assert sorter.asks == ["read", "stream"]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_low_confidence_unclear(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = FakeSorter({READ_TEXT: READ, "Ну да.": sorted_(confidence=0.3)})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Ну да.")
+        assert spoken(session)[-1] == "Не понял. Разрешить?"
+        assert stand.backend.approved == []
+        assert stand.agent.stream is not None
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_stream_sorter_failure_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Да, удаляй.")
+        assert spoken(session)[-1] == FAILED_TEXT
+        assert stand.backend.approved == []
+        assert stand.agent.stream is None
+        [row] = [
+            r for r in stand.all_rows("approval_stream") if r["action"] == "failed"
+        ]
+        assert row["reason"] == "connection"
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_sorter_off_never_approves(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
-        await mentioned(stand, waiting("a"))
-        await read(stand)
-        answered = await turn(stand, "Да, удаляй")
-        assert notes(answered)[0].startswith(UNAVAILABLE_NOTE)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await turn(stand, READ_TEXT)
+        assert stand.agent.stream is None
+        assert session.calls == []
+        await stand.agent._open_stream(await stand.agent._requests())
+        await play(session)
+        await stopped(stand, "Да.")
+        assert spoken(session)[-1] == FAILED_TEXT
         assert stand.backend.approved == []
-        assert stand.repo.event(1).danger == Danger.HIGH
+        assert stand.repo.event(1).danger == Danger.MEDIUM
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_resumed_speech_holds_decision(tmp_path: Path) -> None:
+def test_resumed_speech_holds_decision(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        stand = Stand(
-            tmp_path, sorter=FakeSorter({"Да, удаляй": sorted_(confidence=0.97)})
-        )
-        await mentioned(stand, waiting("a"))
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
         agent = stand.agent
         agent.quiet_at = agent.clock()
-        hook = asyncio.ensure_future(turn(stand, "Да, удаляй"))
+        hook = asyncio.ensure_future(stopped(stand, "Да."))
         await asyncio.sleep(0.05)
         assert not hook.done()
         agent.on_user_state(
@@ -1194,40 +1100,159 @@ def test_resumed_speech_holds_decision(tmp_path: Path) -> None:
                 old_state="listening", new_state="speaking", created_at=agent.clock()
             )
         )
-        turn_ctx = await hook
-        assert notes(turn_ctx) == []
+        await hook
         assert stand.backend.approved == []
-        assert outcomes(stand) == ["approve", "resumed"]
+        assert stand.agent.stream is not None
+        assert stand.all_rows("approval_stream")[-1]["action"] == "resumed"
         await agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_decision_waits_for_silence(tmp_path: Path) -> None:
+def test_answered_by_button_closes_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        stand = Stand(
-            tmp_path, sorter=FakeSorter({"Да, удаляй": sorted_(confidence=0.97)})
-        )
-        await mentioned(stand, waiting("a"))
-        agent = stand.agent
-        agent.quiet_at = agent.clock() - 0.2
-        started = time.monotonic()
-        await turn(stand, "Да, удаляй")
-        assert time.monotonic() - started >= 0.25
-        assert stand.backend.approved == [("run_a", "once", APPROVAL)]
-        await agent.stop_delegation()
+        weather = "Какая завтра погода?"
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
+        session = attach(monkeypatch, stand)
+        stand.start(session)
+        stand.open()
+        await request(stand, waiting("a", PACKAGE))
+        await until(lambda: len(session.calls) == 1)
+        await stopped(stand, READ_TEXT)
+        assert await stand.agent.approve_from_page("a", "p2", "once") == {"ok": True}
+        assert stand.agent.stream is None
+        await until(lambda: spoken(session)[-1] == "Разрешил.")
+        await turn(stand, weather)
+        assert [
+            item.text_content
+            for item in stand.agent.chat_ctx.items
+            if item.type == "message" and item.role == "user"
+        ] == [weather]
+        await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_approval_gone_fact(tmp_path: Path) -> None:
+def test_expired_request_closes_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        stand = Stand(
-            tmp_path, sorter=FakeSorter({"Да, удаляй": sorted_(confidence=0.97)})
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
+        session = attach(monkeypatch, stand)
+        stand.start(session)
+        stand.open()
+        task = waiting("a", PACKAGE)
+        await request(stand, task)
+        await until(lambda: len(session.calls) == 1)
+        await stopped(stand, READ_TEXT)
+        stand.agent.on_task_change(
+            stand.put(replace(task, status=TaskStatus.RUNNING, approval=None))
         )
+        await until(lambda: stand.agent.stream is None)
+        assert stand.agent.stream_closed.is_set()
+        await turn(stand, "Что нового?")
+        assert spoken(session) == [NOTICE, PACKAGE_READING]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_button_on_waiting_request_keeps_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
+        attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await request(stand, waiting("b", created_at=2.0))
+        await stopped(stand, READ_TEXT)
+        assert await stand.agent.approve_from_page("b", "p1", "deny") == {"ok": True}
+        assert stand.agent.stream is not None
+        assert stand.agent.stream.queue == [1]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_prune_during_voice_decide_keeps_phrase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        session = attach(monkeypatch, stand)
+        task = waiting("a", PACKAGE)
+        await request(stand, task)
+        await request(stand, waiting("b", created_at=2.0))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        original = stand.backend.approve
+
+        async def approve(
+            run_id: str, choice: Literal["once", "deny"], approval: dict[str, Any]
+        ) -> None:
+            await original(run_id, choice, approval)
+            stand.agent.on_task_change(
+                stand.put(replace(task, status=TaskStatus.RUNNING, approval=None))
+            )
+            await asyncio.sleep(0)
+
+        stand.backend.approve = approve  # type: ignore[method-assign]
+        await stopped(stand, "Да.")
+        await settle()
+        assert spoken(session)[-1] == f"Разрешил. Запрос 2 из 2. {ROOT_READING}"
+        assert stand.agent.stream is not None
+        assert stand.agent.stream.queue == [2]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_prune_on_empty_queue_is_safe(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.agent.stream = Stream(queue=[], total=0, number=1, said="")
+        await stand.agent._stream_prune()
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_results_wait_for_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        stand.start(session)
+        stand.open()
+        done = finished("r")
+        await stand.repo.save(done, NOW, arrival(done, NOW))
+        stand.agent.enqueue(done)
+        await settle()
+        assert spoken(session) == [PACKAGE_READING]
+        assert session.replies == []
+        await stopped(stand, "Хватит.")
+        await until(lambda: stand.repo.tasks["r"].delivered_at is not None)
+        assert spoken(session) == [PACKAGE_READING, EXIT_TEXT, NOTICE]
+        assert session.replies[0][0].startswith(EVENT_PROMPT)
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_approval_gone_fact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        session = attach(monkeypatch, stand)
         stand.backend.approvals = [ApprovalNotActive("a")]
-        await mentioned(stand, waiting("a"))
-        await turn(stand, "Да, удаляй")
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Да.")
         output = next(
             item
             for item in stand.agent.chat_ctx.items
@@ -1241,34 +1266,66 @@ def test_approval_gone_fact(tmp_path: Path) -> None:
             "error": APPROVAL_GONE,
         }
         assert approvals(stand, "a") == []
+        assert spoken(session)[-1] == "Запрос уже снят. Возвращаюсь к разговору."
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_danger_by_rule_only(tmp_path: Path) -> None:
+def test_hermes_error_says_use_buttons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        sorter = FakeSorter({"Да, удаляй": sorted_(confidence=0.5)})
-        stand = Stand(tmp_path, sorter=sorter)
-        await mentioned(stand, waiting("a", PACKAGE))
-        await turn(stand, "Да, удаляй")
-        assert stand.repo.event(1).danger == Danger.MEDIUM
-        [row] = stand.all_rows("approval_judge")
-        assert (row["outcome"], row["threshold"]) == ("approve", 0.5)
-        for state, count in zip(sorter.seen, sorter.counts, strict=True):
-            body = sorter_body(SORTER_PROMPT, state, "d1-2B", count)
-            assert list(body["questions"]) == ["kind", "relation", "answer"]
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        session = attach(monkeypatch, stand)
+        stand.backend.approvals = [Unavailable("down")]
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Да.")
+        assert spoken(session)[-1] == (
+            "Не получилось передать ответ Hermes, ответьте кнопкой на экране. "
+            "Возвращаюсь к разговору."
+        )
+        assert facts(stand.agent.chat_ctx)[-1][1]["error"] == APPROVAL_FAILED
+        assert approvals(stand, "a") == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_expiry_fact(tmp_path: Path) -> None:
+def test_danger_threshold_by_rule(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = FakeSorter({READ_TEXT: READ, "Да.": sorted_(confidence=0.5)})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Да.")
+        assert stand.repo.event(1).danger == Danger.MEDIUM
+        assert stand.backend.approved == [("run_a", "once", PACKAGE)]
+        for state, ask in zip(sorter.seen, sorter.asks, strict=True):
+            body = sorter_body(SORTER_PROMPT, state, "d1-2B", ask=ask)
+            assert list(body["questions"]) == (
+                ["stream"] if ask == "stream" else ["kind", "read"]
+            )
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_expiry_fact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def expire(stand: Stand, answer: bool) -> list[object]:
-        task = waiting("a")
-        await mentioned(stand, task)
+        task = waiting("a", PACKAGE)
+        session = attach(monkeypatch, stand)
+        await request(stand, task)
         if answer:
-            await turn(stand, "Да, удаляй")
+            await stopped(stand, READ_TEXT)
+            await play(session)
+            await stopped(stand, "Да.")
         stand.agent.on_task_change(
             stand.put(replace(task, status=TaskStatus.RUNNING, approval=None))
         )
@@ -1278,7 +1335,7 @@ def test_expiry_fact(tmp_path: Path) -> None:
         return events_of(stand.agent.chat_ctx)
 
     async def main() -> None:
-        sorter = FakeSorter({"Да, удаляй": sorted_(confidence=0.97)})
+        sorter = FakeSorter({READ_TEXT: READ, "Да.": sorted_()})
         silent = Stand(tmp_path / "silent", sorter=sorter)
         assert (await expire(silent, False))[-1] == "approval_expired"
         assert facts(silent.agent.chat_ctx)[-1] == (
@@ -1298,21 +1355,17 @@ def test_button_reply(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: len(session.replies) == 1)
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
+        await until(lambda: len(session.calls) == 1)
         result = await stand.agent.approve_from_page("a", "p1", "deny")
         assert result == {"ok": True}
         assert facts(stand.agent.chat_ctx)[-1] == (
             "list_tasks",
             {"id": "a", "event": "denied", "by": "button", "note": DENIED_NOTE},
         )
-        await until(lambda: len(session.replies) == 2)
-        record = session.replies[1][0]
-        assert record.startswith(BUTTON_PROMPT)
-        assert '"pressed": [{"task": "a", "event": "denied"' in record
-        assert REQUEST_PROMPT not in record
+        await until(lambda: len(session.calls) == 2)
         await settle()
-        assert len(session.replies) == 2
+        assert spoken(session) == [NOTICE, "Отклонил."]
+        assert session.replies == []
         assert stand.agent.pressed == {}
         await stand.agent.stop_delegation()
 
@@ -1335,16 +1388,15 @@ def test_reminder_once_before_expiry(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
+        await until(lambda: len(session.calls) == 1)
         assert NOW + 300 - 60 - NOW in pauses
-        assert len(session.replies) == 1
         alarm.set()
-        await until(lambda: len(session.replies) == 2)
-        assert session.replies[1][0].startswith(REMIND_PROMPT)
-        assert '"expiring": [{"id": "1"' in session.replies[1][0]
+        await until(lambda: len(session.calls) == 2)
+        assert [call[0] for call in session.calls] == [NOTICE, NOTICE]
         stand.agent.on_task_change(stand.repo.tasks["a"])
         await settle()
-        assert len(session.replies) == 2
+        assert len(session.calls) == 2
+        assert session.replies == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -1356,28 +1408,30 @@ def test_reminder_skipped_after_expiry(tmp_path: Path) -> None:
         session = FakeSession(agent=stand.agent)
         task = waiting("a")
         await stand.repo.save(task, NOW, arrival(task, NOW))
-        await stand.repo.advance_event(1, EventState.MENTIONED, NOW)
+        stand.agent.notified.add(1)
         stand.start(session)
         stand.open()
         stand.agent.on_task_change(task)
         await settle()
         assert stand.agent.timers == {1}
-        assert session.replies == []
+        assert session.calls == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_facts_survive_restore(tmp_path: Path) -> None:
+def test_facts_survive_restore(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def main() -> None:
         deny = "Не надо, отклони"
-        stand = Stand(tmp_path, sorter=FakeSorter({deny: sorted_(reply="deny")}))
-        session = FakeSession(agent=stand.agent)
+        sorter = FakeSorter({READ_TEXT: READ, deny: sorted_("deny")})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
-        await turn(stand, deny)
+        await until(lambda: len(session.calls) == 1)
+        await stopped(stand, READ_TEXT)
+        await stopped(stand, deny)
         await stand.agent.stop_delegation()
         data = stand.agent.chat_ctx.to_dict(
             exclude_function_call=False, exclude_timestamp=False
@@ -1394,7 +1448,6 @@ def test_facts_survive_restore(tmp_path: Path) -> None:
             chat_ctx=restored,
         )
         assert [(name, output["event"]) for name, output in facts(agent.chat_ctx)] == [
-            ("list_notifications", "approval_mentioned"),
             ("list_tasks", "denied"),
         ]
 
@@ -1427,7 +1480,7 @@ def test_glue_reaches_turn_when_request_unrelated(tmp_path: Path) -> None:
     glued = "Попроси Гермеса создать папку отчёты, и в ней файл за ноябрь"
 
     async def main() -> None:
-        sorter = FakeSorter({glued: sorted_("other")})
+        sorter = FakeSorter({glued: READ})
         stand = Stand(tmp_path, sorter=sorter)
         await request(stand, waiting("a"))
         base = 1000.0
@@ -1447,11 +1500,11 @@ def test_glue_reaches_turn_when_request_unrelated(tmp_path: Path) -> None:
         message = said("отчёты, и в ней файл за ноябрь", base + 101.5)
         await stand.agent.on_user_turn_completed(turn_ctx, message)
         assert message.text_content == glued
-        assert [state["фраза пользователя"] for state in sorter.seen] == [glued]
-        assert [row["branch"] for row in stand.all_rows("sorter")] == ["judge"]
+        assert sorter.seen == []
+        assert stand.all_rows("sorter") == []
         ids = [item.id for item in turn_ctx.items]
         assert "fragment" not in ids and "cut" not in ids
-        assert outcomes(stand) == ["pass"]
+        assert stand.agent.stream is None
         assert stand.backend.approved == []
         await stand.agent.stop_delegation()
 
