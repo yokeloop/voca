@@ -35,7 +35,8 @@ Scripts:
   one request and `expect`; `agent_last` is the read template of
   `approval_stream.reading_text` from the request's `task`, `description` and
   level; the model's answer first passes the agent's guard
-  (`approval_stream.guard`: exit words, questions, deny markers; it may give
+  (`approval_stream.guard`: exit and next words in phrases of up to three
+  words, questions, deny markers; it may give
   `unclear`), and the result is scored; the right answers are `stream` (where
   `unclear` is allowed; `d073`–`d078`, `d127`, `d133`–`d136` are relabelled for
   the stream, see their `note`), or by `expect`: `approve` →
