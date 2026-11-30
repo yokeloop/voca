@@ -1653,6 +1653,7 @@ class VocaAgent(Agent):
             "event": "approved" if choice == "once" else "denied",
             "by": "voice",
             "request": describe(approval.get("description")),
+            "итог": "разрешён голосом" if choice == "once" else "отклонён голосом",
         }
         if choice == "deny":
             output["note"] = DENIED_NOTE

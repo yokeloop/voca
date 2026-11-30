@@ -780,6 +780,7 @@ def test_yes_after_reading_approves(
                     "event": "approved",
                     "by": "voice",
                     "request": "удаление пакета",
+                    "итог": "разрешён голосом",
                 },
             )
         ]
@@ -858,6 +859,7 @@ def test_no_denies(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         assert stand.backend.approved == [("run_a", "deny", APPROVAL)]
         assert facts(stand.agent.chat_ctx)[-1][1]["note"] == DENIED_NOTE
         assert facts(stand.agent.chat_ctx)[-1][1]["event"] == "denied"
+        assert facts(stand.agent.chat_ctx)[-1][1]["итог"] == "отклонён голосом"
         assert spoken(session)[-1] == "Отклонил. Запросов больше нет."
         await stand.agent.stop_delegation()
 

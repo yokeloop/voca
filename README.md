@@ -398,8 +398,8 @@ Exit codes: 0 succeeded, 1 failed or unavailable, 2 usage, config or missing var
 
 | `event` | When | Extra fields |
 | --- | --- | --- |
-| `approved` | voice (the notification stream) or the button | `request` (voice) |
-| `denied` | voice (the notification stream) or the button | `request` (voice), `note` (repeating needs a new `delegate`) |
+| `approved` | voice (the notification stream) or the button | `request`, `итог` «разрешён голосом» (voice) |
+| `denied` | voice (the notification stream) or the button | `request`, `итог` «отклонён голосом» (voice), `note` (repeating needs a new `delegate`) |
 | `approval_failed` | the voice answer did not go through (`is_error`) | `error` |
 | `approval_expired` | Hermes refused by itself (`by: hermes`) | |
 | `cancelled` | the card's «Отменить задачу» | `status`, `error` \| `result` |
