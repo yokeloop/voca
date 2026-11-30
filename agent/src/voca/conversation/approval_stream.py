@@ -21,6 +21,7 @@ GONE_TEXT = "Запрос уже снят."
 SEND_FAILED_TEXT = "Не получилось передать ответ Hermes, ответьте кнопкой на экране."
 NOTICE_TEXT = "Hermes просит разрешения"
 EXIT_WORDS = frozenset({"выйди", "выйти", "хватит", "потом", "вернемся"})
+COMMAND_WORDS = 3
 DENY_WORDS = frozenset({"не", "нет", "ни", "нельзя", "стоп"})
 DENY_STEMS = ("отклон", "отмен", "запрещ")
 ASK_PROMPT = (
@@ -79,7 +80,8 @@ def confirm_text(waiting: Waiting) -> str:
 
 
 def exit_asked(text: str) -> bool:
-    return not EXIT_WORDS.isdisjoint(words(text))
+    found = words(text)
+    return len(found) <= COMMAND_WORDS and not EXIT_WORDS.isdisjoint(found)
 
 
 def deny_marked(text: str) -> bool:

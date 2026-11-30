@@ -70,6 +70,7 @@ def test_exit_words() -> None:
     assert exit_asked("давай потом")
     assert exit_asked("Вернёмся к разговору")
     assert not exit_asked("да")
+    assert not exit_asked("Подтверждаю, и скажи потом, сколько времени.")
 
 
 def test_ask_prompt() -> None:
@@ -139,7 +140,7 @@ def test_thresholds(danger: Danger, below: float, at: float) -> None:
         ("Давай вернёмся.", "approve", "exit"),
         ("Это опасно?", "deny", "ask"),
         ("Безопасно ли это", "approve", "ask"),
-        ("Пропусти этот.", "deny", "unclear"),
+        ("Ну, наверное.", "deny", "unclear"),
         ("Нет, не надо.", "deny", "deny"),
         ("Стоп, стоп.", "deny", "deny"),
         ("Отклоняю.", "deny", "deny"),
@@ -147,6 +148,7 @@ def test_thresholds(danger: Danger, below: float, at: float) -> None:
         ("Да, давай.", "approve", "approve"),
         ("А что он запустит?", "ask", "ask"),
         ("Дальше.", "next", "next"),
+        ("Подтверждаю, и скажи потом, сколько времени.", "approve", "approve"),
     ],
 )
 def test_guard(text: str, move: Move, expected: str) -> None:

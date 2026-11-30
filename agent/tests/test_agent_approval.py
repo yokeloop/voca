@@ -961,7 +961,7 @@ def test_exit_word_closes_without_sorter(
         await request(stand, waiting("a", PACKAGE))
         await stopped(stand, READ_TEXT)
         sorter.seen.clear()
-        await stopped(stand, "Давай вернёмся к разговору.")
+        await stopped(stand, "Давай вернёмся.")
         assert sorter.seen == []
         assert spoken(session)[-1] == EXIT_TEXT
         assert stand.agent.stream is None
