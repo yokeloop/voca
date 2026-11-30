@@ -82,10 +82,7 @@ def test_list_tasks_open_and_recent(tmp_path: Path) -> None:
             "done2",
         ]
         assert listed[0]["status"] == "waiting_approval"
-        assert listed[0]["approval"] == {
-            "request": "удаление в корневом каталоге",
-            "command": "rm -r /tmp/x",
-        }
+        assert "approval" not in listed[0]
         assert listed[2]["result"] == "Ответ."
 
     asyncio.run(main())
@@ -128,7 +125,7 @@ def test_list_tasks_marks_denied(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
-def test_list_tasks_waiting_after_deny_keeps_request(tmp_path: Path) -> None:
+def test_list_tasks_waiting_after_deny_stays_waiting(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
         stand.put(waiting("a", {**APPROVAL, "request_id": "p2"}))
@@ -157,10 +154,7 @@ def test_list_tasks_waiting_after_deny_keeps_request(tmp_path: Path) -> None:
         }
         [view] = json.loads(await stand.agent.list_tasks())["tasks"]
         assert view["status"] == "waiting_approval"
-        assert view["approval"] == {
-            "request": "удаление в корневом каталоге",
-            "command": "rm -r /tmp/x",
-        }
+        assert "approval" not in view
 
     asyncio.run(main())
 
@@ -206,8 +200,6 @@ def test_list_notifications_open_events(tmp_path: Path) -> None:
             "age_s": 9,
             "text": "Удали каталог /tmp/x",
             "danger": "high",
-            "request": "удаление в корневом каталоге",
-            "command": "rm -r /tmp/x",
         }
         assert second == {
             "id": "2",

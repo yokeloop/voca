@@ -208,11 +208,6 @@ def task_view(task: Task, denied: bool = False) -> dict[str, Any]:
         view["result"] = clip(task.result or "", TOOL_RESULT_LIMIT)
     elif task.status == TaskStatus.FAILED:
         view["error"] = FAILURE_REASONS.get(task.error or "", FAILURE_DEFAULT)
-    elif task.status == TaskStatus.WAITING_APPROVAL and task.approval is not None:
-        view["approval"] = {
-            "request": describe(task.approval.get("description")),
-            "command": task.approval.get("command"),
-        }
     if denied and task.status != TaskStatus.WAITING_APPROVAL:
         view["approval"] = "denied"
     return view
@@ -246,9 +241,6 @@ def notification_view(event: Event, task: Task, now: float) -> dict[str, Any]:
     }
     if event.kind == EventKind.APPROVAL:
         view["danger"] = None if event.danger is None else event.danger.value
-        if task.approval is not None:
-            view["request"] = describe(task.approval.get("description"))
-            view["command"] = task.approval.get("command")
     elif event.kind == EventKind.RESULT:
         view["result"] = clip(task.result or "", TOOL_RESULT_LIMIT)
     else:
