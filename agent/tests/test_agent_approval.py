@@ -971,6 +971,26 @@ def test_exit_word_closes_without_sorter(
     asyncio.run(main())
 
 
+def test_next_word_skips_without_sorter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = FakeSorter({READ_TEXT: READ})
+        stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await request(stand, waiting("b", created_at=2.0))
+        await stopped(stand, READ_TEXT)
+        sorter.seen.clear()
+        await stopped(stand, "Следующий.")
+        assert sorter.seen == []
+        assert spoken(session)[-1] == f"Запрос 2 из 2. {ROOT_READING}"
+        assert stand.all_rows("approval_stream")[-1]["action"] == "skip"
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
 def test_other_closes_stream_and_reaches_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

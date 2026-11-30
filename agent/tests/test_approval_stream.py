@@ -149,6 +149,9 @@ def test_thresholds(danger: Danger, below: float, at: float) -> None:
         ("А что он запустит?", "ask", "ask"),
         ("Дальше.", "next", "next"),
         ("Подтверждаю, и скажи потом, сколько времени.", "approve", "approve"),
+        ("Следующий.", "approve", "next"),
+        ("Пропусти этот.", "deny", "next"),
+        ("Давай следующая", "other", "next"),
     ],
 )
 def test_guard(text: str, move: Move, expected: str) -> None:
@@ -156,7 +159,7 @@ def test_guard(text: str, move: Move, expected: str) -> None:
 
 
 def test_step_applies_guard() -> None:
-    assert run("deny", text="Пропусти этот.") == "unclear"
+    assert run("deny", text="Пропусти этот.") == "skip"
     assert run("approve", text="Это опасно?") == "ask"
     assert run("approve", text="Хватит.") == "exit"
     assert run("approve", 0.9, text="Да, не надо.") == "unclear"

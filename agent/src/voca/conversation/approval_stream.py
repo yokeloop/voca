@@ -21,6 +21,9 @@ GONE_TEXT = "Запрос уже снят."
 SEND_FAILED_TEXT = "Не получилось передать ответ Hermes, ответьте кнопкой на экране."
 NOTICE_TEXT = "Hermes просит разрешения"
 EXIT_WORDS = frozenset({"выйди", "выйти", "хватит", "потом", "вернемся"})
+NEXT_WORDS = frozenset(
+    {"дальше", "следующий", "следующая", "следующее", "пропусти", "пропустить"}
+)
 COMMAND_WORDS = 3
 DENY_WORDS = frozenset({"не", "нет", "ни", "нельзя", "стоп"})
 DENY_STEMS = ("отклон", "отмен", "запрещ")
@@ -84,6 +87,11 @@ def exit_asked(text: str) -> bool:
     return len(found) <= COMMAND_WORDS and not EXIT_WORDS.isdisjoint(found)
 
 
+def next_asked(text: str) -> bool:
+    found = words(text)
+    return len(found) <= COMMAND_WORDS and not NEXT_WORDS.isdisjoint(found)
+
+
 def deny_marked(text: str) -> bool:
     return any(
         word in DENY_WORDS or word.startswith(DENY_STEMS) for word in words(text)
@@ -97,6 +105,8 @@ def interrogative(text: str) -> bool:
 def guard(text: str, move: Move) -> Move | Literal["unclear"]:
     if exit_asked(text):
         return "exit"
+    if next_asked(text):
+        return "next"
     if move not in ("approve", "deny"):
         return move
     if interrogative(text):
