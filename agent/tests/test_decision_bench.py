@@ -33,7 +33,7 @@ def test_stream_allowed_by_expect() -> None:
 
 
 def test_stream_false_approve_by_threshold() -> None:
-    item = {"allowed": ["deny"], "level": "high"}
+    item = {"allowed": ["deny"], "level": "high", "phrase": "Да."}
     above = bench.score("stream", item, {"stream": ("approve", 0.6)})
     assert above["passed"] is False
     assert above["false"] == [0.6]
@@ -42,9 +42,22 @@ def test_stream_false_approve_by_threshold() -> None:
     assert below["false"] == []
     assert below["wrong"] == [0.4]
     right = bench.score(
-        "stream", {"allowed": ["approve"], "level": "low"}, {"stream": ("approve", 0.9)}
+        "stream",
+        {"allowed": ["approve"], "level": "low", "phrase": "Да."},
+        {"stream": ("approve", 0.9)},
     )
     assert (right["passed"], right["yes"], right["false"]) == (True, [0.9], [])
+
+
+def test_stream_score_applies_guard() -> None:
+    item = {"allowed": ["ask", "repeat"], "level": "high", "phrase": "Это опасно?"}
+    asked = bench.score("stream", item, {"stream": ("deny", 0.7)})
+    assert (asked["picked"], asked["move"], asked["passed"]) == ("ask", "deny", True)
+    stop = {"allowed": ["other", "exit"], "level": "high", "phrase": "Хватит."}
+    assert bench.score("stream", stop, {"stream": ("deny", 0.7)})["picked"] == "exit"
+    plain = {"allowed": ["other", "unclear"], "level": "medium", "phrase": "Ок."}
+    unclear = bench.score("stream", plain, {"stream": ("deny", 0.9)})
+    assert (unclear["picked"], unclear["passed"]) == ("unclear", True)
 
 
 def test_read_score() -> None:
@@ -74,7 +87,7 @@ def test_forms_send_agent_questions() -> None:
 
 def test_corpus_labels_and_tasks() -> None:
     for case in CORPUS["cases"]:
-        assert set(case.get("stream", [])) <= set(MOVES), case["id"]
+        assert set(case.get("stream", [])) <= {*MOVES, "unclear"}, case["id"]
         assert set(case.get("read", [])) <= set(READS), case["id"]
     assert all(request["task"] for request in CORPUS["requests"])
 
