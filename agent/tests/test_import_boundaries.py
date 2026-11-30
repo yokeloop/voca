@@ -12,6 +12,7 @@ PURE_MODULES = (
     "conversation/compaction",
     "conversation/memory",
     "conversation/approval_judge",
+    "conversation/approval_stream",
     "conversation/descriptions",
     "conversation/verdict",
     "conversation/glue",

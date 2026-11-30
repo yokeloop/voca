@@ -8,6 +8,8 @@ Relation = Literal["answers", "asks", "other"]
 RELATIONS: tuple[Relation, ...] = ("answers", "asks", "other")
 Reply = Literal["approve", "deny"]
 REPLIES: tuple[Reply, ...] = ("approve", "deny")
+Move = Literal["approve", "deny", "next", "repeat", "ask", "exit", "other"]
+MOVES: tuple[Move, ...] = ("approve", "deny", "next", "repeat", "ask", "exit", "other")
 
 
 @dataclass(frozen=True)
