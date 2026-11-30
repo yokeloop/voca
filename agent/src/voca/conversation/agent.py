@@ -1537,6 +1537,7 @@ class VocaAgent(Agent):
         )
         action = step(
             stream,
+            text,
             result.move,
             result.move_confidence,
             event.danger or Danger.HIGH,

@@ -9,6 +9,7 @@ from voca.conversation.approval_stream import (
     ask_prompt,
     confirm_text,
     exit_asked,
+    guard,
     notice_text,
     reading_text,
     step,
@@ -32,9 +33,13 @@ def run(
     read: bool = True,
     heard: bool = True,
     stream: Stream | None = None,
+    text: str | None = None,
 ) -> str:
+    if text is None:
+        text = "Нет." if move == "deny" else "Да."
     return step(
         stream or fresh(),
+        text,
         move,
         confidence,
         danger,
@@ -125,3 +130,31 @@ def test_thresholds(danger: Danger, below: float, at: float) -> None:
     assert run("approve", below, danger, stream=confirmed) == "unclear"
     assert run("approve", at, danger, stream=confirmed) == "approve"
     assert RULES.of(danger) == at
+
+
+@pytest.mark.parametrize(
+    ("text", "move", "expected"),
+    [
+        ("Хватит.", "deny", "exit"),
+        ("Давай вернёмся.", "approve", "exit"),
+        ("Это опасно?", "deny", "ask"),
+        ("Безопасно ли это", "approve", "ask"),
+        ("Пропусти этот.", "deny", "unclear"),
+        ("Нет, не надо.", "deny", "deny"),
+        ("Стоп, стоп.", "deny", "deny"),
+        ("Отклоняю.", "deny", "deny"),
+        ("Да, не трогай.", "approve", "unclear"),
+        ("Да, давай.", "approve", "approve"),
+        ("А что он запустит?", "ask", "ask"),
+        ("Дальше.", "next", "next"),
+    ],
+)
+def test_guard(text: str, move: Move, expected: str) -> None:
+    assert guard(text, move) == expected
+
+
+def test_step_applies_guard() -> None:
+    assert run("deny", text="Пропусти этот.") == "unclear"
+    assert run("approve", text="Это опасно?") == "ask"
+    assert run("approve", text="Хватит.") == "exit"
+    assert run("approve", 0.9, text="Да, не надо.") == "unclear"

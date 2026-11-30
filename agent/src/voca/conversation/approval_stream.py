@@ -19,6 +19,8 @@ FAILED_TEXT = "Голосом не разобрал, ответьте кнопк
 ASK_FAILED = "Не получилось ответить на вопрос."
 NOTICE_TEXT = "Hermes просит разрешения"
 EXIT_WORDS = frozenset({"выйди", "выйти", "хватит", "потом", "вернемся"})
+DENY_WORDS = frozenset({"не", "нет", "ни", "нельзя", "стоп"})
+DENY_STEMS = ("отклон", "отмен", "запрещ")
 ASK_PROMPT = (
     "Пользователь спрашивает о запросе Hermes на разрешение действия. "
     "Ответь по-русски одной–двумя короткими фразами только по данным запроса ниже. "
@@ -78,6 +80,28 @@ def exit_asked(text: str) -> bool:
     return not EXIT_WORDS.isdisjoint(words(text))
 
 
+def deny_marked(text: str) -> bool:
+    return any(
+        word in DENY_WORDS or word.startswith(DENY_STEMS) for word in words(text)
+    )
+
+
+def interrogative(text: str) -> bool:
+    return "?" in text or "ли" in words(text)
+
+
+def guard(text: str, move: Move) -> Move | Literal["unclear"]:
+    if exit_asked(text):
+        return "exit"
+    if move not in ("approve", "deny"):
+        return move
+    if interrogative(text):
+        return "ask"
+    if (move == "deny") != deny_marked(text):
+        return "unclear"
+    return move
+
+
 def ask_prompt(task: str, request: str, command: str | None, danger: Danger) -> str:
     data = {
         "поручение": task,
@@ -90,6 +114,7 @@ def ask_prompt(task: str, request: str, command: str | None, danger: Danger) -> 
 
 def step(
     stream: Stream,
+    text: str,
     move: Move,
     confidence: float,
     danger: Danger,
@@ -98,6 +123,10 @@ def step(
     read: bool,
     heard: bool,
 ) -> Step:
+    found = guard(text, move)
+    if found == "unclear":
+        return "unclear"
+    move = found
     if move == "next":
         return "skip"
     if move in ("exit", "other", "repeat", "ask"):
