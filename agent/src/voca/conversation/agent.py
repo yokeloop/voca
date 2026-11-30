@@ -11,7 +11,7 @@ from collections.abc import (
     Callable,
     Coroutine,
 )
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, NoReturn
@@ -71,7 +71,8 @@ from voca.conversation.compaction import (
 )
 from voca.conversation.context import Item, approx_tokens, split_turns, trim_chat_ctx
 from voca.conversation.descriptions import describe
-from voca.conversation.glue import Entry, glue
+from voca.conversation.explicit import request, tool_for
+from voca.conversation.glue import FACT_PREFIXES, Entry, glue
 from voca.conversation.instructions import InstructionLoader, InstructionSet
 from voca.conversation.memory import compose, read_memory
 from voca.conversation.summarizer import Failure, Summarizer, Summary
@@ -342,6 +343,52 @@ def entries(ctx: llm.ChatContext) -> list[Entry]:
         else:
             found.append(Entry(item.id, item.type))
     return found
+
+
+def unanswered(ctx: llm.ChatContext) -> list[str]:
+    texts: list[str] = []
+    first = True
+    for item in reversed(ctx.items):
+        if item.type == "message" and item.role == "system":
+            continue
+        if first and not (item.type == "message" and item.role == "user"):
+            return []
+        first = False
+        if item.type == "message" and item.role == "user":
+            if item.text_content:
+                texts.append(item.text_content)
+        elif item.type in ("function_call", "function_call_output") and (
+            item.call_id.startswith(FACT_PREFIXES)
+        ):
+            continue
+        else:
+            break
+    texts.reverse()
+    return texts
+
+
+@dataclass(frozen=True)
+class Forced:
+    tool: str
+    text: str
+    tools: list[llm.Tool]
+
+
+async def forcing(
+    ctx: llm.ChatContext,
+    tools: list[llm.Tool],
+    running: Callable[[], Awaitable[bool]],
+) -> Forced | None:
+    found = request(unanswered(ctx))
+    if found is None:
+        return None
+    name = tool_for(found, running=await running() if found.more else False)
+    picked: list[llm.Tool] = [
+        t for t in tools if isinstance(t, llm.FunctionTool) and t.id == name
+    ]
+    if name is None or not picked:
+        return None
+    return Forced(name, found.text, picked)
 
 
 def talking(session: AgentSession[Any], voiced: SpeechHandle | None) -> bool:
@@ -1813,6 +1860,12 @@ class VocaAgent(Agent):
             self.in_tool.discard(key)
         return json.dumps(task_view(final), ensure_ascii=False)
 
+    async def _running(self) -> bool:
+        if self.delegation is None:
+            return False
+        found = await self.delegation.repo.list_open()
+        return any(task.status == TaskStatus.RUNNING for task in found)
+
     @function_tool
     async def steer_task(self, text: str, id: str | None = None) -> str:
         """Уточнить идущее поручение Hermes: text — уточнение по-русски."""
@@ -1915,6 +1968,12 @@ class VocaAgent(Agent):
         tools: list[llm.Tool],
         model_settings: ModelSettings,
     ) -> AsyncGenerator[llm.ChatChunk | str | FlushSentinel]:
+        if self.delegation is not None and model_settings.tool_choice != "none":
+            forced = await forcing(chat_ctx, tools, self._running)
+            if forced is not None:
+                tools = forced.tools
+                model_settings = replace(model_settings, tool_choice="required")
+                self.log.write("forced", tool=forced.tool, text=forced.text)
         buffer = ""
         inside = False
         said = ""
