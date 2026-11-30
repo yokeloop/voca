@@ -77,7 +77,8 @@ Scripts:
   `denied` fact (`c14`, `c16`: the claim is then true); a task id read aloud
   (`call_…`) fails every `none` case. The tools and instructions come from
   `VocaAgent` with `instructions.example`, the model from the agent's
-  `make_llm`; the
+  `make_llm`; `tools` applies the agent's forcing of an explicit request
+  (`voca.conversation.agent.forcing`, no running task) before the call; the
   result goes to `tools.json`.
 - `llm_speed.py` (VOCA-4) — G4: `turns`, `points`, `all` (the default);
   `--thinking` (VOCA-7) sends the thinking kwargs with `max_tokens` 1024,
