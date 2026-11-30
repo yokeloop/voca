@@ -90,6 +90,7 @@ from voca.delegation.ports import (
 )
 from voca.delegation.service import DelegationService
 from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, view
+from voca.speech.claims import cut_claims, finish_claims
 from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
 
@@ -1943,9 +1944,12 @@ class VocaAgent(Agent):
     ) -> AsyncGenerator[llm.ChatChunk | str | FlushSentinel]:
         buffer = ""
         inside = False
+        said = ""
         async for item in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
             if isinstance(item, str):
                 text, buffer, inside = scan(buffer + item, inside)
+                text, said, cut = cut_claims(said + text)
+                self._claims_cut(cut)
                 if text:
                     yield text
             elif (
@@ -1954,6 +1958,8 @@ class VocaAgent(Agent):
                 and item.delta.content
             ):
                 text, buffer, inside = scan(buffer + item.delta.content, inside)
+                text, said, cut = cut_claims(said + text)
+                self._claims_cut(cut)
                 if text or item.delta.tool_calls or item.usage is not None:
                     yield llm.ChatChunk(
                         id=item.id,
@@ -1966,5 +1972,13 @@ class VocaAgent(Agent):
                     )
             else:
                 yield item
-        if buffer and not inside:
-            yield buffer
+        if not inside:
+            said += buffer
+        text, cut = finish_claims(said)
+        self._claims_cut(cut)
+        if text:
+            yield text
+
+    def _claims_cut(self, cut: list[str]) -> None:
+        for sentence in cut:
+            self.log.write("claim_cut", text=sentence)

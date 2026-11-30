@@ -87,7 +87,7 @@ def test_tool_call_markup_is_removed(
     )
     assert text_of(out) == "Сейчас  посмотрю."
     assert "<|" not in text_of(out)
-    assert out[-1] is usage_chunk
+    assert usage_chunk in out
 
 
 def test_cut_stream_tail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
@@ -99,6 +99,26 @@ def test_cut_stream_tail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
         [content_chunk("Готово <|tool_call_start|>[delegate(task=")],
     )
     assert text_of(out) == "Готово "
+
+
+def test_split_claim_is_cut(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    out = collect(
+        monkeypatch,
+        tmp_path,
+        [
+            content_chunk("Запрос на скрипт отправлен на рас"),
+            content_chunk("смотрение. О результате сообщит агент."),
+        ],
+    )
+    assert text_of(out) == "О результате сообщит агент."
+    rows = [
+        json.loads(line)
+        for line in (tmp_path / "events.jsonl").read_text().splitlines()
+    ]
+    cut = [row for row in rows if row["kind"] == "claim_cut"]
+    assert [row["text"] for row in cut] == [
+        "Запрос на скрипт отправлен на рассмотрение."
+    ]
 
 
 def context(call_id: str) -> RunContext[Any]:
