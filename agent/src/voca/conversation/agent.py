@@ -560,6 +560,8 @@ class VocaAgent(Agent):
         self._task_row(task, **extra)
         self.enqueue(task)
         self._expiry(task)
+        if self.stream is not None:
+            self._spawn(self._stream_prune())
         if task.status == TaskStatus.WAITING_APPROVAL:
             self._spawn(self._track_requests())
 
@@ -912,6 +914,7 @@ class VocaAgent(Agent):
         await self._fact("list_tasks", {}, output)
         self._task_row(task, approval=choice, by="button")
         self.pressed[f"{BUTTON_KEY}{key}"] = event
+        await self._stream_prune()
         self._put(f"{BUTTON_KEY}{key}")
         return {"ok": True}
 
@@ -1293,9 +1296,9 @@ class VocaAgent(Agent):
     ) -> None:
         if self.models is not None and not self.models.running("llm"):
             await self._asleep_turn(new_message.text_content or "")
-        streamed = self.stream is not None
-        if streamed:
-            await self._stream_turn(new_message)
+        streamed = False
+        if self.stream is not None:
+            streamed = await self._stream_turn(new_message)
         glued = glue(
             entries(self.chat_ctx),
             started_at=new_message.metrics.get("started_speaking_at"),
@@ -1485,7 +1488,20 @@ class VocaAgent(Agent):
         closing = EXIT_TEXT if await self._requests() else EMPTY_TEXT
         self._stream_close(" ".join(filter(None, [said, closing])))
 
-    async def _stream_turn(self, message: llm.ChatMessage) -> None:
+    async def _stream_prune(self) -> None:
+        stream = self.stream
+        if stream is None:
+            return
+        live = {event.id for event, _ in await self._requests()}
+        if self.stream is not stream:
+            return
+        current = stream.queue[0]
+        stream.queue = [id for id in stream.queue if id in live]
+        if current not in live:
+            self.log.write("approval_stream", action="gone", event_id=current)
+            self._stream_close(None)
+
+    async def _stream_turn(self, message: llm.ChatMessage) -> bool:
         stream = self.stream
         assert stream is not None
         self.passed = []
@@ -1495,12 +1511,17 @@ class VocaAgent(Agent):
             for event, task in await self._requests()
             if event.id is not None
         }
+        if self.stream is not stream:
+            return False
         current = stream.queue[0]
         stream.queue = [id for id in stream.queue if id in pairs]
         if current not in pairs:
             self.log.write(
                 "approval_stream", action="gone", event_id=current, text=text
             )
+            if not stream.queue:
+                self._stream_close(None)
+                return False
             stream.queue.insert(0, current)
             stream.confirming = False
             await self._stream_next(pairs, None)
@@ -1523,6 +1544,8 @@ class VocaAgent(Agent):
             _, result = await self._sort(
                 text, "stream", speaking=False, ask="stream", agent_last=stream.said
             )
+            if self.stream is not stream:
+                return False
         if not isinstance(result, Sorted) or result.move is None:
             reason = result.reason if isinstance(result, DecisionFailure) else "move"
             self.log.write(
@@ -1569,6 +1592,8 @@ class VocaAgent(Agent):
             if not await self._quiet():
                 self.log.write("approval_stream", action="resumed", **row)
                 raise StopResponse()
+            if self.stream is not stream:
+                return False
             error = await self._decide(
                 event, task, "once" if action == "approve" else "deny"
             )
@@ -1582,6 +1607,8 @@ class VocaAgent(Agent):
         if action == "ask":
             started = time.monotonic()
             answer = await self._ask_model(event, task, text)
+            if self.stream is not stream:
+                return False
             row["ms"] = round((time.monotonic() - started) * 1000)
             self.log.write("approval_stream", action=action, **row)
             self._stream_say(f"{answer} {ASK_AGAIN}", reading=False)
@@ -1603,7 +1630,7 @@ class VocaAgent(Agent):
             self._stream_close(EXIT_TEXT)
         else:
             self._stream_close(None)
-            return
+            return True
         raise StopResponse()
 
     async def _ask_model(self, event: Event, task: Task, question: str) -> str:

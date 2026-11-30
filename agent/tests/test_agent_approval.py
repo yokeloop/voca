@@ -1108,20 +1108,68 @@ def test_resumed_speech_holds_decision(
     asyncio.run(main())
 
 
-def test_answered_by_button_leaves_stream(
+def test_answered_by_button_closes_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        weather = "Какая завтра погода?"
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
         session = attach(monkeypatch, stand)
+        stand.start(session)
+        stand.open()
+        await request(stand, waiting("a", PACKAGE))
+        await until(lambda: len(session.calls) == 1)
+        await stopped(stand, READ_TEXT)
+        assert await stand.agent.approve_from_page("a", "p2", "once") == {"ok": True}
+        assert stand.agent.stream is None
+        await until(lambda: spoken(session)[-1] == "Разрешил.")
+        await turn(stand, weather)
+        assert [
+            item.text_content
+            for item in stand.agent.chat_ctx.items
+            if item.type == "message" and item.role == "user"
+        ] == [weather]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_expired_request_closes_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
+        session = attach(monkeypatch, stand)
+        stand.start(session)
+        stand.open()
+        task = waiting("a", PACKAGE)
+        await request(stand, task)
+        await until(lambda: len(session.calls) == 1)
+        await stopped(stand, READ_TEXT)
+        stand.agent.on_task_change(
+            stand.put(replace(task, status=TaskStatus.RUNNING, approval=None))
+        )
+        await until(lambda: stand.agent.stream is None)
+        assert stand.agent.stream_closed.is_set()
+        await turn(stand, "Что нового?")
+        assert spoken(session) == [NOTICE, PACKAGE_READING]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_button_on_waiting_request_keeps_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
+        attach(monkeypatch, stand)
         await request(stand, waiting("a", PACKAGE))
         await request(stand, waiting("b", created_at=2.0))
         await stopped(stand, READ_TEXT)
-        assert await stand.agent.approve_from_page("a", "p2", "once") == {"ok": True}
-        await stopped(stand, "Да.")
-        assert stand.backend.approved == [("run_a", "once", PACKAGE)]
-        assert spoken(session)[-1] == f"Запрос 2 из 2. {ROOT_READING}"
-        assert stand.all_rows("approval_stream")[-1]["action"] == "gone"
+        assert await stand.agent.approve_from_page("b", "p1", "deny") == {"ok": True}
+        assert stand.agent.stream is not None
+        assert stand.agent.stream.queue == [1]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
