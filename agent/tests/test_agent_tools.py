@@ -8,16 +8,20 @@ from livekit.agents import ToolError
 
 from tests.test_agent_approval import (
     APPROVAL,
+    READ,
+    READ_TEXT,
     FakeSession,
     FakeSorter,
     Stand,
+    attach,
     ctx,
     facts,
     finished,
+    play,
     request,
     settle,
     sorted_,
-    turn,
+    stopped,
     until,
     waiting,
 )
@@ -55,7 +59,6 @@ def test_tool_names(tmp_path: Path) -> None:
         "list_notifications",
         "cancel_task",
         "steer_task",
-        "open_approval",
         "unload_models",
         "load_models",
     }
@@ -354,10 +357,13 @@ def test_delegate_again_after_deny(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
-def test_approve_from_page_second_request(tmp_path: Path) -> None:
+def test_approve_from_page_second_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
-        sorter = FakeSorter({"Да, удаляй": sorted_(confidence=0.97)})
+        sorter = FakeSorter({READ_TEXT: READ, "Да.": sorted_()})
         stand = Stand(tmp_path, sorter=sorter)
+        session = attach(monkeypatch, stand)
         await request(stand, waiting("a"))
         await request(stand, waiting("b", created_at=2.0))
         result = await stand.agent.approve_from_page("b", "p1", "deny")
@@ -366,12 +372,15 @@ def test_approve_from_page_second_request(tmp_path: Path) -> None:
         assert stand.agent.waiting["a"] == "p1"
         pairs = await stand.agent._requests()
         assert [event.tool_call_id for event, _ in pairs] == ["a"]
-        await turn(stand, "Да, удаляй")
+        await stopped(stand, READ_TEXT)
+        for _ in range(2):
+            await play(session)
+            await stopped(stand, "Да.")
         assert stand.backend.approved == [
             ("run_b", "deny", APPROVAL),
             ("run_a", "once", APPROVAL),
         ]
-        assert sorter.counts == [1]
+        assert sorter.asks == ["read", "stream", "stream"]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

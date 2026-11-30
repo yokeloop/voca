@@ -35,16 +35,25 @@ from livekit.agents.voice.events import (
 )
 
 from voca.clientio.cards import CardState
-from voca.conversation.approval_judge import (
-    Judgement,
-    Place,
-    PlaceKind,
-    Request,
-    Rules,
-    essence_spoken,
-    judge,
+from voca.conversation.approval_stream import (
+    APPROVED_TEXT,
+    ASK_AGAIN,
+    ASK_FAILED,
+    DENIED_TEXT,
+    EMPTY_TEXT,
+    EXIT_TEXT,
+    FAILED_TEXT,
+    UNCLEAR_TEXT,
+    Stream,
+    Thresholds,
+    Waiting,
+    ask_prompt,
+    confirm_text,
+    exit_asked,
+    notice_text,
+    reading_text,
+    step,
 )
-from voca.conversation.approval_stream import notice_text
 from voca.conversation.compaction import (
     SUMMARY_KEY,
     Limits,
@@ -64,15 +73,16 @@ from voca.conversation.instructions import InstructionLoader, InstructionSet
 from voca.conversation.memory import compose, read_memory
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
+    Ask,
     DecisionFailure,
     Sorted,
     Sorter,
     SorterPrompt,
     drop,
-    sorter_state,
+    sorter_state_of,
 )
 from voca.delegation.danger import Danger
-from voca.delegation.events import DENIED, Event, EventKind, EventState, open_request
+from voca.delegation.events import DENIED, Event, EventKind, open_request
 from voca.delegation.model import (
     CANCELLED,
     GATEWAY_RESTART,
@@ -115,13 +125,10 @@ TASK_UNKNOWN = "Нет такого поручения"
 TASK_AMBIGUOUS = "Неясно, какое поручение: назовите id из list_tasks"
 TASK_CLOSED = "Поручение уже завершено"
 NOT_STEERABLE = "Поручение сейчас не принимает уточнений"
-NO_REQUEST = "Сейчас нет запроса подтверждения"
 ACTION_FAILED = "Не удалось связаться с Hermes"
 APPROVAL_LIMIT = 60
 APPROVAL_GONE = "Запрос подтверждения уже не активен"
 APPROVAL_FAILED = "Не удалось передать подтверждение"
-REQUEST_UNKNOWN = "Нет такого запроса"
-REQUEST_AMBIGUOUS = "Неясно, какой запрос: назовите id из list_notifications"
 MODELS_UNAVAILABLE = "Управление моделями недоступно"
 MODEL_UNKNOWN = "Нет такой модели: llm, decision, asr или tts"
 MODELS_FAILED = "Не удалось выгрузить или загрузить модели"
@@ -137,6 +144,7 @@ APPROVAL_TIMEOUT_S = 300.0
 APPROVAL_REMINDER_S = 60.0
 FINAL_WAIT_S = 3.0
 EVENT_SILENCE_S = 1.5
+ASK_TIMEOUT_S = 20.0
 BUSY = ("thinking", "speaking")
 
 
@@ -149,18 +157,6 @@ class Pending:
     plan: Plan
     task: asyncio.Task[Summary | Failure]
     trigger: str
-
-
-@dataclass
-class Reading:
-    ids: list[str]
-    handle: SpeechHandle
-
-
-@dataclass
-class Notes:
-    text: str | None
-    changed: bool
 
 
 def refusal(component: str, *, tts_down: bool) -> str | None:
@@ -222,6 +218,16 @@ def task_view(task: Task, denied: bool = False) -> dict[str, Any]:
     return view
 
 
+def waiting_of(event: Event, task: Task) -> Waiting:
+    assert event.id is not None
+    return Waiting(
+        event.id,
+        clip(task.text, APPROVAL_LIMIT),
+        describe((task.approval or {}).get("description")),
+        event.danger or Danger.HIGH,
+    )
+
+
 def heard(handle: SpeechHandle) -> bool:
     return not handle.interrupted and any(
         item.type == "message" and item.role == "assistant" and item.text_content
@@ -264,30 +270,7 @@ BUTTON_PROMPT = (
     "Скажи об этом одной короткой фразой, своими словами."
 )
 TOOLS_OFF = "Инструменты не вызывай."
-ASK_NOTE = "Пользователь спрашивает о запросе Hermes. Ответь по полному тексту запроса ниже в JSON. Разрешить или отклонить запрос ты не можешь: это делает агент по ответу пользователя."
-CLARIFY_WHICH_NOTE = "Непонятно, к какому запросу Hermes относится ответ пользователя. Задай один короткий вопрос, назвав действия запросов ниже в JSON. Не говори, что запрос разрешён или отклонён."
-CLARIFY_SURE_NOTE = "Неясно, разрешает пользователь запрос Hermes ниже в JSON или отклоняет. Задай один короткий вопрос, назвав действие. Не говори, что запрос разрешён или отклонён."
-CONFIRM_NOTE = "Запрос Hermes ниже опасный, короткого «да» мало. Переспроси одной фразой, назвав действие и предмет, например «Точно удалить каталог целиком?». Не говори, что запрос разрешён."
-LEFT_NOTE = "Ответ пользователя на запрос Hermes так и не понятен. Скажи одной фразой, что запрос остаётся в очереди и его можно разрешить или отклонить позже голосом или кнопкой на экране. Больше не переспрашивай."
-PENDING_NOTE = "Запрос Hermes ниже всё ещё ждёт ответа пользователя. Ответь на реплику как обычно и в конце одной фразой скажи, что запрос ждёт ответа."
-UNAVAILABLE_NOTE = "Модель решений сейчас недоступна: голосом запрос Hermes не разрешить и не отклонить. Если пользователь отвечал на запрос ниже, скажи, что ответ не разобран, и предложи кнопки на экране; иначе ответь как обычно."
 DENIED_NOTE = "Запрос отклонён, поручение не продолжится. Чтобы выполнить его снова, нужен новый вызов delegate."
-NOTES: dict[str, str] = {
-    "confirm": CONFIRM_NOTE,
-    "clarify_which": CLARIFY_WHICH_NOTE,
-    "clarify_sure": CLARIFY_SURE_NOTE,
-    "asks": ASK_NOTE,
-    "left": LEFT_NOTE,
-    "unavailable": UNAVAILABLE_NOTE,
-    "pass": PENDING_NOTE,
-}
-PLACES: dict[str, PlaceKind] = {
-    "confirm": "confirm",
-    "clarify_which": "clarify",
-    "clarify_sure": "clarify",
-    "asks": "asks",
-}
-CLARIFYING = ("clarify_which", "clarify_sure", "confirm")
 
 
 def events_prompt(
@@ -306,21 +289,6 @@ def events_prompt(
     else:
         parts.append(TOOLS_OFF)
     return "\n".join(parts)
-
-
-def note(text: str, views: list[dict[str, Any]]) -> str:
-    return f"{text}\n{json.dumps({'requests': views}, ensure_ascii=False)}"
-
-
-def request_view(event: Event, task: Task) -> Request:
-    approval = task.approval or {}
-    return Request(
-        str(event.id),
-        event.danger or Danger.HIGH,
-        event.state == EventState.ESSENCE,
-        describe(approval.get("description")),
-        approval.get("command"),
-    )
 
 
 def records(ctx: llm.ChatContext) -> list[Item]:
@@ -458,7 +426,7 @@ class VocaAgent(Agent):
         glue_window_s: float = 3.0,
         action_silence_s: float = 0.5,
         event_silence_s: float = EVENT_SILENCE_S,
-        rules: Rules | None = None,
+        thresholds: Thresholds | None = None,
         approval_timeout_s: float = APPROVAL_TIMEOUT_S,
         approval_reminder_s: float = APPROVAL_REMINDER_S,
         memory_path: Path | None = None,
@@ -510,16 +478,17 @@ class VocaAgent(Agent):
         self.notified: set[int] = set()
         self.timers: set[int] = set()
         self.pressed: dict[str, dict[str, Any]] = {}
-        self.reading: Reading | None = None
-        self.about: dict[str, Place] = {}
-        self.asked: dict[str, Place] = {}
-        self.clarified = 0
-        self.rules = rules or Rules()
+        self.thresholds = thresholds or Thresholds()
+        self.stream: Stream | None = None
+        self.stream_said: SpeechHandle | None = None
+        self.stream_read: SpeechHandle | None = None
+        self.stream_closed = asyncio.Event()
+        self.stream_closed.set()
         self.approval_timeout_s = approval_timeout_s
         self.approval_reminder_s = approval_reminder_s
         self.sorter = sorter
         self.sorter_prompt = sorter_prompt
-        self.passed: list[tuple[str, Sorted | DecisionFailure, tuple[str, ...]]] = []
+        self.passed: list[tuple[str, Sorted | DecisionFailure, Ask]] = []
         self.voiced: SpeechHandle | None = None
         self.glue_window_s = glue_window_s
         self.action_silence_s = action_silence_s
@@ -704,13 +673,18 @@ class VocaAgent(Agent):
     async def _moment(self, session: AgentSession[Any]) -> bool:
         assert self.delegation is not None
         while True:
+            if self.stream is not None:
+                await self.stream_closed.wait()
+                continue
             if not await _idle(session):
                 return False
+            if self.stream is not None:
+                continue
             if self.replied:
                 return True
             mark = self.activity
             await self.delegation.sleep(self.event_silence_s)
-            if self.activity == mark:
+            if self.activity == mark and self.stream is None:
                 return True
 
     async def _open_task(self, event: Event | None) -> Task | None:
@@ -1249,33 +1223,20 @@ class VocaAgent(Agent):
         branch: str,
         *,
         speaking: bool,
-        requests: list[tuple[Event, Task]],
+        ask: Ask,
+        agent_last: str,
     ) -> tuple[bool, Sorted | DecisionFailure]:
         assert self.sorter is not None and self.sorter_prompt is not None
-        agent_last = ""
-        for item in reversed(self.chat_ctx.items):
-            if item.type == "message" and item.role == "assistant":
-                agent_last = item.text_content or ""
-                break
-        described = [
-            (
-                describe((task.approval or {}).get("description")),
-                (task.approval or {}).get("command"),
-            )
-            for _, task in requests
-        ]
-        result = await self.sorter.sort(
-            sorter_state(agent_last, described, text), len(requests)
-        )
+        result = await self.sorter.sort(sorter_state_of(agent_last, text), ask=ask)
         dropped = drop(text, result, self.sorter_prompt, speaking=speaking)
         if isinstance(result, Sorted):
             answers: dict[str, object] = {}
-            if result.relation is not None:
-                answers["relation"] = result.relation
-            if result.answer is not None:
-                answers["answer"] = result.answer
-            if len(requests) >= 2:
-                answers["target"] = result.target
+            if result.read is not None:
+                answers["read"] = result.read
+                answers["read_confidence"] = result.read_confidence
+            if result.move is not None:
+                answers["move"] = result.move
+                answers["move_confidence"] = result.move_confidence
             self.log.write(
                 "sorter",
                 branch=branch,
@@ -1283,6 +1244,7 @@ class VocaAgent(Agent):
                 speaking=speaking,
                 dropped=dropped,
                 ms=result.ms,
+                ask=ask,
                 choice=result.kind,
                 confidence=result.confidence,
                 **answers,
@@ -1295,9 +1257,18 @@ class VocaAgent(Agent):
                 speaking=speaking,
                 dropped=dropped,
                 ms=result.ms,
+                ask=ask,
                 fallback=result.reason,
             )
         return dropped, result
+
+    def _agent_last(self) -> str:
+        for item in reversed(self.chat_ctx.items):
+            if item.type == "message" and item.role == "assistant":
+                if self.code_said is not None and self.code_said[1] > item.created_at:
+                    return self.code_said[0]
+                return item.text_content or ""
+        return "" if self.code_said is None else self.code_said[0]
 
     async def _screen(
         self,
@@ -1314,19 +1285,19 @@ class VocaAgent(Agent):
                 yield event
                 continue
             text = event.alternatives[0].text.strip()
-            if not text or not speaking():
+            if not text or not speaking() or self.stream is not None:
                 yield event
                 continue
-            pairs = await self._requests()
+            ask: Ask = "read" if await self._requests() else "plain"
             dropped, result = await self._sort(
-                text, "stt", speaking=True, requests=pairs
+                text, "stt", speaking=True, ask=ask, agent_last=self._agent_last()
             )
             if dropped:
                 self.final_at = self.clock()
                 self.user_changed.set()
                 self.user_changed = asyncio.Event()
                 continue
-            self.passed.append((text, result, tuple(str(e.id) for e, _ in pairs)))
+            self.passed.append((text, result, ask))
             yield event
 
     async def stt_node(
@@ -1343,31 +1314,43 @@ class VocaAgent(Agent):
     ) -> None:
         if self.models is not None and not self.models.running("llm"):
             await self._asleep_turn(new_message.text_content or "")
+        streamed = self.stream is not None
+        if streamed:
+            await self._stream_turn(new_message)
         glued = glue(
             entries(self.chat_ctx),
             started_at=new_message.metrics.get("started_speaking_at"),
             window_s=self.glue_window_s,
         )
-        pairs = await self._requests() if self.delegation is not None else []
-        ids = tuple(str(e.id) for e, _ in pairs)
-        cached = None
-        if self.sorter is not None:
+        pairs = await self._requests()
+        if self.sorter is not None and not streamed:
             text = new_message.text_content or ""
+            ask: Ask = "read" if pairs else "plain"
             passed, self.passed = self.passed, []
-            cached = next((p for p in passed if p[0] == text), None)
+            cached = next((p for p in passed if p[0] == text and p[2] == ask), None)
             if (
                 glued is None
                 and cached is None
                 and text != " ".join(p[0] for p in passed)
             ):
                 dropped, result = await self._sort(
-                    text, "hook", speaking=False, requests=pairs
+                    text,
+                    "hook",
+                    speaking=False,
+                    ask=ask,
+                    agent_last=self._agent_last(),
                 )
                 if dropped:
                     raise StopResponse()
-                cached = (text, result, ids)
+                cached = (text, result, ask)
+            if (
+                cached is not None
+                and isinstance(cached[1], Sorted)
+                and cached[1].read == "read"
+            ):
+                await self._open_stream(pairs)
+                raise StopResponse()
         changed = False
-        notes = Notes(None, False)
         if glued is not None:
             ctx = self.chat_ctx.copy()
             ctx.items = [item for item in ctx.items if item.id not in glued.drop]
@@ -1382,12 +1365,6 @@ class VocaAgent(Agent):
                 gap_s=round(glued.gap_s, 3),
             )
             changed = True
-        if self.reading is not None and self.reading.handle.done():
-            await self._settle_reading(self.reading)
-        pairs = await self._requests()
-        if pairs:
-            notes = await self._judge(new_message, pairs, cached)
-            changed = changed or notes.changed
         reload = False
         loaded = self.loader.load()
         if (loaded.sha256, loaded.source, loaded.error) != (
@@ -1425,8 +1402,6 @@ class VocaAgent(Agent):
         self.check_due()
         if changed:
             turn_ctx.items = self.chat_ctx.copy().items
-        if notes.text:
-            turn_ctx.add_message(role="system", content=[notes.text])
 
     async def _asleep_turn(self, text: str) -> NoReturn:
         session = self.session
@@ -1475,59 +1450,6 @@ class VocaAgent(Agent):
                 found.append((event, task))
         return found
 
-    async def _read(self, reading: Reading) -> None:
-        await reading.handle.wait_for_playout()
-        await self._settle_reading(reading)
-
-    async def _settle_reading(self, reading: Reading) -> None:
-        if self.reading is not reading:
-            return
-        self.reading = None
-        assert self.delegation is not None
-        items = reading.handle.chat_items
-        start = 0
-        for index, item in enumerate(items):
-            if item.type == "function_call_output" and item.name == "open_approval":
-                start = index + 1
-        messages = [
-            item
-            for item in items[start:]
-            if item.type == "message" and item.role == "assistant"
-        ]
-        played = " ".join(item.text_content or "" for item in messages).strip()
-        interrupted = reading.handle.interrupted
-        spoken = essence_spoken(played, interrupted)
-        self.log.write(
-            "approval_read",
-            event_ids=reading.ids,
-            played=played,
-            interrupted=interrupted,
-            essence=spoken,
-        )
-        if not spoken:
-            return
-        now = self.delegation.clock()
-        changed: list[str] = []
-        for id in reading.ids:
-            await self.delegation.repo.advance_event(int(id), EventState.MENTIONED, now)
-            if await self.delegation.repo.advance_event(
-                int(id), EventState.ESSENCE, now
-            ):
-                changed.append(id)
-        keys = {
-            str(event.id): event.tool_call_id
-            for event in await self.delegation.repo.list_events(open_only=True)
-        }
-        for id in changed:
-            self.log.write(
-                "approval_event",
-                event_id=id,
-                tool_call_id=keys.get(id),
-                state=EventState.ESSENCE.value,
-            )
-        if messages:
-            self.about[messages[-1].id] = Place(tuple(reading.ids), "essence")
-
     async def _quiet(self) -> bool:
         mark = self.spoke_at
         while True:
@@ -1542,82 +1464,186 @@ class VocaAgent(Agent):
             except TimeoutError:
                 pass
 
-    def _place(self) -> Place | None:
-        messages = [
-            item
-            for item in self.chat_ctx.items
-            if item.type == "message" and item.role in ("user", "assistant")
-        ]
-        if not messages or messages[-1].role != "assistant":
-            return None
-        if messages[-1].id in self.about:
-            return self.about[messages[-1].id]
-        for item in reversed(messages):
-            if item.role == "user":
-                return self.asked.get(item.id)
-        return None
-
-    async def _judge(
-        self,
-        message: llm.ChatMessage,
-        pairs: list[tuple[Event, Task]],
-        cached: tuple[str, Sorted | DecisionFailure, tuple[str, ...]] | None,
-    ) -> Notes:
-        assert self.delegation is not None
-        text = message.text_content or ""
-        ids = tuple(str(e.id) for e, _ in pairs)
-        result: Sorted | DecisionFailure | None = None
-        if self.sorter is None:
-            result = None
-        elif cached is not None and cached[0] == text and cached[2] == ids:
-            result = cached[1]
-        else:
-            result = (await self._sort(text, "judge", speaking=False, requests=pairs))[
-                1
-            ]
-        verdict = judge(
-            text,
-            [request_view(e, t) for e, t in pairs],
-            result,
-            self._place(),
-            self.rules,
-            self.clarified,
+    async def _open_stream(self, pairs: list[tuple[Event, Task]]) -> None:
+        ids = [event.id for event, _ in pairs if event.id is not None]
+        self.stream = Stream(queue=ids, total=len(ids), number=1, said="")
+        self.stream_closed.clear()
+        self.stream_said = None
+        self.stream_read = None
+        self.log.write("approval_stream", action="open", event_ids=ids)
+        event, task = pairs[0]
+        self._stream_say(
+            reading_text(waiting_of(event, task), 1, len(ids)), reading=True
         )
-        self._judged(text, ids, verdict, verdict.outcome)
-        self.clarified = self.clarified + 1 if verdict.outcome in CLARIFYING else 0
-        now = self.delegation.clock()
-        views = [
-            notification_view(e, t, now) for e, t in pairs if str(e.id) in verdict.ids
-        ]
-        if verdict.outcome in ("approve", "deny"):
-            event, task = next(p for p in pairs if str(p[0].id) == verdict.ids[0])
-            if not await self._quiet():
-                self._judged(text, ids, verdict, "resumed")
-                return Notes(None, False)
-            await self._decide(
-                event, task, "once" if verdict.outcome == "approve" else "deny"
-            )
-            return Notes(None, True)
-        if verdict.outcome in PLACES:
-            self.asked[message.id] = Place(verdict.ids, PLACES[verdict.outcome])
-        if verdict.outcome == "pass" and not verdict.ids:
-            return Notes(None, False)
-        return Notes(note(NOTES[verdict.outcome], views), False)
 
-    def _judged(
-        self, text: str, ids: tuple[str, ...], verdict: Judgement, outcome: str
+    def _stream_say(self, text: str, *, reading: bool) -> None:
+        assert self.stream is not None
+        handle = self._say_code(self.session, text)
+        self.stream.said = text
+        self.stream_said = handle
+        if reading:
+            self.stream_read = handle
+
+    def _stream_close(self, text: str | None) -> None:
+        if text is not None:
+            self._say_code(self.session, text)
+        self.stream = None
+        self.stream_closed.set()
+        self.log.write("approval_stream", action="close", text=text)
+
+    async def _stream_next(
+        self, pairs: dict[int, tuple[Event, Task]], said: str | None
     ) -> None:
-        self.log.write(
-            "approval_judge",
-            text=text,
-            requests=list(ids),
-            outcome=outcome,
-            event_ids=list(verdict.ids),
-            binding=verdict.binding,
-            confidence=verdict.confidence,
-            threshold=verdict.threshold,
-            clarified=self.clarified,
+        stream = self.stream
+        assert stream is not None
+        stream.queue = stream.queue[1:]
+        if stream.queue:
+            stream.number += 1
+            event, task = pairs[stream.queue[0]]
+            text = reading_text(waiting_of(event, task), stream.number, stream.total)
+            self._stream_say(" ".join(filter(None, [said, text])), reading=True)
+            return
+        closing = EXIT_TEXT if await self._requests() else EMPTY_TEXT
+        self._stream_close(" ".join(filter(None, [said, closing])))
+
+    async def _stream_turn(self, message: llm.ChatMessage) -> None:
+        stream = self.stream
+        assert stream is not None
+        self.passed = []
+        text = message.text_content or ""
+        pairs: dict[int, tuple[Event, Task]] = {
+            event.id: (event, task)
+            for event, task in await self._requests()
+            if event.id is not None
+        }
+        current = stream.queue[0]
+        stream.queue = [id for id in stream.queue if id in pairs]
+        if current not in pairs:
+            self.log.write(
+                "approval_stream", action="gone", event_id=current, text=text
+            )
+            stream.queue.insert(0, current)
+            stream.confirming = False
+            await self._stream_next(pairs, None)
+            raise StopResponse()
+        if exit_asked(text):
+            self.log.write(
+                "approval_stream", action="exit", event_id=current, text=text
+            )
+            self._stream_close(EXIT_TEXT)
+            raise StopResponse()
+        result: Sorted | DecisionFailure = DecisionFailure("disabled", 0)
+        if self.sorter is not None:
+            _, result = await self._sort(
+                text, "stream", speaking=False, ask="stream", agent_last=stream.said
+            )
+        if not isinstance(result, Sorted) or result.move is None:
+            reason = result.reason if isinstance(result, DecisionFailure) else "move"
+            self.log.write(
+                "approval_stream",
+                action="failed",
+                event_id=current,
+                text=text,
+                reason=reason,
+            )
+            self._stream_close(FAILED_TEXT)
+            raise StopResponse()
+        event, task = pairs[current]
+        read = (
+            self.stream_read is not None
+            and self.stream_read.done()
+            and not self.stream_read.interrupted
         )
+        heard = (
+            self.stream_said is not None
+            and self.stream_said.done()
+            and not self.stream_said.interrupted
+        )
+        action = step(
+            stream,
+            result.move,
+            result.move_confidence,
+            event.danger or Danger.HIGH,
+            self.thresholds,
+            read=read,
+            heard=heard,
+        )
+        if action != "confirm":
+            stream.confirming = False
+        row: dict[str, object] = {
+            "event_id": current,
+            "text": text,
+            "move": result.move,
+            "confidence": result.move_confidence,
+            "read": read,
+            "heard": heard,
+        }
+        if action in ("approve", "deny"):
+            if not await self._quiet():
+                self.log.write("approval_stream", action="resumed", **row)
+                raise StopResponse()
+            await self._decide(event, task, "once" if action == "approve" else "deny")
+            self.log.write("approval_stream", action=action, **row)
+            said: str | None = APPROVED_TEXT if action == "approve" else DENIED_TEXT
+            if self.answered.get(task.tool_call_id) != event.request_id:
+                said = None
+            await self._stream_next(pairs, said)
+            raise StopResponse()
+        if action == "ask":
+            started = time.monotonic()
+            answer = await self._ask_model(event, task, text)
+            row["ms"] = round((time.monotonic() - started) * 1000)
+            self.log.write("approval_stream", action=action, **row)
+            self._stream_say(f"{answer} {ASK_AGAIN}", reading=False)
+            raise StopResponse()
+        self.log.write("approval_stream", action=action, **row)
+        waiting = waiting_of(event, task)
+        if action == "confirm":
+            stream.confirming = True
+            self._stream_say(confirm_text(waiting), reading=False)
+        elif action == "skip":
+            await self._stream_next(pairs, None)
+        elif action == "repeat":
+            self._stream_say(
+                reading_text(waiting, stream.number, stream.total), reading=True
+            )
+        elif action == "unclear":
+            self._stream_say(UNCLEAR_TEXT, reading=False)
+        elif action == "exit":
+            self._stream_close(EXIT_TEXT)
+        else:
+            self._stream_close(None)
+            return
+        raise StopResponse()
+
+    async def _ask_model(self, event: Event, task: Task, question: str) -> str:
+        model = self.session.llm
+        if not isinstance(model, llm.LLM):
+            return ASK_FAILED
+        approval = task.approval or {}
+        ctx = llm.ChatContext.empty()
+        ctx.add_message(
+            role="system",
+            content=ask_prompt(
+                clip(task.text, APPROVAL_LIMIT),
+                describe(approval.get("description")),
+                approval.get("command"),
+                event.danger or Danger.HIGH,
+            ),
+        )
+        ctx.add_message(role="user", content=question)
+        parts: list[str] = []
+        try:
+            async with asyncio.timeout(ASK_TIMEOUT_S):
+                async with model.chat(chat_ctx=ctx) as stream:
+                    async for chunk in stream:
+                        if chunk.delta is not None and chunk.delta.content:
+                            parts.append(chunk.delta.content)
+        except Exception:
+            logging.getLogger("voca.tasks").warning("ask failed", exc_info=True)
+            return ASK_FAILED
+        text, rest, inside = scan("".join(parts), False)
+        return clip(text if inside else text + rest) or ASK_FAILED
 
     async def _decide(self, event: Event, task: Task, choice: Choice) -> None:
         assert self.delegation is not None
@@ -1773,35 +1799,6 @@ class VocaAgent(Agent):
             "accepted": True,
         }
         return json.dumps(output, ensure_ascii=False)
-
-    @function_tool
-    async def open_approval(
-        self, context: RunContext[Any], id: str | None = None
-    ) -> str:
-        """Зачитать запрос Hermes на разрешение действия: возвращает полный текст запроса. id — из list_notifications; можно не указывать, если запрос один. Первой фразой назови действие и предмет, потом подробности, и спроси, разрешить ли. Разрешить или отклонить запрос ты не можешь."""
-        if self.delegation is None:
-            raise ToolError(DELEGATE_UNAVAILABLE)
-        pairs = await self._requests()
-        if not pairs:
-            raise ToolError(NO_REQUEST)
-        if id:
-            pairs = [pair for pair in pairs if str(pair[0].id) == id]
-            if not pairs:
-                raise ToolError(REQUEST_UNKNOWN)
-        elif len(pairs) > 1:
-            raise ToolError(REQUEST_AMBIGUOUS)
-        event, task = pairs[0]
-        picked = str(event.id)
-        if self.reading is not None and self.reading.handle is context.speech_handle:
-            self.reading.ids.append(picked)
-        else:
-            if self.reading is not None:
-                await self._settle_reading(self.reading)
-            self.reading = Reading([picked], context.speech_handle)
-            self._spawn(self._read(self.reading))
-        return json.dumps(
-            notification_view(event, task, self.delegation.clock()), ensure_ascii=False
-        )
 
     @function_tool
     async def unload_models(

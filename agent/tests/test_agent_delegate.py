@@ -36,7 +36,7 @@ from voca.conversation.agent import (
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.summarizer import Failure, Summarizer, Summary
-from voca.conversation.verdict import DecisionFailure, Sorted
+from voca.conversation.verdict import Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import OutcomeUnknown, Rejected, RunState
@@ -581,7 +581,7 @@ def test_delegate_final_wait_bounded(
 
 class NoiseSorter:
     async def sort(
-        self, state: dict[str, str], requests: int = 0
+        self, state: dict[str, str], requests: int = 0, ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         return Sorted("noise", 0.9, 10)
 
