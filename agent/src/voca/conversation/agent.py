@@ -79,7 +79,7 @@ from voca.conversation.verdict import (
     Sorter,
     SorterPrompt,
     drop,
-    sorter_state_of,
+    sorter_state,
 )
 from voca.delegation.danger import Danger
 from voca.delegation.events import DENIED, Event, EventKind, open_request
@@ -1203,7 +1203,7 @@ class VocaAgent(Agent):
         agent_last: str,
     ) -> tuple[bool, Sorted | DecisionFailure]:
         assert self.sorter is not None and self.sorter_prompt is not None
-        result = await self.sorter.sort(sorter_state_of(agent_last, text), ask=ask)
+        result = await self.sorter.sort(sorter_state(agent_last, text), ask=ask)
         dropped = drop(text, result, self.sorter_prompt, speaking=speaking)
         if isinstance(result, Sorted):
             answers: dict[str, object] = {}

@@ -18,16 +18,8 @@ from pydantic_settings import (
     TomlConfigSettingsSource,
 )
 
-from voca.conversation.approval_judge import Rules
 from voca.conversation.approval_stream import Thresholds
-from voca.conversation.verdict import (
-    KINDS,
-    MOVES,
-    READS,
-    RELATIONS,
-    REPLIES,
-    SorterPrompt,
-)
+from voca.conversation.verdict import KINDS, MOVES, READS, SorterPrompt
 
 WORD = re.compile(r"^\w+$")
 DAILY_AT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -82,8 +74,8 @@ class DecisionConfig(BaseModel):
     timeout_s: float = Field(default=1.5, gt=0)
     sorter_instructions: str = (
         "Ассистент разговаривает с пользователем голосом. В состоянии — последняя "
-        "фраза ассистента, ожидающие запросы подтверждения команд и фраза "
-        "пользователя в виде распознанной речи. Что это за фраза пользователя?"
+        "фраза ассистента и фраза пользователя в виде распознанной речи. Что это за "
+        "фраза пользователя?"
     )
     sorter_criteria: dict[str, str] = {
         "noise": "шум, обрывок, поддакивание или междометие без смысла: "
@@ -113,31 +105,6 @@ class DecisionConfig(BaseModel):
     )
     sorter_max_words: int = Field(default=4, ge=1)
     sorter_min_words: int = Field(default=2, ge=1)
-    sorter_relation_instructions: str = (
-        "Ассистент ждёт ответа на запрос подтверждения команды. Как фраза "
-        "пользователя связана с этим запросом?"
-    )
-    sorter_relation_criteria: dict[str, str] = {
-        "answers": "отвечает на запрос: разрешает или запрещает выполнить команду",
-        "asks": "спрашивает о запросе: что именно будет сделано, зачем, "
-        "просит повторить",
-        "other": "не о запросе: другая тема, просьба или разговор",
-    }
-    sorter_answer_instructions: str = (
-        "Ассистент ждёт ответа на запрос подтверждения команды. Что пользователь "
-        "отвечает этой фразой на запрос?"
-    )
-    sorter_answer_criteria: dict[str, str] = {
-        "approve": "подтверждает: разрешает выполнить команду",
-        "deny": "отклоняет: запрещает выполнять команду",
-    }
-    sorter_target_instructions: str = (
-        "Ассистент ждёт ответа на несколько запросов подтверждения команд, они "
-        "пронумерованы: запрос 1, запрос 2 и далее. К какому запросу относится "
-        "фраза пользователя?"
-    )
-    sorter_target_request: str = "только к запросу {n}"
-    sorter_target_unclear: str = "к нескольким запросам, ни к одному или непонятно"
     sorter_read_instructions: str = (
         "Ассистент сообщил пользователю, что Hermes просит разрешения, и зачитывает "
         "запросы только по просьбе. Просит ли пользователь этой фразой зачитать "
@@ -166,21 +133,11 @@ class DecisionConfig(BaseModel):
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.50, gt=0, le=1)
-    threshold_deny: float = Field(default=0.45, gt=0, le=1)
-    clarify_limit: int = Field(default=2, ge=0)
 
     @model_validator(mode="after")
     def complete(self) -> Self:
         if set(self.sorter_criteria) != set(KINDS):
             raise ValueError("decision.sorter_criteria: нужны " + ", ".join(KINDS))
-        if set(self.sorter_relation_criteria) != set(RELATIONS):
-            raise ValueError(
-                "decision.sorter_relation_criteria: нужны " + ", ".join(RELATIONS)
-            )
-        if set(self.sorter_answer_criteria) != set(REPLIES):
-            raise ValueError(
-                "decision.sorter_answer_criteria: нужны " + ", ".join(REPLIES)
-            )
         if set(self.sorter_read_criteria) != set(READS):
             raise ValueError("decision.sorter_read_criteria: нужны " + ", ".join(READS))
         if set(self.sorter_stream_criteria) != set(MOVES):
@@ -195,19 +152,6 @@ class DecisionConfig(BaseModel):
                 f"sorter_criteria.{name}": text
                 for name, text in self.sorter_criteria.items()
             },
-            "sorter_relation_instructions": self.sorter_relation_instructions,
-            **{
-                f"sorter_relation_criteria.{name}": text
-                for name, text in self.sorter_relation_criteria.items()
-            },
-            "sorter_answer_instructions": self.sorter_answer_instructions,
-            **{
-                f"sorter_answer_criteria.{name}": text
-                for name, text in self.sorter_answer_criteria.items()
-            },
-            "sorter_target_instructions": self.sorter_target_instructions,
-            "sorter_target_request": self.sorter_target_request,
-            "sorter_target_unclear": self.sorter_target_unclear,
             "sorter_read_instructions": self.sorter_read_instructions,
             **{
                 f"sorter_read_criteria.{name}": text
@@ -222,12 +166,6 @@ class DecisionConfig(BaseModel):
         for name, text in texts.items():
             if not text.strip():
                 raise ValueError(f"decision.{name}: пустой текст")
-        try:
-            self.sorter_target_request.format(n=1)
-        except (IndexError, KeyError, ValueError):
-            raise ValueError("decision.sorter_target_request: нужен {n}") from None
-        if "{n}" not in self.sorter_target_request:
-            raise ValueError("decision.sorter_target_request: нужен {n}")
         for word in self.sorter_keep_words:
             if not WORD.match(word):
                 raise ValueError(f"decision.sorter_keep_words: одно слово: {word!r}")
@@ -242,13 +180,6 @@ class DecisionConfig(BaseModel):
             ),
             max_words=self.sorter_max_words,
             min_words=self.sorter_min_words,
-            relation_instructions=self.sorter_relation_instructions,
-            relation_criteria=dict(self.sorter_relation_criteria),
-            answer_instructions=self.sorter_answer_instructions,
-            answer_criteria=dict(self.sorter_answer_criteria),
-            target_instructions=self.sorter_target_instructions,
-            target_request=self.sorter_target_request,
-            target_unclear=self.sorter_target_unclear,
             read_instructions=self.sorter_read_instructions,
             read_criteria=dict(self.sorter_read_criteria),
             stream_instructions=self.sorter_stream_instructions,
@@ -260,15 +191,6 @@ class DecisionConfig(BaseModel):
             low=self.threshold_low,
             medium=self.threshold_medium,
             high=self.threshold_high,
-        )
-
-    def rules(self) -> Rules:
-        return Rules(
-            low=self.threshold_low,
-            medium=self.threshold_medium,
-            high=self.threshold_high,
-            deny=self.threshold_deny,
-            clarify_limit=self.clarify_limit,
         )
 
 

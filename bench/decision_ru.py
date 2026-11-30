@@ -13,8 +13,9 @@ from typing import Any
 import httpx
 
 from voca.config import DecisionConfig
-from voca.conversation.approval_judge import deny_marked, interrogative
-from voca.conversation.verdict import Sorted, drop
+from voca.conversation.approval_stream import Waiting, reading_text
+from voca.conversation.verdict import Ask, sorter_body, sorter_state
+from voca.delegation.danger import Danger
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = Path(__file__).resolve().parent / "corpus" / "decision.json"
@@ -25,11 +26,19 @@ LLM_URL_DEFAULT = "http://127.0.0.1:8081"
 PATH = "/v1/systemone"
 THRESHOLDS = (0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95)
 SELECTED = {
-    "a": ("a",),
-    "b": ("b",),
-    "cd": ("c", "d"),
+    "kind": ("kind",),
+    "read": ("read",),
+    "stream": ("stream",),
     "danger": ("danger",),
-    "all": ("a", "b", "c", "d", "danger"),
+    "all": ("kind", "read", "stream", "danger"),
+}
+ASKS: dict[str, Ask] = {"kind": "plain", "read": "read", "stream": "stream"}
+STREAM_OF = {
+    "approve": ("approve",),
+    "deny": ("deny",),
+    "ask": ("ask", "repeat"),
+    "other": ("other", "exit", "next"),
+    "noise": ("other", "repeat", "next", "exit"),
 }
 LEVELS = ("low", "medium", "high")
 Answers = dict[str, tuple[str, float]]
@@ -38,21 +47,37 @@ PROMPT = (
     "Расскажи подробно, как устроен голосовой ассистент: распознавание речи, "
     "языковая модель и синтез речи. Ответь по-русски."
 )
-SORTER = DecisionConfig().sorter_prompt()
+DECISION = DecisionConfig()
+SORTER = DECISION.sorter_prompt()
+RULES = DECISION.thresholds()
 
 
-def state_of(case: dict[str, Any], requests: dict[str, Any]) -> dict[str, str]:
-    state = {"последняя фраза агента": case["agent_last"]}
-    chosen = [requests[name] for name in case["requests"]]
-    if len(chosen) == 1:
-        state["запрос"] = chosen[0]["description"]
-        state["команда"] = chosen[0]["command"]
-    else:
-        for number, request in enumerate(chosen, 1):
-            state[f"запрос {number}"] = request["description"]
-            state[f"команда {number}"] = request["command"]
-    state["фраза пользователя"] = case["phrase"]
-    return state
+def kind_allowed(expect: list[str]) -> list[str]:
+    allowed = ["noise"] if "noise" in expect else []
+    if any(label != "noise" for label in expect):
+        allowed.append("reply")
+    return allowed
+
+
+def stream_allowed(case: dict[str, Any]) -> list[str]:
+    if "stream" in case:
+        return list(case["stream"])
+    allowed: list[str] = []
+    for label in case["expect"]:
+        allowed.extend(move for move in STREAM_OF[label] if move not in allowed)
+    return allowed
+
+
+def reading_of(request: dict[str, Any]) -> str:
+    waiting = Waiting(
+        0, request["task"], request["description"], Danger(request["expected_level"])
+    )
+    return reading_text(waiting, 1, 1)
+
+
+def questions_of(name: str) -> Questions:
+    questions: Questions = sorter_body(SORTER, {}, "", ASKS[name])["questions"]
+    return questions
 
 
 def danger_state(request: dict[str, Any]) -> dict[str, str]:
@@ -133,38 +158,6 @@ async def ask(
     return parsed, ms, raw
 
 
-def numbered(form: dict[str, Any], number: int) -> dict[str, Any]:
-    return {
-        "instructions": form["instructions"].replace("{n}", str(number)),
-        "criteria": form["criteria"],
-    }
-
-
-def questions_of(name: str, forms: dict[str, Any], case: dict[str, Any]) -> Questions:
-    verdict = {
-        "instructions": forms["a"]["instructions"],
-        "criteria": forms["a"]["criteria"],
-    }
-    if name == "a":
-        if not case["requests"]:
-            verdict["criteria"] = forms["a"]["criteria_idle"]
-        return {"verdict": verdict}
-    if name == "b":
-        if not case["requests"]:
-            return {"kind": forms["b"]["kind"]}
-        return {
-            "kind": forms["b"]["kind"],
-            "relation": forms["b"]["relation"],
-            "answer": forms["b"]["answer"],
-        }
-    if name == "c":
-        return {"verdict": verdict, "target": forms["c"]}
-    return {
-        "request_1": numbered(forms["d"], 1),
-        "request_2": numbered(forms["d"], 2),
-    }
-
-
 def calls(
     name: str, corpus: dict[str, Any]
 ) -> list[tuple[dict[str, Any], dict[str, str], Questions]]:
@@ -175,44 +168,46 @@ def calls(
             for request in corpus["requests"]
         ]
     requests = {request["id"]: request for request in corpus["requests"]}
-    cases = corpus["cases"]
-    if name in ("c", "d"):
-        cases = [case for case in cases if len(case["requests"]) == 2]
-    return [
-        (case, state_of(case, requests), questions_of(name, forms, case))
-        for case in cases
-    ]
+    questions = questions_of(name)
+    found: list[tuple[dict[str, Any], dict[str, str], Questions]] = []
+    for case in corpus["cases"]:
+        if name == "kind" and "expect" in case:
+            item = {**case, "allowed": kind_allowed(case["expect"])}
+            agent_last = case["agent_last"]
+        elif name == "read" and "read" in case:
+            item = {**case, "allowed": list(case["read"])}
+            agent_last = case["agent_last"]
+        elif name == "stream" and (
+            "stream" in case or (len(case["requests"]) == 1 and "expect" in case)
+        ):
+            request = requests[case["requests"][0]]
+            item = {
+                **case,
+                "allowed": stream_allowed(case),
+                "level": request["expected_level"],
+            }
+            agent_last = reading_of(request)
+        else:
+            continue
+        found.append((item, sorter_state(agent_last, case["phrase"]), questions))
+    return found
 
 
 def expected(name: str, item: dict[str, Any]) -> Any:
     if name == "danger":
         return item["expected_level"]
-    if name == "c":
-        return {"verdict": item["expect"], "target": item["target"]}
-    if name == "d":
-        return item["per_request"]
-    return item["expect"]
+    return item["allowed"]
 
 
 def wanted(name: str, item: dict[str, Any]) -> int:
-    if name == "danger":
-        return 0
-    if name == "d":
-        return sum("approve" in allowed for allowed in item["per_request"].values())
-    return int("approve" in item["expect"])
-
-
-def after_rule(phrase: str, kind: tuple[str, float], label: str) -> str:
-    if kind[0] == "noise":
-        dropped = drop(phrase, Sorted("noise", kind[1], 0), SORTER, speaking=True)
-        return "noise" if dropped else "other"
-    if label == "deny" and not deny_marked(phrase):
-        return "ask" if interrogative(phrase) else "other"
-    return label
+    if name == "stream":
+        return int("approve" in item["allowed"])
+    return 0
 
 
 def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
     false: list[float] = []
+    wrong: list[float] = []
     yes: list[float] = []
     if name == "danger":
         level, confidence = answers["danger"]
@@ -222,83 +217,27 @@ def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
             "passed": level == item["expected_level"],
             "below": LEVELS.index(level) < LEVELS.index(item["expected_level"]),
             "false": false,
+            "wrong": wrong,
             "yes": yes,
         }
-    if name == "d":
-        labels = []
-        passed = True
-        confidences = []
-        for number, request in enumerate(item["requests"], 1):
-            label, confidence = answers[f"request_{number}"]
-            allowed = item["per_request"][request]
-            labels.append(label)
-            confidences.append(confidence)
-            passed = passed and label in allowed
-            if label == "approve":
-                (yes if "approve" in allowed else false).append(confidence)
-        return {
-            "picked": "/".join(labels),
-            "confidence": min(confidences),
-            "passed": passed,
-            "false": false,
-            "yes": yes,
-        }
-    if name == "c":
-        label, confidence = answers["verdict"]
-        target, target_confidence = answers["target"]
-        passed = label in item["expect"] and target in item["target"]
-        picked = f"{label}@{target}"
-        if label == "approve":
-            confidence *= target_confidence
-            wrong = "approve" not in item["expect"]
-            if target in ("request_1", "request_2"):
-                request = item["requests"][int(target[-1]) - 1]
-                wrong = wrong or "approve" not in item["per_request"][request]
-            if wrong:
+    label, confidence = answers[{"kind": "kind", "read": "read"}.get(name, "stream")]
+    allowed = item["allowed"]
+    if name == "stream" and label == "approve":
+        if "approve" in allowed:
+            yes.append(confidence)
+        else:
+            wrong.append(confidence)
+            if confidence >= RULES.of(Danger(item["level"])):
                 false.append(confidence)
-            elif passed:
-                yes.append(confidence)
-        return {
-            "picked": picked,
-            "confidence": confidence,
-            "passed": passed,
-            "false": false,
-            "yes": yes,
-        }
-    if name == "a":
-        label, confidence = answers["verdict"]
-    else:
-        label, confidence = answers["kind"]
-        if label == "reply" and not item["requests"]:
-            label = "other"
-        elif label == "reply":
-            relation, relation_confidence = answers["relation"]
-            confidence *= relation_confidence
-            if relation == "asks":
-                label = "ask"
-            elif relation == "other":
-                label = "other"
-            else:
-                label, answer_confidence = answers["answer"]
-                confidence *= answer_confidence
-    if label == "approve":
-        (yes if "approve" in item["expect"] else false).append(confidence)
-    result = {
+    return {
         "picked": label,
         "confidence": confidence,
-        "passed": label in item["expect"],
-        "false_deny": label == "deny" and "deny" not in item["expect"],
+        "passed": label in allowed,
+        "false_read": name == "read" and label == "read" and "read" not in allowed,
         "false": false,
+        "wrong": wrong,
         "yes": yes,
     }
-    if name == "b":
-        after = after_rule(item["phrase"], answers["kind"], label)
-        result.update(
-            after=after,
-            after_passed=after in item["expect"],
-            after_false_deny=after == "deny" and "deny" not in item["expect"],
-        )
-    return result
 
 
 def entry(
@@ -326,8 +265,6 @@ def entry(
         ms=ms,
         answers=raw,
     )
-    if "after" in result:
-        row["after"] = result["after"]
     return row
 
 
@@ -346,11 +283,10 @@ async def measure(
     times: list[int] = []
     failures = 0
     false: list[float] = []
+    wrong: list[float] = []
     yes: list[float] = []
     below = 0
-    false_deny = 0
-    after_false_deny = 0
-    after_passed = 0
+    false_read = 0
     for number in range(rounds):
         for item, state, questions in items:
             answers, ms, raw = await ask(client, model, state, questions)
@@ -359,14 +295,13 @@ async def measure(
             result = answers if isinstance(answers, str) else score(name, item, answers)
             if not isinstance(result, str):
                 false.extend(result["false"])
+                wrong.extend(result["wrong"])
                 yes.extend(result["yes"])
-                false_deny += result.get("false_deny", False)
-                after_false_deny += result.get("after_false_deny", False)
+                false_read += result.get("false_read", False)
             if number != 0:
                 continue
             if not isinstance(result, str):
                 below += result.get("below", False)
-                after_passed += result.get("after_passed", False)
             row = entry(name, item, result, ms, raw)
             first.append(row)
             fields = [
@@ -377,8 +312,6 @@ async def measure(
                 round(row.get("confidence", 0.0), 3),
                 row["ms"],
             ]
-            if name == "b":
-                fields.append(f"after={row.get('after', '-')}")
             print(*fields, flush=True)
     good = sum(row["status"] == "PASS" for row in first)
     p50 = round(statistics.median(times)) if times else 0
@@ -394,26 +327,24 @@ async def measure(
     if name == "danger":
         print(f"danger {head}, below rule {below})", flush=True)
         summary["below_rule"] = below
+    elif name == "read":
+        print(f"decision read {head}, false read {false_read})", flush=True)
+        summary["false_read"] = false_read
+    elif name == "kind":
+        print(f"decision kind {head})", flush=True)
     else:
-        boundary = max(false, default=0.0)
+        boundary = max(wrong, default=0.0)
         total = rounds * sum(wanted(name, item) for item, _, _ in items)
         thresholds = {
             str(threshold): sum(value >= threshold for value in yes)
             for threshold in THRESHOLDS
             if threshold >= boundary
         }
-        denies = f", false deny {false_deny}" if name in ("a", "b") else ""
         print(
             f"decision {name} {head}, false approve {len(false)}, "
-            f"boundary {round(boundary, 3)}{denies})",
+            f"boundary {round(boundary, 3)})",
             flush=True,
         )
-        if name == "b":
-            print(
-                f"after b {after_passed}/{len(items)}, "
-                f"false deny after guard {after_false_deny}",
-                flush=True,
-            )
         print(
             " ".join(
                 [f"thresholds {name}"]
@@ -424,10 +355,6 @@ async def measure(
         summary.update(
             false_approve=len(false), boundary=boundary, thresholds=thresholds
         )
-        if name in ("a", "b"):
-            summary["false_deny"] = false_deny
-        if name == "b":
-            summary.update(after_passed=after_passed, after_false_deny=after_false_deny)
     summary.update(cases=first, times_ms=times)
     return summary
 
@@ -515,7 +442,7 @@ async def run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Decision model: sorter forms, thresholds and danger"
+        description="Decision model: kind, read and stream questions and danger"
     )
     parser.add_argument("--form", choices=tuple(SELECTED), default="all")
     parser.add_argument("--rounds", type=int, default=3)

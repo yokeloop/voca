@@ -405,7 +405,7 @@ class FakeSorter:
         self.asks: list[Ask] = []
 
     async def sort(
-        self, state: dict[str, str], requests: int = 0, ask: Ask = "plain"
+        self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         self.seen.append(state)
         self.asks.append(ask)

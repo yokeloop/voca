@@ -581,7 +581,7 @@ def test_delegate_final_wait_bounded(
 
 class NoiseSorter:
     async def sort(
-        self, state: dict[str, str], requests: int = 0, ask: Ask = "plain"
+        self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         return Sorted("noise", 0.9, 10)
 
