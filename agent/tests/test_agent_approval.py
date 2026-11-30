@@ -15,6 +15,7 @@ from livekit.agents.voice.events import UserStateChangedEvent
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig
 from voca.conversation.agent import (
+    APPROVAL_FAILED,
     APPROVAL_GONE,
     DENIED_NOTE,
     EVENT_PROMPT,
@@ -39,7 +40,7 @@ from voca.conversation.verdict import (
 from voca.delegation.danger import Danger
 from voca.delegation.events import Event, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
-from voca.delegation.ports import ApprovalNotActive, RunState
+from voca.delegation.ports import ApprovalNotActive, RunState, Unavailable
 from voca.delegation.service import DelegationService
 from voca.models.model import Models
 from voca.telemetry.jsonl import JsonlLog
@@ -1151,7 +1152,29 @@ def test_approval_gone_fact(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
             "error": APPROVAL_GONE,
         }
         assert approvals(stand, "a") == []
-        assert "Разрешил." not in spoken(session)[-1]
+        assert spoken(session)[-1] == "Запрос уже снят. Возвращаюсь к разговору."
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_hermes_error_says_use_buttons(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        session = attach(monkeypatch, stand)
+        stand.backend.approvals = [Unavailable("down")]
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        await stopped(stand, "Да.")
+        assert spoken(session)[-1] == (
+            "Не получилось передать ответ Hermes, ответьте кнопкой на экране. "
+            "Возвращаюсь к разговору."
+        )
+        assert facts(stand.agent.chat_ctx)[-1][1]["error"] == APPROVAL_FAILED
+        assert approvals(stand, "a") == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

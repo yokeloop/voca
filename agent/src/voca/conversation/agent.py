@@ -43,6 +43,8 @@ from voca.conversation.approval_stream import (
     EMPTY_TEXT,
     EXIT_TEXT,
     FAILED_TEXT,
+    GONE_TEXT,
+    SEND_FAILED_TEXT,
     UNCLEAR_TEXT,
     Stream,
     Thresholds,
@@ -1559,11 +1561,14 @@ class VocaAgent(Agent):
             if not await self._quiet():
                 self.log.write("approval_stream", action="resumed", **row)
                 raise StopResponse()
-            await self._decide(event, task, "once" if action == "approve" else "deny")
-            self.log.write("approval_stream", action=action, **row)
-            said: str | None = APPROVED_TEXT if action == "approve" else DENIED_TEXT
-            if self.answered.get(task.tool_call_id) != event.request_id:
-                said = None
+            error = await self._decide(
+                event, task, "once" if action == "approve" else "deny"
+            )
+            self.log.write("approval_stream", action=action, error=error, **row)
+            said = {
+                None: APPROVED_TEXT if action == "approve" else DENIED_TEXT,
+                APPROVAL_GONE: GONE_TEXT,
+            }.get(error, SEND_FAILED_TEXT)
             await self._stream_next(pairs, said)
             raise StopResponse()
         if action == "ask":
@@ -1622,7 +1627,7 @@ class VocaAgent(Agent):
         text, rest, inside = scan("".join(parts), False)
         return clip(text if inside else text + rest) or ASK_FAILED
 
-    async def _decide(self, event: Event, task: Task, choice: Choice) -> None:
+    async def _decide(self, event: Event, task: Task, choice: Choice) -> str | None:
         assert self.delegation is not None
         key = task.tool_call_id
         approval = task.approval or {}
@@ -1630,10 +1635,10 @@ class VocaAgent(Agent):
             await self.delegation.approve(key, choice, expected=task.approval)
         except (ApprovalNotActive, TaskNotFound):
             await self._approval_failed(key, APPROVAL_GONE)
-            return
+            return APPROVAL_GONE
         except DelegationError:
             await self._approval_failed(key, APPROVAL_FAILED)
-            return
+            return APPROVAL_FAILED
         self.answered[key] = event.request_id
         output: dict[str, Any] = {
             "id": short_id(key),
@@ -1645,6 +1650,7 @@ class VocaAgent(Agent):
             output["note"] = DENIED_NOTE
         await self._fact("list_tasks", {}, output)
         self._task_row(task, approval=choice, by="voice")
+        return None
 
     async def _approval_failed(self, key: str, error: str) -> None:
         await self._fact(
