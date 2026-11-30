@@ -32,7 +32,7 @@ ASK_PROMPT = (
 class Thresholds:
     low: float = 0.45
     medium: float = 0.50
-    high: float = 0.50
+    high: float = 0.59
 
     def of(self, danger: Danger) -> float:
         return {

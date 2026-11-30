@@ -112,8 +112,8 @@ def test_high_needs_confirmation() -> None:
 
 
 def test_deny() -> None:
-    assert run("deny", 0.5, Danger.HIGH) == "deny"
-    assert run("deny", 0.4, Danger.HIGH) == "unclear"
+    assert run("deny", 0.6, Danger.HIGH) == "deny"
+    assert run("deny", 0.5, Danger.HIGH) == "unclear"
     assert run("deny", 0.9, read=False, heard=False) == "deny"
 
 
@@ -122,7 +122,7 @@ def test_deny() -> None:
     [
         (Danger.LOW, 0.44, 0.45),
         (Danger.MEDIUM, 0.49, 0.50),
-        (Danger.HIGH, 0.49, 0.50),
+        (Danger.HIGH, 0.58, 0.59),
     ],
 )
 def test_thresholds(danger: Danger, below: float, at: float) -> None:

@@ -215,7 +215,7 @@ def test_decision_defaults() -> None:
     assert decision.url == "http://127.0.0.1:8086"
     assert decision.model == "d1-2B"
     assert decision.timeout_s == 1.5
-    assert decision.thresholds() == Thresholds(0.45, 0.50, 0.50)
+    assert decision.thresholds() == Thresholds(0.45, 0.50, 0.59)
     prompt = decision.sorter_prompt()
     assert prompt.read_instructions == decision.sorter_read_instructions
     assert set(prompt.read_criteria) == {"read", "other"}

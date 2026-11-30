@@ -132,7 +132,7 @@ class DecisionConfig(BaseModel):
     }
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
-    threshold_high: float = Field(default=0.50, gt=0, le=1)
+    threshold_high: float = Field(default=0.59, gt=0, le=1)
 
     @model_validator(mode="after")
     def complete(self) -> Self:

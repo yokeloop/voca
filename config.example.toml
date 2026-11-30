@@ -140,7 +140,7 @@ sorter_stream_instructions = "Ассистент зачитал пользова
 # of this danger level.
 threshold_low = 0.45
 threshold_medium = 0.5
-threshold_high = 0.5
+threshold_high = 0.59
 
 [decision.sorter_criteria]
 # Exactly these two; noise is dropped, reply makes a turn.
