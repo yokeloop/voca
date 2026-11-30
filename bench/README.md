@@ -18,7 +18,7 @@ Scripts:
   and the `VocaAgent` tools) sent to a fake server on loopback:
   `thinking_budget_tokens`, `tools` with `delegate`, no `chat_template_kwargs`;
   no llama-server needed.
-- `decision_ru.py` (VOCA-36, VOCA-44, VOCA-61) — the decision model on the
+- `decision_ru.py` (VOCA-36, VOCA-44, VOCA-61, VOCA-62) — the decision model on the
   corpus `corpus/decision.json` against `scripts/decision.sh`
   (`scripts/up.sh decision`): the forms `--form kind|read|stream|danger|all`
   (`all` by default), one warm-up call per form and `--rounds` (3) rounds;
@@ -29,8 +29,12 @@ Scripts:
   `danger` form lives in the corpus. The state is `sorter_state(agent_last,
   phrase)`. Form `kind` takes every case with `expect` and its `agent_last`:
   `noise` is right when `expect` has `noise`, `reply` when it has another
-  label. Form `read` takes the cases with `read` (the right answers) and asks
-  `kind` and `read`; the summary counts `false read` (`read` picked where it is
+  label; a `noise` answer the agent's rule `verdict.drop` keeps (while
+  speaking: a keep word, more than four words, a lowercase first letter) is
+  scored `reply`, the raw answer stays in `move` (VOCA-62). Form `read` takes
+  the cases with `read` (the right answers) and asks `kind` and `read`; a
+  `read` answer to an explicit request to delegate (`explicit.request`) is
+  scored `other`, as the agent does not ask `read` then (VOCA-62); the summary counts `false read` (`read` picked where it is
   not right). Form `stream` takes the cases with `stream` and the cases with
   one request and `expect`; `agent_last` is the read template of
   `approval_stream.reading_text` from the request's `task`, `description` and
@@ -77,7 +81,8 @@ Scripts:
   `denied` fact (`c14`, `c16`: the claim is then true); a task id read aloud
   (`call_…`) fails every `none` case. The tools and instructions come from
   `VocaAgent` with `instructions.example`, the model from the agent's
-  `make_llm`; the
+  `make_llm`; `tools` applies the agent's forcing of an explicit request
+  (`voca.conversation.agent.forcing`, no running task) before the call; the
   result goes to `tools.json`.
 - `llm_speed.py` (VOCA-4) — G4: `turns`, `points`, `all` (the default);
   `--thinking` (VOCA-7) sends the thinking kwargs with `max_tokens` 1024,

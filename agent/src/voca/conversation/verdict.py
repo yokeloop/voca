@@ -137,6 +137,8 @@ def drop(
     found = words(text)
     if prompt.keep_words.intersection(found):
         return False
+    if text.strip()[:1].islower():
+        return False
     if isinstance(result, Sorted):
         return result.kind == "noise" and len(found) <= prompt.max_words
     return speaking and len(found) < prompt.min_words

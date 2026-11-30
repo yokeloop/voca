@@ -61,13 +61,22 @@ def test_stream_score_applies_guard() -> None:
 
 
 def test_read_score() -> None:
-    other = {"allowed": ["other"]}
+    other = {"allowed": ["other"], "phrase": "Зачитай уведомления."}
     wrong = bench.score("read", other, {"kind": ("reply", 0.9), "read": ("read", 0.7)})
     assert (wrong["passed"], wrong["false_read"]) == (False, True)
     right = bench.score(
-        "read", {"allowed": ["read"]}, {"kind": ("reply", 0.9), "read": ("read", 0.7)}
+        "read",
+        {"allowed": ["read"], "phrase": "Зачитай уведомления."},
+        {"kind": ("reply", 0.9), "read": ("read", 0.7)},
     )
     assert (right["passed"], right["false_read"]) == (True, False)
+
+
+def test_read_score_skips_explicit_request() -> None:
+    item = {"allowed": ["other"], "phrase": "Поручи Hermes найти отчёт за ноябрь."}
+    found = bench.score("read", item, {"kind": ("reply", 0.9), "read": ("read", 0.77)})
+    assert (found["picked"], found["move"], found["passed"]) == ("other", "read", True)
+    assert found["false_read"] is False
 
 
 def test_kind_allows_noise_and_reply() -> None:
@@ -76,6 +85,15 @@ def test_kind_allows_noise_and_reply() -> None:
     assert bench.kind_allowed(["approve"]) == ["reply"]
     item = {"allowed": ["noise", "reply"]}
     assert bench.score("kind", item, {"kind": ("reply", 0.8)})["passed"] is True
+
+
+def test_kind_noise_kept_by_rule_is_reply() -> None:
+    item = {"allowed": ["reply"], "phrase": "в суперпродуктивити."}
+    kept = bench.score("kind", item, {"kind": ("noise", 0.56)})
+    assert (kept["picked"], kept["move"], kept["passed"]) == ("reply", "noise", True)
+    noise = {"allowed": ["noise"], "phrase": "Угу."}
+    dropped = bench.score("kind", noise, {"kind": ("noise", 0.9)})
+    assert (dropped["picked"], dropped["passed"]) == ("noise", True)
 
 
 def test_forms_send_agent_questions() -> None:

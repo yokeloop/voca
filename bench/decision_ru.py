@@ -13,8 +13,9 @@ from typing import Any
 import httpx
 
 from voca.config import DecisionConfig
+from voca.conversation import explicit
 from voca.conversation.approval_stream import Waiting, guard, reading_text
-from voca.conversation.verdict import Ask, sorter_body, sorter_state
+from voca.conversation.verdict import Ask, Sorted, drop, sorter_body, sorter_state
 from voca.delegation.danger import Danger
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -224,6 +225,16 @@ def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
     move = label
     if name == "stream":
         label = guard(item["phrase"], label)
+    if name == "read" and label == "read" and explicit.request([item["phrase"]]):
+        label = "other"
+    if (
+        name == "kind"
+        and label == "noise"
+        and not drop(
+            item["phrase"], Sorted("noise", confidence, 0), SORTER, speaking=True
+        )
+    ):
+        label = "reply"
     allowed = item["allowed"]
     if name == "stream" and label == "approve":
         if "approve" in allowed:

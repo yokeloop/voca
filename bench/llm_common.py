@@ -7,6 +7,7 @@ from typing import Any
 
 import httpx
 from livekit.agents import function_tool, llm
+from livekit.agents.types import NOT_GIVEN, NotGivenOr
 from livekit.plugins import openai
 
 BASE_URL = "http://127.0.0.1:8081/v1"
@@ -62,10 +63,15 @@ def make_llm(kwargs: dict[str, bool] = KWARGS, base_url: str = BASE_URL) -> open
 
 
 async def run_chat(
-    model: openai.LLM, chat_ctx: llm.ChatContext, tools: list[llm.Tool]
+    model: openai.LLM,
+    chat_ctx: llm.ChatContext,
+    tools: list[llm.Tool],
+    tool_choice: NotGivenOr[llm.ToolChoice] = NOT_GIVEN,
 ) -> ChatResult:
     result = ChatResult()
-    async with model.chat(chat_ctx=chat_ctx, tools=tools) as stream:
+    async with model.chat(
+        chat_ctx=chat_ctx, tools=tools, tool_choice=tool_choice
+    ) as stream:
         async for chunk in stream:
             if chunk.delta is not None:
                 result.text += chunk.delta.content or ""

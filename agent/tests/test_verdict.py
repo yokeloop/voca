@@ -184,6 +184,14 @@ def test_drop_keeps_stop_commands(text: str) -> None:
         assert not drop("Хватит.", FAILED, prompt, speaking=True)
 
 
+@pytest.mark.parametrize("speaking", [True, False])
+@pytest.mark.parametrize("result", [NOISE, FAILED])
+def test_drop_keeps_lowercase_continuation(
+    speaking: bool, result: Sorted | DecisionFailure
+) -> None:
+    assert not drop("в суперпродуктивити.", result, SORTER, speaking=speaking)
+
+
 def test_drop_keeps_long_noise() -> None:
     assert not drop("Ну вот я и это.", NOISE, SORTER, speaking=True)
 
