@@ -33,7 +33,7 @@ Hermes. This file is the working contract for agents and contributors.
   `model.py`: the names, the state, the parsers, the `Models` port — pure), `config.py` (`Settings`: the
   environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
-  filter, the cut of claims about approval requests (`claims.py`), LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
+  filter, the cut of claims about approval requests and of task ids `call_…` (`claims.py`), LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
   `“”›` → `»`), numbers as words; stress (`stress.py`) and the first fragment
   (`fragments.py`) are bench only.
   `markup`, `claims`, `numbers`, `prepare`, `conversation/context`,
@@ -170,7 +170,13 @@ a section) are no longer read.
   one of them is never noise; the default includes the stop commands), `sorter_max_words` (4: only a reply of at most
   this many words is dropped as noise), `sorter_min_words` (2: when the sorter
   fails while the agent speaks, a reply with fewer words and no keep word is
-  dropped). Empty texts and a missing or an unknown criterion are refused. The question texts live
+  dropped). Empty texts and a missing or an unknown criterion are refused.
+  The keys removed in VOCA-61 — `sorter_relation_instructions`,
+  `sorter_relation_criteria`, `sorter_answer_instructions`,
+  `sorter_answer_criteria`, `sorter_target_instructions`,
+  `sorter_target_request`, `sorter_target_unclear`, `threshold_deny` and
+  `clarify_limit` — are unknown keys now: a config that still has them is
+  refused until they are deleted. The question texts live
   here; the phrases of the notification stream and the one-turn record about
   results the agent gives the main model are code constants. The model file is not here: `VOCA_DECISION_MODEL` for
   `scripts/decision.sh`.

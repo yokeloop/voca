@@ -423,7 +423,7 @@ The pairs are kept in the session snapshot and survive a restart; they are not a
 - Delivery: while the stream is open, no notice and no result is spoken; they wait until it closes.
 - Expiry: Hermes refuses by itself after `approvals.timeout`, the task returns to `running`, and the fact `approval_expired` (`by: hermes`) goes into the context.
 - Restart: a new job announces every open request once again; the reminder is armed for every open request.
-- Claims: the main model does not speak about requests (`instructions.example/agent.md`); `speech/claims.py` cuts from its speech every sentence with «запрос» and a word of a decision (отправлен, рассмотрени, разрешен, одобрен, подтвержд, отклон) and writes a `claim_cut` row.
+- Claims: the main model does not speak about requests (`instructions.example/agent.md`); `speech/claims.py` cuts from its speech every sentence with «запрос» and a word of a decision (отправлен, рассмотрени, разрешен, одобрен, подтвержд, отклон) and writes a `claim_cut` row. It also cuts task ids (`call_…`) from the sentences it keeps, so an id is never read aloud.
 - Danger: only the rule of `delegation/danger.py` sets the level; the model is not asked about it (VOCA-44: it raised the level without a reason).
 - Deviation from research 2.7 and 6.3 item 7 (the engineer's decision, VOCA-34): the card shows neither the choice nor «истёк». After an answer or the expiry it is «выполняется» again. The trace of an answer is the `task` row with `approval` and the agent's reply in the archive.
 
