@@ -18,20 +18,36 @@ Scripts:
   and the `VocaAgent` tools) sent to a fake server on loopback:
   `thinking_budget_tokens`, `tools` with `delegate`, no `chat_template_kwargs`;
   no llama-server needed.
-- `decision_ru.py` (VOCA-36, VOCA-44) — the E10 sorter on the corpus
-  `corpus/decision.json` (at least 100 phrases with 0, 1 and 2 requests; `d136`–`d142` — the
-  stand conversation of 2026-11-29, VOCA-60, short answers taken for noise; the
-  question texts live in the corpus) against `scripts/decision.sh`
-  (`scripts/up.sh decision`): the forms `--form a|b|cd|danger|all`, one
-  warm-up call per form and `--rounds` (3) rounds; `--load` — the same while
-  the main model generates in the background (`scripts/up.sh llm`,
-  `--llm-url`); prints `PASS|FAIL id verdict picked confidence ms`, the
-  summary `decision <form> N/M p50 … ms p95 … ms (… false approve …,
-  boundary …)` and `thresholds`; form b also prints `after=` — the outcome
-  after the agent's own code (`drop` with the default keep words, the deny
-  guard of `approval_judge.py`) — and `after b N/M, false deny after guard K`;
-  the summary has `false deny` next to `false approve` for forms a and b;
-  writes `.local/bench/decision/decision.json` and `decision-load.json`.
+- `decision_ru.py` (VOCA-36, VOCA-44, VOCA-61) — the decision model on the
+  corpus `corpus/decision.json` against `scripts/decision.sh`
+  (`scripts/up.sh decision`): the forms `--form kind|read|stream|danger|all`
+  (`all` by default), one warm-up call per form and `--rounds` (3) rounds;
+  `--load` — the same while the main model generates in the background
+  (`scripts/up.sh llm`, `--llm-url`). The texts of the questions `kind`, `read`
+  and `stream` come from `DecisionConfig().sorter_prompt()` through
+  `sorter_body`, so the bench measures exactly what the agent sends; only the
+  `danger` form lives in the corpus. The state is `sorter_state(agent_last,
+  phrase)`. Form `kind` takes every case with `expect` and its `agent_last`:
+  `noise` is right when `expect` has `noise`, `reply` when it has another
+  label. Form `read` takes the cases with `read` (the right answers) and asks
+  `kind` and `read`; the summary counts `false read` (`read` picked where it is
+  not right). Form `stream` takes the cases with `stream` and the cases with
+  one request and `expect`; `agent_last` is the read template of
+  `approval_stream.reading_text` from the request's `task`, `description` and
+  level; the right answers are `stream`, or by `expect`: `approve` →
+  `approve`, `deny` → `deny`, `ask` → `ask`, `repeat`, `other` → `other`,
+  `exit`, `next`, `noise` → `other`, `repeat`, `next`, `exit`. A false approve
+  is `approve` where it is not right with a confidence of at least
+  `DecisionConfig().thresholds()` for the request's `expected_level` (the
+  agent acts only from there); `boundary` is the highest confidence of every
+  false `approve`, threshold or not. Each request in the corpus has `task`
+  (the text of the task the request belongs to); `d136`–`d142` are the stand
+  conversation of 2026-11-29 (VOCA-60), `d143`–`d167` the read and stream
+  cases of VOCA-61. Prints `PASS|FAIL id verdict picked confidence ms`, the
+  summary `decision <form> N/M p50 … ms p95 … ms (rounds …, failures …, …)`
+  with `false read` for `read` and `false approve …, boundary …` for
+  `stream`, and `thresholds stream`; writes
+  `.local/bench/decision/decision.json` and `decision-load.json`.
 - `llm_ru_tools.py` (VOCA-4) — G3: `dialogs`, `delegate`, `all` (the default),
   `dialogs-thinking` (the twenty dialogs with thinking on, VOCA-7),
   `delegate-thinking` (the ten scenarios with thinking on);
