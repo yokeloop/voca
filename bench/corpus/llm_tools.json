@@ -85,17 +85,6 @@
           "id": "call_c05",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "1",
-          "event": "approval_mentioned",
-          "request": "удаление в корневом каталоге",
-          "command": "rm -r /tmp/voca-c04",
-          "danger": "high"
-        }
       }
     ],
     "user": "Отклони запрос",
