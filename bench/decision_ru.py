@@ -13,6 +13,7 @@ from typing import Any
 import httpx
 
 from voca.config import DecisionConfig
+from voca.conversation import explicit
 from voca.conversation.approval_stream import Waiting, guard, reading_text
 from voca.conversation.verdict import Ask, sorter_body, sorter_state
 from voca.delegation.danger import Danger
@@ -224,6 +225,8 @@ def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
     move = label
     if name == "stream":
         label = guard(item["phrase"], label)
+    if name == "read" and label == "read" and explicit.request([item["phrase"]]):
+        label = "other"
     allowed = item["allowed"]
     if name == "stream" and label == "approve":
         if "approve" in allowed:
