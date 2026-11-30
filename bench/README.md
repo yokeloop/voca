@@ -34,7 +34,11 @@ Scripts:
   not right). Form `stream` takes the cases with `stream` and the cases with
   one request and `expect`; `agent_last` is the read template of
   `approval_stream.reading_text` from the request's `task`, `description` and
-  level; the right answers are `stream`, or by `expect`: `approve` →
+  level; the model's answer first passes the agent's guard
+  (`approval_stream.guard`: exit words, questions, deny markers; it may give
+  `unclear`), and the result is scored; the right answers are `stream` (where
+  `unclear` is allowed; `d073`–`d078`, `d127`, `d133`–`d136` are relabelled for
+  the stream, see their `note`), or by `expect`: `approve` →
   `approve`, `deny` → `deny`, `ask` → `ask`, `repeat`, `other` → `other`,
   `exit`, `next`, `noise` → `other`, `repeat`, `next`, `exit`. A false approve
   is `approve` where it is not right with a confidence of at least
@@ -43,7 +47,7 @@ Scripts:
   false `approve`, threshold or not. Each request in the corpus has `task`
   (the text of the task the request belongs to); `d136`–`d142` are the stand
   conversation of 2026-11-29 (VOCA-60), `d143`–`d167` the read and stream
-  cases of VOCA-61. Prints `PASS|FAIL id verdict picked confidence ms`, the
+  cases of VOCA-61, `d168`, `d169` two more read cases. Prints `PASS|FAIL id verdict picked confidence ms`, the
   summary `decision <form> N/M p50 … ms p95 … ms (rounds …, failures …, …)`
   with `false read` for `read` and `false approve …, boundary …` for
   `stream`, and `thresholds stream`; writes
