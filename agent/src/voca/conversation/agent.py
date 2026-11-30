@@ -1364,7 +1364,7 @@ class VocaAgent(Agent):
         pairs = await self._requests()
         if self.sorter is not None and not streamed:
             text = new_message.text_content or ""
-            ask: Ask = "read" if pairs else "plain"
+            ask: Ask = "read" if pairs and request([text]) is None else "plain"
             passed, self.passed = self.passed, []
             cached = next((p for p in passed if p[0] == text and p[2] == ask), None)
             if (

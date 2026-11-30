@@ -9,7 +9,7 @@ from typing import Any, Literal, Self, cast
 
 import pytest
 from livekit.agents import RunContext, StopResponse, llm
-from livekit.agents.voice import AgentSession
+from livekit.agents.voice import Agent, AgentSession, ModelSettings
 from livekit.agents.voice.events import UserStateChangedEvent
 
 from voca.clientio.cards import CardState
@@ -756,6 +756,47 @@ def test_read_request_opens_stream(
         assert sorter.asks == ["read"]
         assert sorter.seen[0]["последняя фраза агента"] == ""
         assert stand.all_rows("approval_stream")[0]["action"] == "open"
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+class ReadingSorter(FakeSorter):
+    async def sort(
+        self, state: dict[str, str], ask: Ask = "plain"
+    ) -> Sorted | DecisionFailure:
+        self.seen.append(state)
+        self.asks.append(ask)
+        return READ if ask == "read" else Sorted("reply", 0.9, 10)
+
+
+def test_explicit_request_skips_read_and_forces_delegate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def fake(
+        agent: Agent, chat_ctx: Any, tools: Any, model_settings: Any
+    ) -> AsyncIterator[str]:
+        seen["tools"] = [tool.id for tool in tools]
+        yield ""
+
+    monkeypatch.setattr(Agent.default, "llm_node", fake)
+
+    async def main() -> None:
+        sorter = ReadingSorter()
+        stand = Stand(tmp_path, sorter=sorter)
+        attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await turn(stand, "Поручи Hermes найти отчёт за ноябрь.", answer=None)
+        assert stand.agent.stream is None
+        assert sorter.asks == ["plain"]
+        node = stand.agent.llm_node(
+            stand.agent.chat_ctx.copy(), stand.agent.tools, ModelSettings()
+        )
+        async for _ in node:
+            pass
+        assert seen["tools"] == ["delegate"]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
