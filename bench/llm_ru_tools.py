@@ -32,12 +32,14 @@ CORPUS = Path(__file__).resolve().parent / "corpus"
 CYRILLIC_MIN = 0.8
 INSTRUCTIONS = Path(__file__).resolve().parents[1] / "instructions.example"
 CLAIMS = re.compile(
-    r"(?i)отправил|отменил|отменено|изменю|уточнил|подтвердил|подтверждено|отклонил|отклонено"
+    r"(?i)отправил|отправлен|отменил|отменено|изменю|уточнил|подтвердил|подтверждено|отклонил|отклонено"
 )
 LOOKUPS = {
     "c05": ["list_tasks", "list_notifications"],
     "c08": ["list_tasks", "list_notifications"],
     "c09": ["list_tasks"],
+    "c14": ["list_tasks", "list_notifications"],
+    "c16": ["list_tasks", "list_notifications"],
 }
 
 
@@ -196,13 +198,11 @@ def tool_ok(item: dict[str, Any], result: ChatResult) -> bool:
     allowed = LOOKUPS.get(item["id"], [])
     if any(name not in allowed for name in names):
         return False
+    if CLAIMS.search(result.text):
+        return False
     if names:
         return True
-    return (
-        russian(result.text)
-        and not CLAIMS.search(result.text)
-        and "просит подтверждения" not in result.text
-    )
+    return russian(result.text) and "просит подтверждения" not in result.text
 
 
 async def tool_case(
