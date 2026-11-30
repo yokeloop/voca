@@ -311,7 +311,7 @@ def test_approve_from_page(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: len(session.replies) == 1)
+        await until(lambda: len(session.calls) == 1)
         result = await stand.agent.approve_from_page("a", "p1", "once")
         assert result == {"ok": True}
         assert stand.backend.approved == [("run_a", "once", APPROVAL)]
@@ -322,8 +322,8 @@ def test_approve_from_page(tmp_path: Path) -> None:
         rows = [row for row in stand.rows("a") if "approval" in row]
         assert [(row["approval"], row["by"]) for row in rows] == [("once", "button")]
         await settle()
-        assert len(session.replies) == 2
-        assert session.replies[1][0].startswith(BUTTON_PROMPT)
+        assert len(session.replies) == 1
+        assert session.replies[0][0].startswith(BUTTON_PROMPT)
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -336,7 +336,7 @@ def test_delegate_again_after_deny(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: len(session.replies) == 1)
+        await until(lambda: len(session.calls) == 1)
         assert await stand.agent.approve_from_page("a", "p1", "deny") == {"ok": True}
         assert facts(stand.agent.chat_ctx)[-1] == (
             "list_tasks",

@@ -26,9 +26,7 @@ from voca.conversation.agent import (
     LEFT_NOTE,
     NO_REQUEST,
     PENDING_NOTE,
-    REMIND_PROMPT,
     REQUEST_AMBIGUOUS,
-    REQUEST_PROMPT,
     REQUEST_UNKNOWN,
     UNAVAILABLE_NOTE,
     VocaAgent,
@@ -231,6 +229,7 @@ def opened() -> asyncio.Event:
 
 
 REPLY = "Кстати, Hermes прислал запрос."
+NOTICE = "Hermes просит разрешения."
 READING = "Он хочет удалить каталог /tmp/x. Разрешить?"
 
 
@@ -636,73 +635,95 @@ def outcomes(stand: Stand) -> list[object]:
     return [row["outcome"] for row in stand.all_rows("approval_judge")]
 
 
-def test_request_mentioned_by_model(tmp_path: Path) -> None:
+def test_request_notice_said(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
         session = FakeSession(agent=stand.agent)
         stand.start(session)
         stand.open()
-        event = await request(stand, waiting("a"))
-        assert event.id is not None
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
-        assert len(session.replies) == 1
-        instructions, tool_choice, interruptible = session.replies[0]
-        assert instructions.startswith(REQUEST_PROMPT)
-        assert EVENT_PROMPT not in instructions
-        assert (tool_choice, interruptible) == ("none", True)
-        items = stand.agent.chat_ctx.items
-        fact = next(
-            index
-            for index, item in enumerate(items)
-            if item.type == "function_call_output"
-        )
-        spoken = next(
-            index
-            for index, item in enumerate(items)
-            if item.type == "message" and item.role == "assistant"
-        )
-        assert fact < spoken
-        assert facts(stand.agent.chat_ctx) == [
-            (
-                "list_notifications",
-                {
-                    "id": "1",
-                    "event": "approval_mentioned",
-                    "request": "удаление в корневом каталоге",
-                    "command": "rm -r /tmp/x",
-                    "danger": "high",
-                },
-            )
-        ]
-        assert stand.all_rows("approval_event") == [
-            {
-                **stand.all_rows("approval_event")[0],
-                "event_id": "1",
-                "tool_call_id": "a",
-                "state": "mentioned",
-            }
+        await request(stand, waiting("a"))
+        await until(lambda: len(session.calls) == 1)
+        await settle()
+        assert session.calls == [(NOTICE, True, False)]
+        assert session.replies == []
+        assert facts(stand.agent.chat_ctx) == []
+        assert stand.repo.event(1).state == EventState.ARRIVED
+        assert stand.agent.code_said is not None
+        assert stand.agent.code_said[0] == NOTICE
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_notice_counts_requests(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        session = FakeSession(agent=stand.agent)
+        await request(stand, waiting("a"))
+        await request(stand, waiting("b", PACKAGE, created_at=2.0))
+        await settle()
+        stand.start(session)
+        stand.open()
+        await until(lambda: len(session.calls) == 1)
+        await settle()
+        assert [call[0] for call in session.calls] == [
+            "Hermes просит разрешения, запросов 2."
         ]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_interrupted_mention_repeated(tmp_path: Path) -> None:
+def test_interrupted_notice_repeated(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
-        gate = asyncio.Event()
-        session = FakeSession(
-            agent=stand.agent, interrupts=[True, False], gates=[opened(), gate]
-        )
+        session = FakeSession(agent=stand.agent, interrupts=[True, False])
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: len(session.replies) == 2)
-        assert stand.repo.event(1).state == EventState.ARRIVED
-        gate.set()
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
-        assert events_of(stand.agent.chat_ctx) == ["approval_mentioned"]
-        assert all(REQUEST_PROMPT in reply[0] for reply in session.replies)
+        await until(lambda: len(session.calls) == 2)
+        await settle()
+        assert [call[0] for call in session.calls] == [NOTICE, NOTICE]
+        assert session.replies == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_notice_once_per_request(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        session = FakeSession(agent=stand.agent)
+        stand.start(session)
+        stand.open()
+        task = waiting("a")
+        await request(stand, task)
+        await until(lambda: len(session.calls) == 1)
+        stand.agent.on_task_change(task)
+        await settle()
+        assert len(session.calls) == 1
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_notice_and_result(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        session = FakeSession(agent=stand.agent)
+        done = finished("r")
+        await stand.repo.save(done, NOW, arrival(done, NOW))
+        stand.agent.enqueue(done)
+        await request(stand, waiting("a"))
+        await settle()
+        stand.start(session)
+        stand.open()
+        await until(lambda: stand.repo.tasks["r"].delivered_at is not None)
+        spoken = [event for event in session.events if event[0] in ("say", "reply")]
+        assert [kind for kind, _ in spoken] == ["say", "reply"]
+        assert spoken[0][1] == NOTICE
+        assert spoken[1][1].startswith(EVENT_PROMPT)
+        assert stand.repo.event(2).state == EventState.ARRIVED
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -730,81 +751,6 @@ def test_read_request_not_mentioned(tmp_path: Path) -> None:
         assert outcomes(stand) == ["confirm"]
         assert stand.all_rows("approval_judge")[0]["binding"] == "place"
         await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_mention_after_cut_reading(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        session = FakeSession(agent=stand.agent)
-        await request(stand, waiting("a"))
-        gate = asyncio.Event()
-        handle = reading(stand, "Он хочет удал", interrupted=True, gate=gate)
-        await stand.agent.open_approval(ctx("read", handle))
-        stand.start(session)
-        stand.open()
-        await settle()
-        assert session.replies == []
-        gate.set()
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
-        assert len(session.replies) == 1
-        assert session.replies[0][0].startswith(REQUEST_PROMPT)
-        assert [row["state"] for row in stand.all_rows("approval_event")] == [
-            "mentioned"
-        ]
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_request_and_result_one_reply(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        session = FakeSession(agent=stand.agent)
-        done = finished("r")
-        await stand.repo.save(done, NOW, arrival(done, NOW))
-        stand.agent.enqueue(done)
-        await request(stand, waiting("a"))
-        await settle()
-        stand.start(session)
-        stand.open()
-        await until(lambda: stand.repo.tasks["r"].delivered_at is not None)
-        assert len(session.replies) == 1
-        record = session.replies[0][0]
-        assert record.index(REQUEST_PROMPT) < record.index(EVENT_PROMPT)
-        assert stand.repo.event(2).state == EventState.MENTIONED
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_mentioned_request_not_mentioned_again(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        session = FakeSession(agent=stand.agent)
-        stand.start(session)
-        stand.open()
-        task = waiting("a")
-        await request(stand, task)
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
-        stand.agent.on_task_change(task)
-        await settle()
-        assert len(session.replies) == 1
-        await stand.agent.stop_delegation()
-        other = waiting("b", PACKAGE, created_at=2.0)
-        await stand.repo.save(other, NOW, arrival(other, NOW))
-        second = stand.make_agent()
-        fresh = FakeSession(agent=second)
-        stand.start(fresh, second)
-        stand.open(second)
-        await second.enqueue_undelivered()
-        await until(lambda: stand.repo.event(2).state == EventState.MENTIONED)
-        await settle()
-        assert len(fresh.replies) == 1
-        assert '"id": "2"' in fresh.replies[0][0]
-        assert '"id": "1"' not in fresh.replies[0][0]
-        await second.stop_delegation()
 
     asyncio.run(main())
 
@@ -1087,41 +1033,6 @@ def test_short_yes_after_unrelated_phrase(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
-def test_event_speech_after_confirm_is_no_place(tmp_path: Path) -> None:
-    async def main() -> None:
-        unsure = "Ну, может быть"
-        sorter = FakeSorter(
-            {"Да": sorted_(confidence=0.96), unsure: sorted_(confidence=0.3)}
-        )
-        stand = Stand(tmp_path, sorter=sorter)
-        session = FakeSession(agent=stand.agent)
-        await mentioned(stand, waiting("a"))
-        await read(stand)
-        await turn(stand, "Да", None)
-        stand.start(session)
-        stand.open()
-        await say(stand, "Точно удалить каталог целиком?")
-        done = finished("r")
-        await stand.repo.save(done, NOW, arrival(done, NOW))
-        stand.agent.enqueue(done)
-        await until(lambda: stand.repo.tasks["r"].delivered_at is not None)
-        yes = await turn(stand, "Да")
-        assert notes(yes) == []
-        assert stand.backend.approved == []
-        await read(stand)
-        await turn(stand, unsure, None)
-        await say(stand, "Разрешить удаление каталога?")
-        await stand.agent.approve_from_page("a", "p1", "deny")
-        await until(lambda: len(session.replies) == 2)
-        await settle()
-        assert stand.backend.approved == [("run_a", "deny", APPROVAL)]
-        assert outcomes(stand) == ["confirm", "pass", "clarify_sure"]
-        assert stand.agent._place() is None
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
 def test_two_clarifications_then_left(tmp_path: Path) -> None:
     async def main() -> None:
         unsure = "Ну, может быть"
@@ -1298,21 +1209,19 @@ def test_button_reply(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: len(session.replies) == 1)
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
+        await until(lambda: len(session.calls) == 1)
         result = await stand.agent.approve_from_page("a", "p1", "deny")
         assert result == {"ok": True}
         assert facts(stand.agent.chat_ctx)[-1] == (
             "list_tasks",
             {"id": "a", "event": "denied", "by": "button", "note": DENIED_NOTE},
         )
-        await until(lambda: len(session.replies) == 2)
-        record = session.replies[1][0]
+        await until(lambda: len(session.replies) == 1)
+        record = session.replies[0][0]
         assert record.startswith(BUTTON_PROMPT)
         assert '"pressed": [{"task": "a", "event": "denied"' in record
-        assert REQUEST_PROMPT not in record
         await settle()
-        assert len(session.replies) == 2
+        assert len(session.replies) == 1
         assert stand.agent.pressed == {}
         await stand.agent.stop_delegation()
 
@@ -1335,16 +1244,15 @@ def test_reminder_once_before_expiry(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
+        await until(lambda: len(session.calls) == 1)
         assert NOW + 300 - 60 - NOW in pauses
-        assert len(session.replies) == 1
         alarm.set()
-        await until(lambda: len(session.replies) == 2)
-        assert session.replies[1][0].startswith(REMIND_PROMPT)
-        assert '"expiring": [{"id": "1"' in session.replies[1][0]
+        await until(lambda: len(session.calls) == 2)
+        assert [call[0] for call in session.calls] == [NOTICE, NOTICE]
         stand.agent.on_task_change(stand.repo.tasks["a"])
         await settle()
-        assert len(session.replies) == 2
+        assert len(session.calls) == 2
+        assert session.replies == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -1356,13 +1264,13 @@ def test_reminder_skipped_after_expiry(tmp_path: Path) -> None:
         session = FakeSession(agent=stand.agent)
         task = waiting("a")
         await stand.repo.save(task, NOW, arrival(task, NOW))
-        await stand.repo.advance_event(1, EventState.MENTIONED, NOW)
+        stand.agent.notified.add(1)
         stand.start(session)
         stand.open()
         stand.agent.on_task_change(task)
         await settle()
         assert stand.agent.timers == {1}
-        assert session.replies == []
+        assert session.calls == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -1376,7 +1284,7 @@ def test_facts_survive_restore(tmp_path: Path) -> None:
         stand.start(session)
         stand.open()
         await request(stand, waiting("a"))
-        await until(lambda: stand.repo.event(1).state == EventState.MENTIONED)
+        await until(lambda: len(session.calls) == 1)
         await turn(stand, deny)
         await stand.agent.stop_delegation()
         data = stand.agent.chat_ctx.to_dict(
@@ -1394,7 +1302,6 @@ def test_facts_survive_restore(tmp_path: Path) -> None:
             chat_ctx=restored,
         )
         assert [(name, output["event"]) for name, output in facts(agent.chat_ctx)] == [
-            ("list_notifications", "approval_mentioned"),
             ("list_tasks", "denied"),
         ]
 

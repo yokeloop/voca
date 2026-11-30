@@ -44,6 +44,7 @@ from voca.conversation.approval_judge import (
     essence_spoken,
     judge,
 )
+from voca.conversation.approval_stream import notice_text
 from voca.conversation.compaction import (
     SUMMARY_KEY,
     Limits,
@@ -258,15 +259,6 @@ EVENT_PROMPT = (
 )
 
 
-REQUEST_PROMPT = (
-    "От Hermes пришли запросы на разрешение действий по поручениям пользователя, они ниже в JSON. "
-    "Упомяни их одной короткой фразой: сколько запросов ждут ответа, не называя действие, команду и id, "
-    "и спроси, зачитать ли. Запрос зачитывается только инструментом open_approval, когда пользователь попросит."
-)
-REMIND_PROMPT = (
-    "Запросы Hermes ниже ждут ответа пользователя и меньше чем через минуту истекут: Hermes сам их отклонит. "
-    "Напомни о них одной короткой фразой и назови действие."
-)
 BUTTON_PROMPT = (
     "Пользователь только что ответил на запрос Hermes кнопкой на экране, ниже в JSON — что он выбрал. "
     "Скажи об этом одной короткой фразой, своими словами."
@@ -300,22 +292,12 @@ CLARIFYING = ("clarify_which", "clarify_sure", "confirm")
 
 def events_prompt(
     views: list[dict[str, Any]],
-    requests: list[dict[str, Any]] | None = None,
-    reminders: list[dict[str, Any]] | None = None,
     buttons: list[dict[str, Any]] | None = None,
 ) -> str:
     parts = []
     if buttons:
         parts.append(
             f"{BUTTON_PROMPT}\n{json.dumps({'pressed': buttons}, ensure_ascii=False)}"
-        )
-    if requests:
-        parts.append(
-            f"{REQUEST_PROMPT}\n{json.dumps({'requests': requests}, ensure_ascii=False)}"
-        )
-    if reminders:
-        parts.append(
-            f"{REMIND_PROMPT}\n{json.dumps({'expiring': reminders}, ensure_ascii=False)}"
         )
     if views:
         parts.append(
@@ -525,13 +507,12 @@ class VocaAgent(Agent):
         self.speaker: AgentSession[Any] | None = None
         self.answered: dict[str, str] = {}
         self.waiting: dict[str, str] = {}
-        self.noted: set[str] = set()
+        self.notified: set[int] = set()
         self.timers: set[int] = set()
         self.pressed: dict[str, dict[str, Any]] = {}
         self.reading: Reading | None = None
         self.about: dict[str, Place] = {}
         self.asked: dict[str, Place] = {}
-        self.announced: set[str] = set()
         self.clarified = 0
         self.rules = rules or Rules()
         self.approval_timeout_s = approval_timeout_s
@@ -556,6 +537,7 @@ class VocaAgent(Agent):
         self.load_words = load_words
         self.waking = False
         self.wake_word = wake_word
+        self.code_said: tuple[str, float] | None = None
 
     def set_present(self, present: bool) -> None:
         if present:
@@ -641,7 +623,8 @@ class VocaAgent(Agent):
         for event in await self.delegation.repo.list_events(open_only=True):
             if event.kind != EventKind.APPROVAL or event.id is None:
                 continue
-            if event.state == EventState.ARRIVED:
+            if event.id not in self.notified:
+                self.notified.add(event.id)
                 self._put(f"{APPROVAL_KEY}{event.id}")
             if self.approval_reminder_s > 0 and event.id not in self.timers:
                 self.timers.add(event.id)
@@ -730,18 +713,6 @@ class VocaAgent(Agent):
             if self.activity == mark:
                 return True
 
-    async def _arrived(self, ids: set[str]) -> tuple[set[str], set[str]]:
-        assert self.delegation is not None
-        if self.reading is not None and self.reading.handle.done():
-            await self._settle_reading(self.reading)
-        busy = ids & set(self.reading.ids) if self.reading is not None else set()
-        fresh = {
-            str(event.id)
-            for event in await self.delegation.repo.list_events(open_only=True)
-            if str(event.id) in ids - busy and event.state == EventState.ARRIVED
-        }
-        return fresh, busy
-
     async def _open_task(self, event: Event | None) -> Task | None:
         assert self.delegation is not None
         if event is None or event.kind != EventKind.APPROVAL:
@@ -783,10 +754,8 @@ class VocaAgent(Agent):
                 if event.kind in (EventKind.RESULT, EventKind.FAILURE)
             }
             now = self.delegation.clock()
-            asked: list[dict[str, Any]] = []
-            expiring: list[dict[str, Any]] = []
             pressed: list[dict[str, Any]] = []
-            spoken: list[str] = []
+            notice: list[str] = []
             for key in taken:
                 if key.startswith(BUTTON_KEY):
                     view = self.pressed.pop(key, None)
@@ -795,9 +764,8 @@ class VocaAgent(Agent):
                     continue
                 if key.startswith(APPROVAL_KEY):
                     event = requests.get(key.removeprefix(APPROVAL_KEY))
-                    if event is None or event.state != EventState.ARRIVED:
+                    if event is None:
                         continue
-                    found = asked
                 elif key.startswith(REMIND_KEY):
                     event = requests.get(key.removeprefix(REMIND_KEY))
                     if (
@@ -805,67 +773,48 @@ class VocaAgent(Agent):
                         or now >= event.created_at + self.approval_timeout_s
                     ):
                         continue
-                    found = expiring
                 else:
                     continue
-                task = await self._open_task(event)
-                if task is None:
+                if await self._open_task(event) is None:
                     continue
-                found.append(notification_view(event, task, now))
-                spoken.append(key)
-            if asked:
-                fresh, busy = await self._arrived({view["id"] for view in asked})
-                self.retry.update(f"{APPROVAL_KEY}{id}" for id in busy)
-                asked = [view for view in asked if view["id"] in fresh]
-                spoken = [
-                    key
-                    for key in spoken
-                    if not key.startswith(APPROVAL_KEY)
-                    or key.removeprefix(APPROVAL_KEY) in fresh
-                ]
-            if not (tasks or asked or expiring or pressed):
+                notice.append(key)
+            if not (tasks or notice or pressed):
                 return True
             keys = [task.tool_call_id for task in tasks]
-            spoken.extend(keys)
+            if notice:
+                try:
+                    said = self._say_code(
+                        session, notice_text(len(await self._requests()))
+                    )
+                except RuntimeError:
+                    return False
+                await said.wait_for_playout()
+                if said.interrupted:
+                    if not await _idle(session):
+                        return False
+                    self.replied = False
+                    self.retry.update([*notice, *keys])
+                    return True
+            if not (tasks or pressed):
+                return True
+            spoken = list(keys)
             views = [
                 notification_view(events[task.tool_call_id], task, now)
                 if task.tool_call_id in events
                 else task_view(task)
                 for task in tasks
             ]
-            for view in asked:
-                if view["id"] in self.noted:
-                    continue
-                await self._fact(
-                    "list_notifications",
-                    {},
-                    {
-                        "id": view["id"],
-                        "event": "approval_mentioned",
-                        "request": view.get("request"),
-                        "command": view.get("command"),
-                        "danger": view["danger"],
-                    },
-                )
-                self.noted.add(view["id"])
             for task in tasks:
                 await self._remember(task, [])
             try:
                 handle = session.generate_reply(
-                    instructions=events_prompt(
-                        views, requests=asked, reminders=expiring, buttons=pressed
-                    ),
+                    instructions=events_prompt(views, buttons=pressed),
                     tool_choice="none",
                     allow_interruptions=True,
                 )
             except RuntimeError:
                 return False
             await handle.wait_for_playout()
-            self.announced.update(
-                item.id
-                for item in handle.chat_items
-                if item.type == "message" and item.role == "assistant"
-            )
             if handle.exception() is not None:
                 logging.getLogger("voca.tasks").warning(
                     "event reply failed: %s", spoken, exc_info=handle.exception()
@@ -878,17 +827,6 @@ class VocaAgent(Agent):
                 for key in keys:
                     self.playout[key] = False
                     await self.delegation.mark_delivered(key)
-                for view in asked:
-                    if not await self.delegation.repo.advance_event(
-                        int(view["id"]), EventState.MENTIONED, now
-                    ):
-                        continue
-                    self.log.write(
-                        "approval_event",
-                        event_id=view["id"],
-                        tool_call_id=view["task"],
-                        state=EventState.MENTIONED.value,
-                    )
                 return True
             for task in tasks:
                 self._task_row(task, interrupted=handle.interrupted)
@@ -903,6 +841,11 @@ class VocaAgent(Agent):
             return True
         finally:
             self._settle(taken)
+
+    def _say_code(self, session: AgentSession[Any], text: str) -> SpeechHandle:
+        handle = session.say(text, allow_interruptions=True, add_to_chat_ctx=False)
+        self.code_said = (text, time.time())
+        return handle
 
     def _settle(self, taken: list[str]) -> None:
         for key in taken:
@@ -1605,11 +1548,7 @@ class VocaAgent(Agent):
             for item in self.chat_ctx.items
             if item.type == "message" and item.role in ("user", "assistant")
         ]
-        if (
-            not messages
-            or messages[-1].role != "assistant"
-            or messages[-1].id in self.announced
-        ):
+        if not messages or messages[-1].role != "assistant":
             return None
         if messages[-1].id in self.about:
             return self.about[messages[-1].id]
