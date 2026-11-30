@@ -265,30 +265,11 @@ EVENT_PROMPT = (
 )
 
 
-BUTTON_PROMPT = (
-    "Пользователь только что ответил на запрос Hermes кнопкой на экране, ниже в JSON — что он выбрал. "
-    "Скажи об этом одной короткой фразой, своими словами."
-)
-TOOLS_OFF = "Инструменты не вызывай."
 DENIED_NOTE = "Запрос отклонён, поручение не продолжится. Чтобы выполнить его снова, нужен новый вызов delegate."
 
 
-def events_prompt(
-    views: list[dict[str, Any]],
-    buttons: list[dict[str, Any]] | None = None,
-) -> str:
-    parts = []
-    if buttons:
-        parts.append(
-            f"{BUTTON_PROMPT}\n{json.dumps({'pressed': buttons}, ensure_ascii=False)}"
-        )
-    if views:
-        parts.append(
-            f"{EVENT_PROMPT}\n{json.dumps({'events': views}, ensure_ascii=False)}"
-        )
-    else:
-        parts.append(TOOLS_OFF)
-    return "\n".join(parts)
+def events_prompt(views: list[dict[str, Any]]) -> str:
+    return f"{EVENT_PROMPT}\n{json.dumps({'events': views}, ensure_ascii=False)}"
 
 
 def records(ctx: llm.ChatContext) -> list[Item]:
@@ -477,7 +458,7 @@ class VocaAgent(Agent):
         self.waiting: dict[str, str] = {}
         self.notified: set[int] = set()
         self.timers: set[int] = set()
-        self.pressed: dict[str, dict[str, Any]] = {}
+        self.pressed: dict[str, str] = {}
         self.thresholds = thresholds or Thresholds()
         self.stream: Stream | None = None
         self.stream_said: SpeechHandle | None = None
@@ -728,13 +709,15 @@ class VocaAgent(Agent):
                 if event.kind in (EventKind.RESULT, EventKind.FAILURE)
             }
             now = self.delegation.clock()
-            pressed: list[dict[str, Any]] = []
+            pressed: list[str] = []
             notice: list[str] = []
             for key in taken:
                 if key.startswith(BUTTON_KEY):
-                    view = self.pressed.pop(key, None)
-                    if view is not None:
-                        pressed.append(view)
+                    decided = self.pressed.pop(key, None)
+                    if decided is not None:
+                        pressed.append(
+                            APPROVED_TEXT if decided == "approved" else DENIED_TEXT
+                        )
                     continue
                 if key.startswith(APPROVAL_KEY):
                     event = requests.get(key.removeprefix(APPROVAL_KEY))
@@ -755,6 +738,12 @@ class VocaAgent(Agent):
             if not (tasks or notice or pressed):
                 return True
             keys = [task.tool_call_id for task in tasks]
+            if pressed:
+                try:
+                    answered = self._say_code(session, " ".join(pressed))
+                except RuntimeError:
+                    return False
+                await answered.wait_for_playout()
             if notice:
                 try:
                     said = self._say_code(
@@ -769,7 +758,7 @@ class VocaAgent(Agent):
                     self.replied = False
                     self.retry.update([*notice, *keys])
                     return True
-            if not (tasks or pressed):
+            if not tasks:
                 return True
             spoken = list(keys)
             views = [
@@ -782,7 +771,7 @@ class VocaAgent(Agent):
                 await self._remember(task, [])
             try:
                 handle = session.generate_reply(
-                    instructions=events_prompt(views, buttons=pressed),
+                    instructions=events_prompt(views),
                     tool_choice="none",
                     allow_interruptions=True,
                 )
@@ -927,12 +916,7 @@ class VocaAgent(Agent):
             output["note"] = DENIED_NOTE
         await self._fact("list_tasks", {}, output)
         self._task_row(task, approval=choice, by="button")
-        self.pressed[f"{BUTTON_KEY}{key}"] = {
-            "task": short_id(key),
-            "event": event,
-            "request": describe(task.approval.get("description")),
-            "command": task.approval.get("command"),
-        }
+        self.pressed[f"{BUTTON_KEY}{key}"] = event
         self._put(f"{BUTTON_KEY}{key}")
         return {"ok": True}
 

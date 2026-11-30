@@ -16,7 +16,6 @@ from voca.clientio.cards import CardState
 from voca.config import DecisionConfig
 from voca.conversation.agent import (
     APPROVAL_GONE,
-    BUTTON_PROMPT,
     DENIED_NOTE,
     EVENT_PROMPT,
     VocaAgent,
@@ -1226,12 +1225,10 @@ def test_button_reply(tmp_path: Path) -> None:
             "list_tasks",
             {"id": "a", "event": "denied", "by": "button", "note": DENIED_NOTE},
         )
-        await until(lambda: len(session.replies) == 1)
-        record = session.replies[0][0]
-        assert record.startswith(BUTTON_PROMPT)
-        assert '"pressed": [{"task": "a", "event": "denied"' in record
+        await until(lambda: len(session.calls) == 2)
         await settle()
-        assert len(session.replies) == 1
+        assert spoken(session) == [NOTICE, "Отклонил."]
+        assert session.replies == []
         assert stand.agent.pressed == {}
         await stand.agent.stop_delegation()
 

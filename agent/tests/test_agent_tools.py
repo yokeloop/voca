@@ -27,7 +27,6 @@ from tests.test_agent_approval import (
 )
 from voca.conversation.agent import (
     APPROVAL_GONE,
-    BUTTON_PROMPT,
     DELEGATE_UNAVAILABLE,
     DENIED_NOTE,
     NOT_STEERABLE,
@@ -324,9 +323,10 @@ def test_approve_from_page(tmp_path: Path) -> None:
         )
         rows = [row for row in stand.rows("a") if "approval" in row]
         assert [(row["approval"], row["by"]) for row in rows] == [("once", "button")]
+        await until(lambda: len(session.calls) == 2)
         await settle()
-        assert len(session.replies) == 1
-        assert session.replies[0][0].startswith(BUTTON_PROMPT)
+        assert session.calls[1] == ("Разрешил.", True, False)
+        assert session.replies == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
