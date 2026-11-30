@@ -63,6 +63,7 @@ class Stream:
     number: int
     said: str
     confirming: bool = False
+    busy: bool = False
 
 
 def notice_text(count: int) -> str:

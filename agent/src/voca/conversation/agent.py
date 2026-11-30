@@ -1297,8 +1297,14 @@ class VocaAgent(Agent):
         if self.models is not None and not self.models.running("llm"):
             await self._asleep_turn(new_message.text_content or "")
         streamed = False
-        if self.stream is not None:
-            streamed = await self._stream_turn(new_message)
+        stream = self.stream
+        if stream is not None:
+            stream.busy = True
+            try:
+                streamed = await self._stream_turn(new_message)
+            finally:
+                stream.busy = False
+                await self._stream_prune()
         glued = glue(
             entries(self.chat_ctx),
             started_at=new_message.metrics.get("started_speaking_at"),
@@ -1473,19 +1479,24 @@ class VocaAgent(Agent):
         self.stream_closed.set()
         self.log.write("approval_stream", action="close", text=text)
 
-    async def _stream_next(
-        self, pairs: dict[int, tuple[Event, Task]], said: str | None
-    ) -> None:
+    async def _stream_next(self, said: str | None) -> None:
         stream = self.stream
         assert stream is not None
-        stream.queue = stream.queue[1:]
+        pairs = {
+            event.id: (event, task)
+            for event, task in await self._requests()
+            if event.id is not None
+        }
+        if self.stream is not stream:
+            return
+        stream.queue = [id for id in stream.queue[1:] if id in pairs]
         if stream.queue:
             stream.number += 1
             event, task = pairs[stream.queue[0]]
             text = reading_text(waiting_of(event, task), stream.number, stream.total)
             self._stream_say(" ".join(filter(None, [said, text])), reading=True)
             return
-        closing = EXIT_TEXT if await self._requests() else EMPTY_TEXT
+        closing = EXIT_TEXT if pairs else EMPTY_TEXT
         self._stream_close(" ".join(filter(None, [said, closing])))
 
     async def _stream_prune(self) -> None:
@@ -1493,9 +1504,12 @@ class VocaAgent(Agent):
         if stream is None:
             return
         live = {event.id for event, _ in await self._requests()}
-        if self.stream is not stream:
+        if self.stream is not stream or not stream.queue:
             return
         current = stream.queue[0]
+        if stream.busy:
+            stream.queue = [current] + [id for id in stream.queue[1:] if id in live]
+            return
         stream.queue = [id for id in stream.queue if id in live]
         if current not in live:
             self.log.write("approval_stream", action="gone", event_id=current)
@@ -1524,7 +1538,7 @@ class VocaAgent(Agent):
                 return False
             stream.queue.insert(0, current)
             stream.confirming = False
-            await self._stream_next(pairs, None)
+            await self._stream_next(None)
             raise StopResponse()
         if exit_asked(text):
             self.log.write(
@@ -1537,7 +1551,7 @@ class VocaAgent(Agent):
                 "approval_stream", action="skip", event_id=current, text=text
             )
             stream.confirming = False
-            await self._stream_next(pairs, None)
+            await self._stream_next(None)
             raise StopResponse()
         result: Sorted | DecisionFailure = DecisionFailure("disabled", 0)
         if self.sorter is not None:
@@ -1602,7 +1616,7 @@ class VocaAgent(Agent):
                 None: APPROVED_TEXT if action == "approve" else DENIED_TEXT,
                 APPROVAL_GONE: GONE_TEXT,
             }.get(error, SEND_FAILED_TEXT)
-            await self._stream_next(pairs, said)
+            await self._stream_next(said)
             raise StopResponse()
         if action == "ask":
             started = time.monotonic()
@@ -1619,7 +1633,7 @@ class VocaAgent(Agent):
             stream.confirming = True
             self._stream_say(confirm_text(waiting), reading=False)
         elif action == "skip":
-            await self._stream_next(pairs, None)
+            await self._stream_next(None)
         elif action == "repeat":
             self._stream_say(
                 reading_text(waiting, stream.number, stream.total), reading=True

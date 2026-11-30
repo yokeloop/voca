@@ -25,6 +25,7 @@ from voca.conversation.approval_stream import (
     ASK_FAILED,
     EXIT_TEXT,
     FAILED_TEXT,
+    Stream,
     Thresholds,
 )
 from voca.conversation.compaction import Limits
@@ -1170,6 +1171,49 @@ def test_button_on_waiting_request_keeps_stream(
         assert await stand.agent.approve_from_page("b", "p1", "deny") == {"ok": True}
         assert stand.agent.stream is not None
         assert stand.agent.stream.queue == [1]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_prune_during_voice_decide_keeps_phrase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ, "Да.": sorted_()}))
+        session = attach(monkeypatch, stand)
+        task = waiting("a", PACKAGE)
+        await request(stand, task)
+        await request(stand, waiting("b", created_at=2.0))
+        await stopped(stand, READ_TEXT)
+        await play(session)
+        original = stand.backend.approve
+
+        async def approve(
+            run_id: str, choice: Literal["once", "deny"], approval: dict[str, Any]
+        ) -> None:
+            await original(run_id, choice, approval)
+            stand.agent.on_task_change(
+                stand.put(replace(task, status=TaskStatus.RUNNING, approval=None))
+            )
+            await asyncio.sleep(0)
+
+        stand.backend.approve = approve  # type: ignore[method-assign]
+        await stopped(stand, "Да.")
+        await settle()
+        assert spoken(session)[-1] == f"Разрешил. Запрос 2 из 2. {ROOT_READING}"
+        assert stand.agent.stream is not None
+        assert stand.agent.stream.queue == [2]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_prune_on_empty_queue_is_safe(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.agent.stream = Stream(queue=[], total=0, number=1, said="")
+        await stand.agent._stream_prune()
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
