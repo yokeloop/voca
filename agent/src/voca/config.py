@@ -19,7 +19,15 @@ from pydantic_settings import (
 )
 
 from voca.conversation.approval_judge import Rules
-from voca.conversation.verdict import KINDS, RELATIONS, REPLIES, SorterPrompt
+from voca.conversation.approval_stream import Thresholds
+from voca.conversation.verdict import (
+    KINDS,
+    MOVES,
+    READS,
+    RELATIONS,
+    REPLIES,
+    SorterPrompt,
+)
 
 WORD = re.compile(r"^\w+$")
 DAILY_AT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -130,6 +138,31 @@ class DecisionConfig(BaseModel):
     )
     sorter_target_request: str = "только к запросу {n}"
     sorter_target_unclear: str = "к нескольким запросам, ни к одному или непонятно"
+    sorter_read_instructions: str = (
+        "Ассистент сообщил пользователю, что Hermes просит разрешения, и зачитывает "
+        "запросы только по просьбе. Просит ли пользователь этой фразой зачитать "
+        "уведомления?"
+    )
+    sorter_read_criteria: dict[str, str] = {
+        "read": "просит зачитать уведомления или запросы Hermes, спрашивает, что "
+        "просит Hermes: «зачитай уведомления», «что там просит Hermes?», "
+        "«давай, зачитай»",
+        "other": "говорит о другом: обычная реплика, вопрос или просьба не о "
+        "запросах Hermes",
+    }
+    sorter_stream_instructions: str = (
+        "Ассистент зачитал пользователю запрос Hermes на разрешение действия и "
+        "спросил «Разрешить?». Что пользователь отвечает этой фразой?"
+    )
+    sorter_stream_criteria: dict[str, str] = {
+        "approve": "разрешает: да, давай, разрешаю, подтверждаю",
+        "deny": "запрещает: нет, не надо, отклони",
+        "next": "просит пропустить этот запрос и перейти к следующему",
+        "repeat": "просит повторить запрос",
+        "ask": "спрашивает о запросе: что именно будет сделано, зачем, опасно ли",
+        "exit": "просит закончить с запросами и вернуться к разговору",
+        "other": "говорит о другом и не отвечает на запрос",
+    }
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.50, gt=0, le=1)
@@ -147,6 +180,12 @@ class DecisionConfig(BaseModel):
         if set(self.sorter_answer_criteria) != set(REPLIES):
             raise ValueError(
                 "decision.sorter_answer_criteria: нужны " + ", ".join(REPLIES)
+            )
+        if set(self.sorter_read_criteria) != set(READS):
+            raise ValueError("decision.sorter_read_criteria: нужны " + ", ".join(READS))
+        if set(self.sorter_stream_criteria) != set(MOVES):
+            raise ValueError(
+                "decision.sorter_stream_criteria: нужны " + ", ".join(MOVES)
             )
         texts = {
             "url": self.url,
@@ -169,6 +208,16 @@ class DecisionConfig(BaseModel):
             "sorter_target_instructions": self.sorter_target_instructions,
             "sorter_target_request": self.sorter_target_request,
             "sorter_target_unclear": self.sorter_target_unclear,
+            "sorter_read_instructions": self.sorter_read_instructions,
+            **{
+                f"sorter_read_criteria.{name}": text
+                for name, text in self.sorter_read_criteria.items()
+            },
+            "sorter_stream_instructions": self.sorter_stream_instructions,
+            **{
+                f"sorter_stream_criteria.{name}": text
+                for name, text in self.sorter_stream_criteria.items()
+            },
         }
         for name, text in texts.items():
             if not text.strip():
@@ -200,6 +249,17 @@ class DecisionConfig(BaseModel):
             target_instructions=self.sorter_target_instructions,
             target_request=self.sorter_target_request,
             target_unclear=self.sorter_target_unclear,
+            read_instructions=self.sorter_read_instructions,
+            read_criteria=dict(self.sorter_read_criteria),
+            stream_instructions=self.sorter_stream_instructions,
+            stream_criteria=dict(self.sorter_stream_criteria),
+        )
+
+    def thresholds(self) -> Thresholds:
+        return Thresholds(
+            low=self.threshold_low,
+            medium=self.threshold_medium,
+            high=self.threshold_high,
         )
 
     def rules(self) -> Rules:

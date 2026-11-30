@@ -10,6 +10,9 @@ Reply = Literal["approve", "deny"]
 REPLIES: tuple[Reply, ...] = ("approve", "deny")
 Move = Literal["approve", "deny", "next", "repeat", "ask", "exit", "other"]
 MOVES: tuple[Move, ...] = ("approve", "deny", "next", "repeat", "ask", "exit", "other")
+Read = Literal["read", "other"]
+READS: tuple[Read, ...] = ("read", "other")
+Ask = Literal["plain", "read", "stream"]
 
 
 @dataclass(frozen=True)
@@ -32,11 +35,15 @@ class SorterPrompt:
     target_instructions: str
     target_request: str
     target_unclear: str
+    read_instructions: str
+    read_criteria: dict[str, str]
+    stream_instructions: str
+    stream_criteria: dict[str, str]
 
 
 @dataclass(frozen=True)
 class Sorted:
-    kind: Kind
+    kind: Kind | None
     confidence: float
     ms: int
     relation: Relation | None = None
@@ -45,11 +52,15 @@ class Sorted:
     answer_confidence: float = 0.0
     target: int | None = None
     target_confidence: float = 0.0
+    read: Read | None = None
+    read_confidence: float = 0.0
+    move: Move | None = None
+    move_confidence: float = 0.0
 
 
 class Sorter(Protocol):
     async def sort(
-        self, state: dict[str, str], requests: int = 0
+        self, state: dict[str, str], requests: int = 0, ask: Ask = "plain"
     ) -> Sorted | DecisionFailure: ...
 
 
@@ -79,9 +90,24 @@ def sorter_state(
     return state
 
 
+def sorter_state_of(agent_last: str, phrase: str) -> dict[str, str]:
+    return {"последняя фраза агента": agent_last, "фраза пользователя": phrase}
+
+
 def sorter_body(
-    prompt: SorterPrompt, state: dict[str, str], model: str, requests: int = 0
+    prompt: SorterPrompt,
+    state: dict[str, str],
+    model: str,
+    requests: int = 0,
+    ask: Ask = "plain",
 ) -> dict[str, Any]:
+    if ask == "stream":
+        stream = {
+            "type": "choice",
+            "instructions": prompt.stream_instructions,
+            "criteria": {name: prompt.stream_criteria[name] for name in MOVES},
+        }
+        return {"model": model, "state": state, "questions": {"stream": stream}}
     questions: dict[str, Any] = {
         "kind": {
             "type": "choice",
@@ -89,6 +115,12 @@ def sorter_body(
             "criteria": {name: prompt.criteria[name] for name in KINDS},
         },
     }
+    if ask == "read":
+        questions["read"] = {
+            "type": "choice",
+            "instructions": prompt.read_instructions,
+            "criteria": {name: prompt.read_criteria[name] for name in READS},
+        }
     if requests >= 1:
         questions["relation"] = {
             "type": "choice",
@@ -128,15 +160,27 @@ def _pick(
     return picked, confidence
 
 
-def read_sort(data: object, ms: int, requests: int = 0) -> Sorted | DecisionFailure:
+def read_sort(
+    data: object, ms: int, requests: int = 0, ask: Ask = "plain"
+) -> Sorted | DecisionFailure:
     failure = DecisionFailure("bad_answer", ms)
     answers = data.get("answers") if isinstance(data, dict) else None
     if not isinstance(answers, dict):
         return failure
+    if ask == "stream":
+        move = _pick(answers, "stream", MOVES)
+        if move is None:
+            return failure
+        return Sorted(None, 0.0, ms, move=cast(Move, move[0]), move_confidence=move[1])
     kind = _pick(answers, "kind", KINDS)
     if kind is None:
         return failure
     result = Sorted(cast(Kind, kind[0]), kind[1], ms)
+    if ask == "read":
+        read = _pick(answers, "read", READS)
+        if read is None:
+            return failure
+        result = replace(result, read=cast(Read, read[0]), read_confidence=read[1])
     if requests >= 1:
         relation = _pick(answers, "relation", RELATIONS)
         answer = _pick(answers, "answer", REPLIES)

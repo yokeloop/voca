@@ -5,6 +5,8 @@ import pytest
 from voca.config import DecisionConfig
 from voca.conversation.verdict import (
     KINDS,
+    MOVES,
+    READS,
     RELATIONS,
     REPLIES,
     DecisionFailure,
@@ -14,6 +16,7 @@ from voca.conversation.verdict import (
     read_sort,
     sorter_body,
     sorter_state,
+    sorter_state_of,
 )
 
 SORTER = SorterPrompt(
@@ -29,6 +32,10 @@ SORTER = SorterPrompt(
     target_instructions="К какому запросу?",
     target_request="только к запросу {n}",
     target_unclear="непонятно",
+    read_instructions="Просит зачитать?",
+    read_criteria={name: f"зачитать {name}" for name in READS},
+    stream_instructions="Что отвечает на запрос?",
+    stream_criteria={name: f"ход {name}" for name in MOVES},
 )
 NOISE = Sorted("noise", 0.9, 30)
 REPLY = Sorted("reply", 0.9, 30)
@@ -110,6 +117,75 @@ def test_sorter_body_two_requests() -> None:
             "unclear": "непонятно",
         },
     }
+
+
+def test_sorter_body_read() -> None:
+    state = sorter_state_of("Hermes просит разрешения.", "Зачитай.")
+    assert state == {
+        "последняя фраза агента": "Hermes просит разрешения.",
+        "фраза пользователя": "Зачитай.",
+    }
+    body = sorter_body(SORTER, state, "d1-2B", ask="read")
+    assert list(body["questions"]) == ["kind", "read"]
+    assert body["questions"]["read"] == {
+        "type": "choice",
+        "instructions": "Просит зачитать?",
+        "criteria": {"read": "зачитать read", "other": "зачитать other"},
+    }
+    assert sorter_body(SORTER, state, "d1-2B", ask="plain") == sorter_body(
+        SORTER, state, "d1-2B"
+    )
+
+
+def test_sorter_body_stream() -> None:
+    state = sorter_state_of("Разрешить?", "Да.")
+    body = sorter_body(SORTER, state, "d1-2B", ask="stream")
+    assert body == {
+        "model": "d1-2B",
+        "state": state,
+        "questions": {
+            "stream": {
+                "type": "choice",
+                "instructions": "Что отвечает на запрос?",
+                "criteria": {name: f"ход {name}" for name in MOVES},
+            }
+        },
+    }
+    assert list(body["questions"]["stream"]["criteria"]) == list(MOVES)
+
+
+def choice(name: Any, confidence: Any = 0.7) -> Any:
+    return {"type": "choice", "choice": name, "confidence": confidence}
+
+
+def test_read_sort_read() -> None:
+    data = sort_answer("reply", 0.9)
+    data["answers"]["read"] = choice("read", 0.8)
+    assert read_sort(data, 40, ask="read") == Sorted(
+        "reply", 0.9, 40, read="read", read_confidence=0.8
+    )
+    assert read_sort(sort_answer("reply"), 40, ask="read") == DecisionFailure(
+        "bad_answer", 40
+    )
+    data["answers"]["read"] = choice("approve")
+    assert read_sort(data, 40, ask="read") == DecisionFailure("bad_answer", 40)
+
+
+def test_read_sort_stream() -> None:
+    data = {"answers": {"stream": choice("next", 0.6)}}
+    assert read_sort(data, 40, ask="stream") == Sorted(
+        None, 0.0, 40, move="next", move_confidence=0.6
+    )
+    assert read_sort(sort_answer(), 40, ask="stream") == DecisionFailure(
+        "bad_answer", 40
+    )
+    bad = {"answers": {"stream": choice("maybe")}}
+    assert read_sort(bad, 40, ask="stream") == DecisionFailure("bad_answer", 40)
+
+
+def test_drop_keeps_stream_answer() -> None:
+    moved = Sorted(None, 0.0, 30, move="other", move_confidence=0.9)
+    assert not drop("Угу.", moved, SORTER, speaking=True)
 
 
 def test_sorter_state_requests() -> None:

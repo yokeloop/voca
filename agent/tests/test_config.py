@@ -5,6 +5,7 @@ import pytest
 
 from voca.config import Settings, default_root
 from voca.conversation.approval_judge import Rules
+from voca.conversation.approval_stream import Thresholds
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "config.example.toml"
 
@@ -216,6 +217,7 @@ def test_decision_defaults() -> None:
     assert decision.model == "d1-2B"
     assert decision.timeout_s == 1.5
     assert decision.rules() == Rules(0.45, 0.50, 0.50, 0.45, 2)
+    assert decision.thresholds() == Thresholds(0.45, 0.50, 0.50)
     prompt = decision.sorter_prompt()
     texts = [
         prompt.relation_instructions,
@@ -229,6 +231,18 @@ def test_decision_defaults() -> None:
     assert all(text.strip() for text in texts)
     assert set(prompt.relation_criteria) == {"answers", "asks", "other"}
     assert set(prompt.answer_criteria) == {"approve", "deny"}
+    assert prompt.read_instructions == decision.sorter_read_instructions
+    assert set(prompt.read_criteria) == {"read", "other"}
+    assert prompt.stream_instructions == decision.sorter_stream_instructions
+    assert set(prompt.stream_criteria) == {
+        "approve",
+        "deny",
+        "next",
+        "repeat",
+        "ask",
+        "exit",
+        "other",
+    }
 
 
 def test_decision_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -239,6 +253,7 @@ def test_decision_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     assert decision.url == "http://127.0.0.1:9999"
     assert decision.enabled is False
     assert decision.rules().high == 0.9
+    assert decision.thresholds().high == 0.9
 
 
 @pytest.mark.parametrize(
@@ -251,6 +266,13 @@ def test_decision_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
         ),
         '[decision.sorter_answer_criteria]\napprove = " "\ndeny = "d"\n',
         '[decision]\nsorter_target_request = "запрос"\n',
+        '[decision.sorter_read_criteria]\nread = "r"\n',
+        '[decision.sorter_read_criteria]\nread = "r"\nother = " "\n',
+        (
+            '[decision.sorter_stream_criteria]\napprove = "a"\ndeny = "d"\n'
+            'next = "n"\nrepeat = "r"\nask = "q"\nother = "o"\n'
+        ),
+        '[decision]\nsorter_stream_instructions = ""\n',
         "[decision]\nthreshold_high = 0\n",
         "[decision]\nthreshold_deny = 1.5\n",
         "[decision]\nclarify_limit = -1\n",

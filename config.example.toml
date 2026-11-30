@@ -141,6 +141,12 @@ sorter_target_instructions = "Ассистент ждёт ответа на не
 sorter_target_request = "только к запросу {n}"
 # The criterion «no single request» of the target question.
 sorter_target_unclear = "к нескольким запросам, ни к одному или непонятно"
+# The question asked in the conversation while requests wait: does the reply ask to read the notifications;
+# the criteria are [decision.sorter_read_criteria].
+sorter_read_instructions = "Ассистент сообщил пользователю, что Hermes просит разрешения, и зачитывает запросы только по просьбе. Просит ли пользователь этой фразой зачитать уведомления?"
+# The question asked in the notification stream after a request is read: what the reply answers;
+# the criteria are [decision.sorter_stream_criteria].
+sorter_stream_instructions = "Ассистент зачитал пользователю запрос Hermes на разрешение действия и спросил «Разрешить?». Что пользователь отвечает этой фразой?"
 # The judge's confidence (kind × relation × answer, × target with two or more requests) needed to approve
 # a request of this danger level.
 threshold_low = 0.45
@@ -166,3 +172,18 @@ other = "не о запросе: другая тема, просьба или р
 # Exactly these two.
 approve = "подтверждает: разрешает выполнить команду"
 deny = "отклоняет: запрещает выполнять команду"
+
+[decision.sorter_read_criteria]
+# Exactly these two; read opens the notification stream.
+read = "просит зачитать уведомления или запросы Hermes, спрашивает, что просит Hermes: «зачитай уведомления», «что там просит Hermes?», «давай, зачитай»"
+other = "говорит о другом: обычная реплика, вопрос или просьба не о запросах Hermes"
+
+[decision.sorter_stream_criteria]
+# Exactly these seven.
+approve = "разрешает: да, давай, разрешаю, подтверждаю"
+deny = "запрещает: нет, не надо, отклони"
+next = "просит пропустить этот запрос и перейти к следующему"
+repeat = "просит повторить запрос"
+ask = "спрашивает о запросе: что именно будет сделано, зачем, опасно ли"
+exit = "просит закончить с запросами и вернуться к разговору"
+other = "говорит о другом и не отвечает на запрос"
