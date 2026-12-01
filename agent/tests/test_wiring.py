@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from livekit.agents import tts
+from livekit.agents import AgentServer, tts
 from livekit.plugins import silero
 
 from voca.app.wiring import (
@@ -152,6 +152,7 @@ def test_server_options() -> None:
     assert options.ws_url == "ws://127.0.0.1:7880"
     assert options.initialize_process_timeout == 60.0
     assert options.drain_timeout == 5
+    assert options.agent_name == "voca"
 
 
 def test_run_stops_without_instructions(
@@ -194,6 +195,39 @@ def test_run_stops_on_newer_session_store(
     err = capsys.readouterr().err
     assert "хранилище сессии не открыто" in err
     assert str(store) in err
+
+
+def test_run_registers_dispatch_check(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    started: list[Any] = []
+    checked: list[Settings] = []
+
+    async def check_room(settings: Settings) -> None:
+        checked.append(settings)
+
+    instructions = tmp_path / "instructions"
+    shutil.copytree(
+        Path(__file__).resolve().parents[2] / "instructions.example", instructions
+    )
+    monkeypatch.setenv("VOCA_INSTRUCTIONS_DIR", str(instructions))
+    monkeypatch.setenv("VOCA_SESSION__PATH", str(tmp_path / "sessions.sqlite3"))
+    monkeypatch.setenv("LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE", "0")
+    monkeypatch.setattr("sys.argv", ["voca"])
+    monkeypatch.setattr("voca.app.worker.cli.run_app", started.append)
+    run("start", [])
+    assert len(started) == 1
+    server = started[0]
+    assert isinstance(server, AgentServer)
+    monkeypatch.setattr("voca.app.dispatch.check_room", check_room)
+
+    async def main() -> None:
+        server.emit("worker_registered", "W", None)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+    asyncio.run(main())
+    assert len(checked) == 1
 
 
 def test_make_llm_sampling() -> None:
