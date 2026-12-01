@@ -10,7 +10,7 @@ run_dir="$VOCA_ROOT/.local/run"
 
 for name in "$@"; do
   pid_file="$run_dir/$name.pid"
-  if "$VOCA_ROOT/scripts/run.sh" --unit "$name"; then
+  if "$VOCA_ROOT/scripts/run.sh" --unit "$name" 2>/dev/null; then
     main="$(systemctl --user show -p MainPID --value "voca-$name.service")"
     if ! { [ -f "$pid_file" ] && pid="$(cat "$pid_file")" && [ "$pid" != "$main" ] && kill -0 "$pid" 2>/dev/null; }; then
       systemctl --user stop "voca-$name.service"
