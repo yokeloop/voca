@@ -7,11 +7,15 @@ Hermes. This file is the working contract for agents and contributors.
 ## Layout
 
 - `agent/` — the Python package `voca` (uv project, Python 3.13). `voca web`
-  serves the page, `GET /healthz`, `POST /api/token` and `/api/models`
+  serves the page, `GET /healthz`, `POST /api/token` (a token that dispatches the agent `voca`) and `/api/models`
   («Model memory», README 1.4); `voca models` is the model unload and load CLI.
   `voca agent {dev|start|console}` runs the LiveKit worker: `app/worker.py`
-  (prewarm, entrypoint, `WorkerOptions`), `app/wiring.py` (the plugins,
-  `PreparedTTS`, `build_session`, `SpeechLanguageClient`), `conversation/`
+  (prewarm, entrypoint, `WorkerOptions` with `agent_name` `voca`, run as an
+  `AgentServer` with a `worker_registered` handler), `app/dispatch.py` (on every
+  worker registration: a `user-*` in the room `voca` and no agent →
+  `create_dispatch`, unless a `voca` dispatch younger than 10 s is pending),
+  `app/wiring.py` (the plugins, `PreparedTTS`, `build_session`,
+  `SpeechLanguageClient`), `conversation/`
   (`VocaAgent`: the tool-call markup filter in `llm_node`, the forced `delegate`/`steer_task` on an explicit request in `llm_node`, the `delegate`,
   `list_tasks`, `list_notifications`, `cancel_task`, `steer_task`, `unload_models` and `load_models`
   tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record, after `[agent].event_silence_s` of silence or at the end of the agent's answer), the notice of approval requests as a fixed phrase in the event speech and the reminder before the expiry, the notification stream in `on_user_turn_completed` (opened by the sorter's `read` answer, the requests read by a template, the answers by the `stream` question, thresholds by danger, 0.5 s of silence before the answer to Hermes, a question answered by a side call of the main model outside the session, the exit words), the fixed phrase after a button, the cut of claims about requests in `llm_node`, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
