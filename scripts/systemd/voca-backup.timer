@@ -1,0 +1,9 @@
+[Unit]
+Description=VOCA daily backup of ~/.voca
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
