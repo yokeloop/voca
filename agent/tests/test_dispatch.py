@@ -7,6 +7,7 @@ from livekit import api
 
 from voca.app.dispatch import (
     MAX_ROUNDS,
+    WINDOW_S,
     Decision,
     Member,
     Pending,
@@ -18,6 +19,7 @@ from voca.app.dispatch import (
 NOW = 1_800_000_000.0
 USER = Member("user-phone", agent=False)
 AGENT = Member("agent-AJ_1", agent=True)
+STALE = Member("agent-AJ_old", agent=False)
 
 
 def test_only_agent() -> None:
@@ -70,7 +72,7 @@ def participants(*members: Member) -> api.ListParticipantsResponse:
             api.ParticipantInfo(
                 identity=member.identity,
                 kind=api.ParticipantInfo.Kind.AGENT
-                if member.agent
+                if member.identity.startswith("agent-")
                 else api.ParticipantInfo.Kind.STANDARD,
             )
             for member in members
@@ -101,14 +103,17 @@ class FakeRoom:
 
 
 class FakeDispatch:
-    def __init__(self, answers: list[list[api.AgentDispatch]]) -> None:
+    def __init__(self, answers: list[list[api.AgentDispatch] | Exception]) -> None:
         self.answers = answers
         self.listed: list[str] = []
         self.created: list[api.CreateAgentDispatchRequest] = []
 
     async def list_dispatch(self, room_name: str) -> list[api.AgentDispatch]:
         self.listed.append(room_name)
-        return self.answers[len(self.listed) - 1]
+        answer = self.answers[len(self.listed) - 1]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
 
     async def create_dispatch(
         self, req: api.CreateAgentDispatchRequest
@@ -121,19 +126,23 @@ class FakeLiveKit:
     def __init__(
         self,
         rooms: list[api.ListParticipantsResponse | Exception],
-        dispatches: list[list[api.AgentDispatch]],
+        dispatches: list[list[api.AgentDispatch] | Exception],
     ) -> None:
         self.room = FakeRoom(rooms)
         self.agent_dispatch = FakeDispatch(dispatches)
 
 
-def ensure(lk: FakeLiveKit) -> list[float]:
+def ensure(
+    lk: FakeLiveKit, live: frozenset[str] = frozenset({AGENT.identity})
+) -> list[float]:
     slept: list[float] = []
 
     async def sleep(seconds: float) -> None:
         slept.append(seconds)
 
-    asyncio.run(ensure_agent(cast(Any, lk), sleep=sleep, clock=lambda: NOW))
+    asyncio.run(
+        ensure_agent(cast(Any, lk), lambda: live, sleep=sleep, clock=lambda: NOW)
+    )
     return slept
 
 
@@ -180,3 +189,38 @@ def test_ensure_gives_up_after_rounds() -> None:
     assert len(lk.room.calls) == MAX_ROUNDS == 3
     assert len(slept) == 2
     assert lk.agent_dispatch.created == []
+
+
+def unavailable() -> api.TwirpError:
+    return api.TwirpError("unavailable", "no response from servers", status=503)
+
+
+def test_ensure_stale_agent_creates() -> None:
+    lk = FakeLiveKit([participants(USER, STALE)], [[dispatch(24.0)]])
+    assert ensure(lk, frozenset()) == []
+    assert len(lk.agent_dispatch.created) == 1
+
+
+def test_ensure_live_agent_nothing() -> None:
+    lk = FakeLiveKit([participants(USER, AGENT)], [[]])
+    assert ensure(lk, frozenset({AGENT.identity})) == []
+    assert lk.agent_dispatch.created == []
+
+
+def test_ensure_retries_after_error() -> None:
+    lk = FakeLiveKit([participants(USER), participants(USER)], [unavailable(), []])
+    assert ensure(lk) == [WINDOW_S]
+    assert len(lk.room.calls) == 2
+    assert len(lk.agent_dispatch.created) == 1
+
+
+def test_ensure_errors_every_round(caplog: pytest.LogCaptureFixture) -> None:
+    lk = FakeLiveKit(
+        [participants(USER)] * MAX_ROUNDS, [unavailable() for _ in range(MAX_ROUNDS)]
+    )
+    with caplog.at_level("INFO", logger="voca.dispatch"):
+        assert ensure(lk) == [WINDOW_S] * (MAX_ROUNDS - 1)
+    assert len(lk.room.calls) == MAX_ROUNDS
+    assert lk.agent_dispatch.created == []
+    failed = [r for r in caplog.records if "unavailable" in r.getMessage()]
+    assert len(failed) == MAX_ROUNDS
