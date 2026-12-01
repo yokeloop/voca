@@ -57,7 +57,7 @@ Hermes. This file is the working contract for agents and contributors.
   environment (`bench/README.md`).
 - `scripts/` — the stand: `up.sh`, `down.sh`, `run.sh` (the table of
   services), `systemd.sh` and `systemd/` (the unit template `voca.service.in`
-  and `voca.target`), `fetch.sh`, `env.sh`, `decision.sh`, the
+  and `voca.target`), `update.sh`, `fetch.sh`, `env.sh`, `decision.sh`, the
   `SHA256SUMS` of every download, the audio.cpp `server.json` and
   `server-tts.json` templates, the voice samples in `voices/` and
   `llm-profiles/`, one llama-server model profile per file.
@@ -319,6 +319,23 @@ scripts/systemd.sh install "$tmp"
 systemd-analyze --user verify "$tmp"/voca-*.service "$tmp"/voca.target   # no output
 rm -rf "$tmp"
 ```
+
+`scripts/update.sh` updates the stand in the clone whose units are installed.
+It refuses, before any write, on a branch other than `main`, on a dirty tree
+(untracked files count) and when `run.sh --unit` does not find this clone's
+unit for one of the seven services. It then runs `git fetch origin main`,
+`git merge --ff-only origin/main`, the build of README 1.1
+(`uv sync --locked`, `pnpm --dir web install --frozen-lockfile`,
+`pnpm --dir web build`) and `scripts/fetch.sh --check`, and runs
+`scripts/systemd.sh install` when `scripts/systemd/` or `scripts/systemd.sh`
+changed between the old and the new SHA. A failure before the restart runs
+`git reset --keep` to the old SHA, reinstalls the units when they were
+reinstalled, builds again and exits 1. It then runs `systemctl --user restart
+voca.target` and checks each service in order: `run.sh --wait`, `ActiveState`
+`active` and a `MainPID` other than `0` and the one before the restart; the
+first failure prints the service and its `journalctl` tail and exits 1 without
+a rollback. Last it runs `scripts/check-rtc.sh`, whose exit code is the result.
+It does not touch `~/.voca`. A host check, not a CI check.
 
 `scripts/audiocpp.sh [audio|tts] [--check]` runs one of two audio.cpp
 processes (no mode: `audio`). `audio` renders `scripts/server.json` into

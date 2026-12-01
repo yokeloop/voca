@@ -522,6 +522,20 @@ Without linger the user's units start only at login, so after a reboot nobody lo
 
 **Logs.** `journalctl --user -u voca-<service>`; journald rotates them. The old `.local/logs/*.log` are not deleted and grow only on the direct path. livekit-server logs at `info`.
 
+**Update.** After a merge into `main`, in the clone whose units are installed (the one that ran `scripts/systemd.sh install`):
+
+```sh
+scripts/update.sh
+```
+
+It fast-forwards `main` to `origin/main`, builds as in [1.1](#11-agent), checks the downloads, reinstalls the units when their template changed, restarts `voca.target` and checks every service's health and `scripts/check-rtc.sh`. It refuses on a dirty tree, on a branch other than `main` and in a clone whose units are not installed (`scripts/systemd.sh install`). A failure before the restart returns the clone to the previous SHA and builds it again; the services keep running. After the restart the agent comes back to the open page by itself, see [1.2](#12-product-pipeline) «Agent restart».
+
+The script does not read `~/.voca`. Compare it with the samples and carry over the differences yourself:
+
+```sh
+diff -r instructions.example ~/.voca/instructions; diff config.example.toml ~/.voca/config.toml
+```
+
 **Boot before the tailnet.** `voca web` listens on the tailnet address from `.env`; until that address exists the unit fails and is restarted every 5 s.
 
 **Data.** `~/.voca` holds `instructions/`, `config.toml`, `sessions.sqlite3`, `tasks.sqlite3`, `memory.md` and `memory.state.json`. Neither the scripts nor the units write there; only the agent does. The growth of `events.jsonl` is in 1.1 «Events».
