@@ -32,7 +32,12 @@ def run(
     if backup_dir is not None:
         env["VOCA_BACKUP_DIR"] = str(backup_dir)
     return subprocess.run(
-        [str(script), *args], check=False, env=env, capture_output=True, text=True
+        [str(script), *args],
+        check=False,
+        cwd=home.parent,
+        env=env,
+        capture_output=True,
+        text=True,
     )
 
 
