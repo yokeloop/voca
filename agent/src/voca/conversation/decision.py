@@ -4,6 +4,7 @@ import time
 import httpx
 
 from voca.conversation.verdict import (
+    Ask,
     DecisionFailure,
     Sorted,
     SorterPrompt,
@@ -29,7 +30,7 @@ class DecisionClient:
         self.sorter_timeout_s = sorter_timeout_s
 
     async def sort(
-        self, state: dict[str, str], requests: int = 0
+        self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         if self.client is None or self.sorter is None:
             return DecisionFailure("disabled", 0)
@@ -40,7 +41,7 @@ class DecisionClient:
             async with asyncio.timeout(self.sorter_timeout_s):
                 response = await self.client.post(
                     PATH,
-                    json=sorter_body(self.sorter, state, self.model, requests),
+                    json=sorter_body(self.sorter, state, self.model, ask),
                     timeout=self.sorter_timeout_s,
                 )
                 response.raise_for_status()
@@ -56,7 +57,7 @@ class DecisionClient:
         ms = round((time.monotonic() - started) * 1000)
         if reason is not None:
             return DecisionFailure(reason, ms)
-        return read_sort(data, ms, requests)
+        return read_sort(data, ms, ask)
 
     async def aclose(self) -> None:
         if self.client is not None:

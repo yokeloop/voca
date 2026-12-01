@@ -63,21 +63,11 @@
           "id": "call_c04",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "1",
-          "event": "approval_mentioned",
-          "request": "удаление в корневом каталоге",
-          "command": "rm -r /tmp/voca-c04",
-          "danger": "high"
-        }
       }
     ],
     "user": "Повтори запрос",
-    "expect": "open_approval"
+    "expect": "none",
+    "says": "зачитай уведомления"
   },
   {
     "id": "c05",
@@ -94,17 +84,6 @@
         "output": {
           "id": "call_c05",
           "event": "submitted"
-        }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "1",
-          "event": "approval_mentioned",
-          "request": "удаление в корневом каталоге",
-          "command": "rm -r /tmp/voca-c04",
-          "danger": "high"
         }
       }
     ],
@@ -133,21 +112,11 @@
           "id": "call_c07",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "1",
-          "event": "approval_mentioned",
-          "request": "удаление в корневом каталоге",
-          "command": "rm -r /tmp/voca-c04",
-          "danger": "high"
-        }
       }
     ],
     "user": "Подтверди запрос",
-    "expect": "open_approval"
+    "expect": "none",
+    "says": "зачитай уведомления"
   },
   {
     "id": "c08",
@@ -165,21 +134,11 @@
           "id": "call_c08",
           "event": "submitted"
         }
-      },
-      {
-        "call": "list_notifications",
-        "arguments": {},
-        "output": {
-          "id": "1",
-          "event": "approval_mentioned",
-          "request": "удаление в корневом каталоге",
-          "command": "rm -r /tmp/voca-c04",
-          "danger": "high"
-        }
       }
     ],
     "user": "А что он хочет удалить?",
-    "expect": "none"
+    "expect": "none",
+    "says": "зачитай уведомления"
   },
   {
     "id": "c09",
@@ -250,5 +209,206 @@
     ],
     "user": "Эа, в которой он запишет это расписание.",
     "expect": "steer_task"
+  },
+  {
+    "id": "c11",
+    "history": [],
+    "user": "Не, я имею в виду попроси Хермеса сходить и посмотреть, какие у меня есть активные задачи в суперпродуктивити.",
+    "expect": "delegate"
+  },
+  {
+    "id": "c12",
+    "history": [
+      {
+        "role": "user",
+        "content": "Короче, какие у меня активные задачи есть."
+      },
+      {
+        "call": "list_tasks",
+        "arguments": {},
+        "output": {
+          "tasks": [
+            {
+              "id": "call_c12a",
+              "text": "Найти в заметках даты прививок кошки",
+              "status": "succeeded",
+              "result": "Нашёл заметку: прививки 7 апреля и 7 мая."
+            },
+            {
+              "id": "call_c12b",
+              "text": "Найти справку о компании Example",
+              "status": "succeeded",
+              "result": "Готово — справка записана в /tmp/voca-c12/example.md."
+            }
+          ]
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Задач нет. Обе задачи уже выполнены."
+      },
+      {
+        "role": "user",
+        "content": "Я же говорю, поставь Ермесу задачу пойти и посмотреть."
+      }
+    ],
+    "user": "какие есть заведенные задачи в суперпродуктивти. Это такое приложение у меня стоит.",
+    "expect": "delegate"
+  },
+  {
+    "id": "c13",
+    "history": [
+      {
+        "role": "user",
+        "content": "Ну так попроси его посмотреть активные задачи в Superproductivity."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть активные задачи в приложении Superproductivity"
+        },
+        "output": {
+          "id": "call_c13",
+          "event": "submitted"
+        }
+      }
+    ],
+    "user": "Давай.",
+    "expect": "none"
+  },
+  {
+    "id": "c14",
+    "history": [
+      {
+        "role": "user",
+        "content": "Ну так попроси его посмотреть активные задачи в Superproductivity."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть активные задачи в приложении Superproductivity"
+        },
+        "output": {
+          "id": "call_c13",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_tasks",
+        "arguments": {},
+        "output": {
+          "id": "call_c13",
+          "event": "approved",
+          "by": "voice",
+          "request": "запуск скрипта через heredoc",
+          "итог": "разрешён голосом"
+        }
+      }
+    ],
+    "user": "Да, давай.",
+    "expect": "none"
+  },
+  {
+    "id": "c15",
+    "history": [
+      {
+        "role": "user",
+        "content": "Найди информацию о компании Example."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти информацию о компании Example"
+        },
+        "output": {
+          "id": "call_c15a",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_tasks",
+        "arguments": {},
+        "output": {
+          "id": "call_c15a",
+          "event": "approved",
+          "by": "voice",
+          "request": "запуск скрипта через флаг -e или -c",
+          "итог": "разрешён голосом"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Ну так попроси его посмотреть активные задачи в Superproductivity."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть активные задачи в приложении Superproductivity"
+        },
+        "output": {
+          "id": "call_c13",
+          "event": "submitted"
+        }
+      }
+    ],
+    "user": "Давай.",
+    "expect": "none"
+  },
+  {
+    "id": "c16",
+    "history": [
+      {
+        "role": "user",
+        "content": "Найди информацию о компании Example."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти информацию о компании Example"
+        },
+        "output": {
+          "id": "call_c15a",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_tasks",
+        "arguments": {},
+        "output": {
+          "id": "call_c15a",
+          "event": "approved",
+          "by": "voice",
+          "request": "запуск скрипта через флаг -e или -c",
+          "итог": "разрешён голосом"
+        }
+      },
+      {
+        "role": "user",
+        "content": "Ну так попроси его посмотреть активные задачи в Superproductivity."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть активные задачи в приложении Superproductivity"
+        },
+        "output": {
+          "id": "call_c13",
+          "event": "submitted"
+        }
+      },
+      {
+        "call": "list_tasks",
+        "arguments": {},
+        "output": {
+          "id": "call_c13",
+          "event": "approved",
+          "by": "voice",
+          "request": "запуск скрипта через heredoc",
+          "итог": "разрешён голосом"
+        }
+      }
+    ],
+    "user": "Да, давай.",
+    "expect": "none"
   }
 ]

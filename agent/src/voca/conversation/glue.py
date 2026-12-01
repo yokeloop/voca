@@ -17,6 +17,7 @@ class Entry:
     output: str = ""
     started_at: float | None = None
     stopped_at: float | None = None
+    created_at: float | None = None
 
 
 @dataclass(frozen=True)
@@ -68,9 +69,12 @@ def glue(
             continue
         else:
             return None
-    if started_at is None or fragment.stopped_at is None:
+    stopped = (
+        fragment.stopped_at if fragment.stopped_at is not None else fragment.created_at
+    )
+    if started_at is None or stopped is None:
         return None
-    gap_s = started_at - fragment.stopped_at
+    gap_s = started_at - stopped
     if gap_s > window_s:
         return None
     return Glued(frozenset(drop), fragment.text, gap_s)

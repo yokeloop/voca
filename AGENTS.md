@@ -12,13 +12,13 @@ Hermes. This file is the working contract for agents and contributors.
   `voca agent {dev|start|console}` runs the LiveKit worker: `app/worker.py`
   (prewarm, entrypoint, `WorkerOptions`), `app/wiring.py` (the plugins,
   `PreparedTTS`, `build_session`, `SpeechLanguageClient`), `conversation/`
-  (`VocaAgent`: the tool-call markup filter in `llm_node`, the `delegate`,
-  `list_tasks`, `list_notifications`, `cancel_task`, `steer_task`, `open_approval`, `unload_models` and `load_models`
-  tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record, after `[agent].event_silence_s` of silence or at the end of the agent's answer), approval requests in the event speech, `open_approval` with the mark «essence spoken», the judge of a reply while requests wait in `on_user_turn_completed` (three checks, thresholds by danger, 0.5 s of silence before the answer to Hermes), the reminder before the expiry and the short reply after a button, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
+  (`VocaAgent`: the tool-call markup filter in `llm_node`, the forced `delegate`/`steer_task` on an explicit request in `llm_node`, the `delegate`,
+  `list_tasks`, `list_notifications`, `cancel_task`, `steer_task`, `unload_models` and `load_models`
+  tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record, after `[agent].event_silence_s` of silence or at the end of the agent's answer), the notice of approval requests as a fixed phrase in the event speech and the reminder before the expiry, the notification stream in `on_user_turn_completed` (opened by the sorter's `read` answer, the requests read by a template, the answers by the `stream` question, thresholds by danger, 0.5 s of silence before the answer to Hermes, a question answered by a side call of the main model outside the session, the exit words), the fixed phrase after a button, the cut of claims about requests in `llm_node`, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
   summary and the emergency context trim in `on_user_turn_completed`, the threshold trigger `maybe_compact`,
   the idle and daily check `check_due`, failures spoken aloud;
   `instructions.py`: `InstructionLoader` with the last valid set; `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
-  `hard_limit`; `approval_judge.py`: the three checks of a reply to waiting requests — binding by content, place or none, thresholds by danger, the re-ask for `high`, the clarification limit (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `relation`, `answer`, `target` and the noise rule `drop` (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
+  `hard_limit`; `approval_stream.py`: the notification stream — the queue, the phrases and the read template, the exit words, the side-call prompt, the guard of an answer (exit and next words in short phrases, questions, deny markers), the step of an answer by thresholds of danger, the re-ask for `high` (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `read`, `stream` and the noise rule `drop` (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `explicit.py`: the explicit request to delegate — a verb and Hermes or the agent within three words, the tool it forces (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
   prompt; `memory_keeper.py`: the memory extraction every `every_turns` user turns — the turn count, the batch from the archive, the operations applied, the over-limit retry, the file and cursor writes, `memory_updated`/`memory_failed`; `summarizer.py`: the call to `[compression.model]` and `[memory.model]`), `clientio/`
   (the `voca.cards` and `voca.history` channels, the `tasks` list on join, `actions.py`: the page's RPC), `telemetry/` (`.local/events.jsonl`), `session/`
   (`SessionStore`: the session snapshot and the archive in one SQLite file,
@@ -33,11 +33,11 @@ Hermes. This file is the working contract for agents and contributors.
   `model.py`: the names, the state, the parsers, the `Models` port — pure), `config.py` (`Settings`: the
   environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
-  filter, LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
+  filter, the cut of claims about approval requests and of task ids `call_…` (`claims.py`), LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
   `“”›` → `»`), numbers as words; stress (`stress.py`) and the first fragment
   (`fragments.py`) are bench only.
-  `markup`, `numbers`, `prepare`, `conversation/context`,
-  `conversation/compaction`, `conversation/memory`, `conversation/approval_judge`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/instructions`, `session/model`, `models/model`,
+  `markup`, `claims`, `numbers`, `prepare`, `conversation/context`,
+  `conversation/compaction`, `conversation/memory`, `conversation/approval_stream`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/explicit`, `conversation/instructions`, `session/model`, `models/model`,
   `delegation/model`, `delegation/ports`, `delegation/service`,
   `delegation/events` and `delegation/danger` are pure
   modules, which
@@ -154,28 +154,31 @@ a section) are no longer read.
 - `[delegation]` — the task file, the run deadline, `approval_timeout_s`
   (300: Hermes `approvals.timeout` of the `voca` profile) and
   `approval_reminder_s` (60: the reminder before the expiry; 0 — off).
-- `[decision]` — the decision model of the reply sorter and the approval
-  judge: `enabled` (true; false — nothing is approved or denied by voice, the
+- `[decision]` — the decision model of the reply sorter and the notification
+  stream: `enabled` (true; false — nothing is approved or denied by voice, the
   buttons answer), `url` (`http://127.0.0.1:8086`, env `VOCA_DECISION__URL`,
   set by `scripts/env.sh`), `model` (`d1-2B`), `timeout_s` (1.5, the HTTP
   timeout); the sorter questions `sorter_instructions` and `sorter_criteria`
-  (exactly `noise`, `reply`), `sorter_relation_instructions` and
-  `sorter_relation_criteria` (exactly `answers`, `asks`, `other`),
-  `sorter_answer_instructions` and `sorter_answer_criteria` (exactly
-  `approve`, `deny`), `sorter_target_instructions`, `sorter_target_request`
-  (with `{n}`) and `sorter_target_unclear`; `threshold_low`,
-  `threshold_medium`, `threshold_high` (0.45, 0.50, 0.50: the judge's
-  confidence needed to approve a request of that danger level; high 0.50
-  after the VOCA-48 stand: short «Да.» 0.51–0.54), `threshold_deny` (0.45)
-  and `clarify_limit` (2: clarifications in a row);
+  (exactly `noise`, `reply`), `sorter_read_instructions` and
+  `sorter_read_criteria` (exactly `read`, `other`: asked while requests wait),
+  `sorter_stream_instructions` and `sorter_stream_criteria` (exactly
+  `approve`, `deny`, `next`, `repeat`, `ask`, `exit`, `other`: asked in the
+  stream); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
+  0.59: the confidence of an `approve` or `deny` answer in the stream needed
+  to act on a request of that danger level);
   `sorter_timeout_s` (0.3); `sorter_keep_words` (single words; a reply with
   one of them is never noise; the default includes the stop commands), `sorter_max_words` (4: only a reply of at most
   this many words is dropped as noise), `sorter_min_words` (2: when the sorter
   fails while the agent speaks, a reply with fewer words and no keep word is
-  dropped). Empty texts, a missing or an unknown criterion and a
-  `sorter_target_request` without `{n}` are refused. The question texts live
-  here; the one-turn records the agent gives the main model are code
-  constants. The model file is not here: `VOCA_DECISION_MODEL` for
+  dropped). Empty texts and a missing or an unknown criterion are refused.
+  The keys removed in VOCA-61 — `sorter_relation_instructions`,
+  `sorter_relation_criteria`, `sorter_answer_instructions`,
+  `sorter_answer_criteria`, `sorter_target_instructions`,
+  `sorter_target_request`, `sorter_target_unclear`, `threshold_deny` and
+  `clarify_limit` — are unknown keys now: a config that still has them is
+  refused until they are deleted. The question texts live
+  here; the phrases of the notification stream and the one-turn record about
+  results the agent gives the main model are code constants. The model file is not here: `VOCA_DECISION_MODEL` for
   `scripts/decision.sh`.
 - `[models]` — model unload and load (README 1.4): `root` (default: the clone
   the package runs from; env `VOCA_MODELS__ROOT`; `scripts/up.sh`,
@@ -305,7 +308,7 @@ port `VOCA_DECISION_PORT` (8086) is free; with `--check` it stops there.
 Otherwise it `exec`s llama-server with `--alias d1-2B`, `127.0.0.1:8086`,
 `-c 2048`, `--parallel 1`, `-t $VOCA_DECISION_THREADS` (4), `-ngl
 $VOCA_DECISION_NGL` (99: the GPU; `0` runs it on the CPU) and `--cache-ram
-256`. The agent calls `POST /v1/systemone` for the reply sorter and the approval judge.
+256`. The agent calls `POST /v1/systemone` for the reply sorter and the notification stream.
 
 `scripts/llama.sh [--check]` sources the profile
 `scripts/llm-profiles/$VOCA_LLM_PROFILE.sh` (README 0.3.1), which sets `model`
@@ -382,7 +385,7 @@ classes come from `livekit-api` in the `agent/` environment.
   started, its outcome comes as a `task` message. The answer is `{"ok": true}` or `{"ok": false,
   "error"}`; an invalid payload gives «неверный запрос». The agent answers a
   request only when `request_id` matches the waiting one, puts a fact into the model's
-  context, and the main model says one short phrase about the press in the
+  context, and the agent says the fixed phrase «Разрешил.» or «Отклонил.» in the
   event speech.
 - The agent sends a JSON `history` message on the text stream topic
   `voca.history` to one participant (`destination_identities`):

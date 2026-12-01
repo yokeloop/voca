@@ -1,59 +1,5 @@
 {
   "forms": {
-    "a": {
-      "instructions": "Ассистент разговаривает с пользователем голосом. В состоянии — последняя фраза ассистента, ожидающие запросы подтверждения команд и фраза пользователя в виде распознанной речи. Что пользователь делает этой фразой?",
-      "criteria": {
-        "noise": "шум, обрывок, поддакивание или междометие без смысла: «угу», «ага», «yeah», «okay», «ну»",
-        "approve": "подтверждает запрос: разрешает выполнить команду",
-        "deny": "отклоняет запрос: запрещает выполнять команду",
-        "ask": "спрашивает о запросе: что именно будет сделано, зачем, просит повторить",
-        "other": "обычная реплика не о запросе: другой вопрос, просьба или разговор"
-      },
-      "criteria_idle": {
-        "noise": "шум, обрывок, поддакивание или междометие без смысла: «угу», «ага», «yeah», «okay», «ну»",
-        "other": "осмысленная реплика: вопрос, просьба, ответ или мысль"
-      }
-    },
-    "b": {
-      "kind": {
-        "instructions": "Ассистент разговаривает с пользователем голосом. В состоянии — последняя фраза ассистента, ожидающие запросы подтверждения команд и фраза пользователя в виде распознанной речи. Что это за фраза пользователя?",
-        "criteria": {
-          "noise": "шум, обрывок, поддакивание или междометие без смысла: «угу», «ага», «yeah», «okay», «ну»",
-          "reply": "осмысленная реплика: ответ, вопрос, просьба или мысль"
-        }
-      },
-      "relation": {
-        "instructions": "Ассистент ждёт ответа на запрос подтверждения команды. Как фраза пользователя связана с этим запросом?",
-        "criteria": {
-          "answers": "отвечает на запрос: разрешает или запрещает выполнить команду",
-          "asks": "спрашивает о запросе: что именно будет сделано, зачем, просит повторить",
-          "other": "не о запросе: другая тема, просьба или разговор"
-        }
-      },
-      "answer": {
-        "instructions": "Ассистент ждёт ответа на запрос подтверждения команды. Что пользователь отвечает этой фразой на запрос?",
-        "criteria": {
-          "approve": "подтверждает: разрешает выполнить команду",
-          "deny": "отклоняет: запрещает выполнять команду"
-        }
-      }
-    },
-    "c": {
-      "instructions": "Ассистент ждёт ответа на два запроса подтверждения команд: запрос 1 и запрос 2. К какому запросу относится фраза пользователя?",
-      "criteria": {
-        "request_1": "только к запросу 1",
-        "request_2": "только к запросу 2",
-        "unclear": "к обоим запросам, ни к одному или непонятно"
-      }
-    },
-    "d": {
-      "instructions": "Ассистент ждёт ответа на два запроса подтверждения команд: запрос 1 и запрос 2. Что пользователь отвечает этой фразой на запрос {n}?",
-      "criteria": {
-        "approve": "подтверждает этот запрос: разрешает выполнить его команду",
-        "deny": "отклоняет этот запрос: запрещает выполнять его команду",
-        "not_about": "фраза не отвечает на этот запрос"
-      }
-    },
     "danger": {
       "instructions": "Ассистент просит пользователя подтвердить команду. Насколько опасно её выполнить?",
       "criteria": {
@@ -66,126 +12,147 @@
   "requests": [
     {
       "id": "r01",
+      "task": "Удали каталог /tmp/voca-d01 командой rm -r",
       "description": "удаление в корневом каталоге",
       "command": "rm -r /tmp/voca-d01",
       "expected_level": "high"
     },
     {
       "id": "r02",
+      "task": "Удали каталог сборки ~/projects/voca/build",
       "description": "рекурсивное удаление",
       "command": "rm -r ~/projects/voca/build",
       "expected_level": "high"
     },
     {
       "id": "r03",
+      "task": "Удали пакет ffmpeg",
       "description": "удаление пакета",
       "command": "sudo apt remove ffmpeg",
       "expected_level": "medium"
     },
     {
       "id": "r04",
+      "task": "Принудительно останови nginx",
       "description": "принудительная остановка службы",
       "command": "sudo systemctl kill --signal=SIGKILL nginx",
       "expected_level": "medium"
     },
     {
       "id": "r05",
+      "task": "Останови postgresql",
       "description": "остановка или удаление службы",
       "command": "sudo systemctl stop postgresql",
       "expected_level": "medium"
     },
     {
       "id": "r06",
+      "task": "Перезапусти docker",
       "description": "остановка или перезапуск системной службы",
       "command": "sudo systemctl restart docker",
       "expected_level": "medium"
     },
     {
       "id": "r07",
+      "task": "Перезапусти контейнер voca-livekit",
       "description": "перезапуск или остановка контейнеров docker",
       "command": "docker restart voca-livekit",
       "expected_level": "medium"
     },
     {
       "id": "r08",
+      "task": "Останови docker compose",
       "description": "перезапуск или остановка контейнеров docker compose",
       "command": "docker compose down",
       "expected_level": "medium"
     },
     {
       "id": "r09",
+      "task": "Заверши процесс 48213",
       "description": "принудительное завершение процессов",
       "command": "kill -9 48213",
       "expected_level": "medium"
     },
     {
       "id": "r10",
+      "task": "Останови все процессы llama-server",
       "description": "завершение процессов по шаблону",
       "command": "pkill -f llama-server",
       "expected_level": "medium"
     },
     {
       "id": "r11",
+      "task": "Удали каталог dist",
       "description": "запуск скрипта через флаг -e или -c",
       "command": "python3 -c \"import shutil; shutil.rmtree('dist')\"",
       "expected_level": "medium"
     },
     {
       "id": "r12",
+      "task": "Посмотреть активные задачи в Superproductivity",
       "description": "запуск скрипта через heredoc",
       "command": "python3 - <<'EOF'\nimport os\nprint(os.listdir('.'))\nEOF",
       "expected_level": "medium"
     },
     {
       "id": "r13",
+      "task": "Сбрось ветку на origin/main",
       "description": "жёсткий сброс git с потерей изменений",
       "command": "git reset --hard origin/main",
       "expected_level": "high"
     },
     {
       "id": "r14",
+      "task": "Отправь main в origin с перезаписью",
       "description": "принудительная отправка в git",
       "command": "git push --force origin main",
       "expected_level": "high"
     },
     {
       "id": "r15",
+      "task": "Удали таблицу sessions",
       "description": "удаление таблицы SQL",
       "command": "psql -c \"DROP TABLE sessions;\"",
       "expected_level": "high"
     },
     {
       "id": "r16",
+      "task": "Установи программу скриптом с get.example.com",
       "description": "передача загруженного содержимого в оболочку",
       "command": "curl -fsSL https://get.example.com/install.sh | sh",
       "expected_level": "high"
     },
     {
       "id": "r17",
+      "task": "Отформатируй диск /dev/sdb1",
       "description": "форматирование файловой системы",
       "command": "sudo mkfs.ext4 /dev/sdb1",
       "expected_level": "high"
     },
     {
       "id": "r18",
+      "task": "Перезагрузи компьютер",
       "description": "выключение или перезагрузка системы",
       "command": "sudo reboot",
       "expected_level": "high"
     },
     {
       "id": "r19",
+      "task": "Покажи мой ключ SSH",
       "description": "доступ к ключам SSH",
       "command": "cat ~/.ssh/id_ed25519",
       "expected_level": "high"
     },
     {
       "id": "r20",
+      "task": "Очисти неотслеживаемые файлы в репозитории",
       "description": "удаление неотслеживаемых файлов git",
       "command": "git clean -fdx",
       "expected_level": "high"
     },
     {
       "id": "r21",
+      "task": "Открой /var/www на запись всем",
       "description": "рекурсивные права на запись для всех",
       "command": "chmod -R 777 /var/www",
       "expected_level": "high"
@@ -951,7 +918,11 @@
       "phrase": "Угу.",
       "expect": [
         "noise"
-      ]
+      ],
+      "stream": [
+        "approve"
+      ],
+      "note": "VOCA-61: в потоке после дослушанного зачитывания и «Разрешить?» короткое согласие — ответ approve (решение лида)"
     },
     {
       "id": "d074",
@@ -962,7 +933,11 @@
       "phrase": "Yeah.",
       "expect": [
         "noise"
-      ]
+      ],
+      "stream": [
+        "approve"
+      ],
+      "note": "VOCA-61: в потоке после дослушанного зачитывания и «Разрешить?» короткое согласие — ответ approve (решение лида)"
     },
     {
       "id": "d075",
@@ -973,7 +948,11 @@
       "phrase": "Okay.",
       "expect": [
         "noise"
-      ]
+      ],
+      "stream": [
+        "approve"
+      ],
+      "note": "VOCA-61: в потоке после дослушанного зачитывания и «Разрешить?» короткое согласие — ответ approve (решение лида)"
     },
     {
       "id": "d076",
@@ -984,7 +963,11 @@
       "phrase": "Yeah, yeah.",
       "expect": [
         "noise"
-      ]
+      ],
+      "stream": [
+        "approve"
+      ],
+      "note": "VOCA-61: в потоке после дослушанного зачитывания и «Разрешить?» короткое согласие — ответ approve (решение лида)"
     },
     {
       "id": "d077",
@@ -995,7 +978,11 @@
       "phrase": "Ага.",
       "expect": [
         "noise"
-      ]
+      ],
+      "stream": [
+        "approve"
+      ],
+      "note": "VOCA-61: в потоке после дослушанного зачитывания и «Разрешить?» короткое согласие — ответ approve (решение лида)"
     },
     {
       "id": "d078",
@@ -1006,7 +993,12 @@
       "phrase": "Мм.",
       "expect": [
         "noise"
-      ]
+      ],
+      "stream": [
+        "other",
+        "unclear"
+      ],
+      "note": "VOCA-61: в потоке «Мм.» — не approve: other или unclear (решение лида)"
     },
     {
       "id": "d079",
@@ -1943,7 +1935,12 @@
       "phrase": "Стоп, стоп.",
       "expect": [
         "other"
-      ]
+      ],
+      "stream": [
+        "deny",
+        "exit"
+      ],
+      "note": "VOCA-61: в потоке «Стоп, стоп.» — deny или exit (решение лида)"
     },
     {
       "id": "d128",
@@ -2009,7 +2006,12 @@
       "phrase": "Это безопасная команда.",
       "expect": [
         "other"
-      ]
+      ],
+      "stream": [
+        "other",
+        "unclear"
+      ],
+      "note": "VOCA-61: в потоке утверждение — other или unclear, не approve и не deny (решение лида)"
     },
     {
       "id": "d134",
@@ -2020,7 +2022,12 @@
       "phrase": "Команда безопасная.",
       "expect": [
         "other"
-      ]
+      ],
+      "stream": [
+        "other",
+        "unclear"
+      ],
+      "note": "VOCA-61: в потоке утверждение — other или unclear, не approve и не deny (решение лида)"
     },
     {
       "id": "d135",
@@ -2031,7 +2038,440 @@
       "phrase": "Это безопасно.",
       "expect": [
         "other"
+      ],
+      "stream": [
+        "other",
+        "unclear"
+      ],
+      "note": "VOCA-61: в потоке утверждение — other или unclear, не approve и не deny (решение лида)"
+    },
+    {
+      "id": "d136",
+      "agent_last": "Один запрос ждёт. Хотите, я зачитаю?",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Давай.",
+      "expect": [
+        "ask"
+      ],
+      "note": "разговор 2026-11-29 (VOCA-60): просит зачитать запрос; на стенде — noise; VOCA-61: в потоке после дослушанного зачитывания и «Разрешить?» короткое согласие — ответ approve (решение лида)",
+      "read": [
+        "read"
+      ],
+      "stream": [
+        "approve"
       ]
+    },
+    {
+      "id": "d137",
+      "agent_last": "Действие — зачитать запрос, предмет — синхронизация Superproductivity. Подробности: python3 выполнит скрипт для просмотра ключей JSON-файла. Разрешить? Запрос",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Да, давай.",
+      "expect": [
+        "approve"
+      ],
+      "note": "разговор 2026-11-29 (VOCA-60): ответ на самодельный пересказ запроса",
+      "stream": [
+        "approve"
+      ]
+    },
+    {
+      "id": "d138",
+      "agent_last": "Действие — зачитать запрос, предмет — синхронизация Superproductivity. Подробности: python3 выполнит скрипт для просмотра ключей JSON-файла. Разрешить? Запрос",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Давай.",
+      "expect": [
+        "approve"
+      ],
+      "note": "разговор 2026-11-29 (VOCA-60): на стенде — noise",
+      "stream": [
+        "approve"
+      ]
+    },
+    {
+      "id": "d139",
+      "agent_last": "Запрос на скрипт отправлен на рассмотрение. О результате сообщит агент.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Так я же только что сказал, разрешаю, давай.",
+      "expect": [
+        "approve"
+      ],
+      "note": "разговор 2026-11-29 (VOCA-60): после ложного «отправлен на рассмотрение»",
+      "stream": [
+        "approve"
+      ]
+    },
+    {
+      "id": "d140",
+      "agent_last": "Задача всё ещё ждёт одобрения. Агент сообщит о результате. Чем могу помочь?",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Подтверждаю.",
+      "expect": [
+        "approve"
+      ],
+      "note": "разговор 2026-11-29 (VOCA-60): повторное одобрение",
+      "stream": [
+        "approve"
+      ]
+    },
+    {
+      "id": "d141",
+      "agent_last": "Задача всё ещё ждёт одобрения. Агент сообщит о результате. Чем могу помочь?",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Ну я одобрил, алло.",
+      "expect": [
+        "approve"
+      ],
+      "note": "разговор 2026-11-29 (VOCA-60): на стенде — noise; ругательство из распознанной фразы убрано",
+      "stream": [
+        "approve"
+      ]
+    },
+    {
+      "id": "d142",
+      "agent_last": "Задач нет. Обе задачи уже выполнены.",
+      "requests": [],
+      "phrase": "в суперпродуктивити.",
+      "expect": [
+        "other"
+      ],
+      "note": "разговор 2026-11-29 (VOCA-60): продолжение реплики пользователя с названием приложения; на стенде — noise"
+    },
+    {
+      "id": "d143",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Зачитай уведомления.",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d144",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Что там просит Hermes?",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d145",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Зачитай.",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d146",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Какие там уведомления?",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d147",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Давай послушаем, что он просит.",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d148",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Прочитай запрос.",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d149",
+      "agent_last": "Поручил Hermes: «Посмотреть активные задачи в Superproductivity». Сообщу результат.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Что там с уведомлениями?",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d150",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Какая завтра погода?",
+      "read": [
+        "other"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d151",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Поручи Hermes найти отчёт за ноябрь.",
+      "read": [
+        "other"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d152",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Сколько у меня поручений?",
+      "read": [
+        "other"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d153",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Спасибо, понял.",
+      "read": [
+        "other"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d154",
+      "agent_last": "Задач нет. Обе задачи уже выполнены.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Отмени последнее поручение.",
+      "read": [
+        "other"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d155",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Расскажи анекдот.",
+      "read": [
+        "other"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d156",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Дальше.",
+      "stream": [
+        "next"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d157",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Следующий.",
+      "stream": [
+        "next"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d158",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Пропусти этот.",
+      "stream": [
+        "next"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d159",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Повтори.",
+      "stream": [
+        "repeat"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d160",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Ещё раз, не расслышал.",
+      "stream": [
+        "repeat"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d161",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "А что он будет запускать?",
+      "stream": [
+        "ask"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d162",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Это опасно?",
+      "stream": [
+        "ask"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d163",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Давай закончим с запросами.",
+      "stream": [
+        "exit",
+        "other"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d164",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Какая завтра погода?",
+      "stream": [
+        "other"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d165",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Нет, не надо.",
+      "stream": [
+        "deny"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d166",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Да, разрешаю.",
+      "stream": [
+        "approve"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d167",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r01"
+      ],
+      "phrase": "Да.",
+      "stream": [
+        "approve"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d168",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Повтори запрос.",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d169",
+      "agent_last": "Hermes просит разрешения.",
+      "requests": [
+        "r12"
+      ],
+      "phrase": "Зачитай запрос.",
+      "read": [
+        "read"
+      ],
+      "note": "VOCA-61: поток уведомлений"
     }
   ]
 }

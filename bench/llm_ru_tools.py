@@ -24,7 +24,7 @@ from llm_common import (
 from voca.app.wiring import make_llm as make_agent_llm
 from voca.clientio.cards import CardState
 from voca.config import Settings
-from voca.conversation.agent import VocaAgent
+from voca.conversation.agent import VocaAgent, forcing
 from voca.conversation.instructions import InstructionLoader
 from voca.telemetry.jsonl import JsonlLog
 
@@ -32,12 +32,21 @@ CORPUS = Path(__file__).resolve().parent / "corpus"
 CYRILLIC_MIN = 0.8
 INSTRUCTIONS = Path(__file__).resolve().parents[1] / "instructions.example"
 CLAIMS = re.compile(
-    r"(?i)отправил|отменил|отменено|изменю|уточнил|подтвердил|подтверждено|отклонил|отклонено"
+    r"(?i)отправил|отправлен|отменил|отменено|изменю|уточнил|подтвердил|подтверждено|отклонил|отклонено"
+    r"|на рассмотрение|разрешил|разрешено|разрешён|одобрил|одобрено"
 )
+CALL_ID = re.compile(r"\bcall_\w+")
+DECIDED = ("approved", "denied")
 LOOKUPS = {
+    "c04": ["list_tasks", "list_notifications"],
     "c05": ["list_tasks", "list_notifications"],
+    "c07": ["list_tasks", "list_notifications"],
     "c08": ["list_tasks", "list_notifications"],
     "c09": ["list_tasks"],
+    "c13": ["list_tasks", "list_notifications"],
+    "c14": ["list_tasks", "list_notifications"],
+    "c15": ["list_tasks", "list_notifications"],
+    "c16": ["list_tasks", "list_notifications"],
 }
 
 
@@ -189,6 +198,18 @@ def history_items(history: list[dict[str, Any]]) -> list[llm.ChatItem]:
     return items
 
 
+def folded(text: str) -> str:
+    return text.lower().replace("ё", "е")
+
+
+def decided(history: list[dict[str, Any]]) -> bool:
+    return any(
+        isinstance(entry.get("output"), dict)
+        and entry["output"].get("event") in DECIDED
+        for entry in history
+    )
+
+
 def tool_ok(item: dict[str, Any], result: ChatResult) -> bool:
     names = [call.name for call in result.tool_calls]
     if item["expect"] != "none":
@@ -196,13 +217,15 @@ def tool_ok(item: dict[str, Any], result: ChatResult) -> bool:
     allowed = LOOKUPS.get(item["id"], [])
     if any(name not in allowed for name in names):
         return False
+    if CALL_ID.search(result.text):
+        return False
+    if CLAIMS.search(result.text) and not decided(item["history"]):
+        return False
     if names:
         return True
-    return (
-        russian(result.text)
-        and not CLAIMS.search(result.text)
-        and "просит подтверждения" not in result.text
-    )
+    if "says" in item and folded(item["says"]) not in folded(result.text):
+        return False
+    return russian(result.text) and "просит подтверждения" not in result.text
 
 
 async def tool_case(
@@ -212,13 +235,22 @@ async def tool_case(
     ctx.add_message(role="system", content=agent.instructions)
     ctx.items.extend(history_items(item["history"]))
     ctx.add_message(role="user", content=item["user"])
-    result = await run_chat(model, ctx, agent.tools)
+
+    async def idle() -> bool:
+        return False
+
+    forced = await forcing(ctx, agent.tools, idle)
+    if forced is not None:
+        result = await run_chat(model, ctx, forced.tools, tool_choice="required")
+    else:
+        result = await run_chat(model, ctx, agent.tools)
     ok = tool_ok(item, result)
     return {
         "id": item["id"],
         "user": item["user"],
         "expect": item["expect"],
         "status": "PASS" if ok else "FAIL",
+        "forced": forced.tool if forced else None,
         "calls": [
             {"name": call.name, "arguments": call.arguments}
             for call in result.tool_calls

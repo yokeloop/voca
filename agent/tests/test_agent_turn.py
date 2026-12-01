@@ -25,7 +25,7 @@ from voca.conversation.compaction import Limits, estimate
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.memory import HEADER
 from voca.conversation.summarizer import Failure, Summarizer, Summary
-from voca.conversation.verdict import DecisionFailure, Sorted, SorterPrompt
+from voca.conversation.verdict import Ask, DecisionFailure, Sorted, SorterPrompt
 from voca.telemetry.jsonl import JsonlLog
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "instructions.example"
@@ -40,13 +40,13 @@ class FakeSorter:
         self.script = script or {}
         self.failure = failure
         self.seen: list[dict[str, str]] = []
-        self.counts: list[int] = []
+        self.asks: list[Ask] = []
 
     async def sort(
-        self, state: dict[str, str], requests: int = 0
+        self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         self.seen.append(state)
-        self.counts.append(requests)
+        self.asks.append(ask)
         found = self.script.get(state["фраза пользователя"])
         return found if found is not None else DecisionFailure(self.failure, 300)
 
@@ -1206,7 +1206,7 @@ def test_sorter_two_options_without_requests(tmp_path: Path) -> None:
         await agent.on_user_turn_completed(llm.ChatContext.empty(), message)
 
     asyncio.run(main())
-    assert sorter.counts == [0, 0]
+    assert sorter.asks == ["plain", "plain"]
 
 
 def test_sorter_none_is_passthrough(tmp_path: Path) -> None:
@@ -1325,6 +1325,34 @@ def test_hook_glues_short_noise_continuation(tmp_path: Path) -> None:
     asyncio.run(main())
     assert message.text_content == "Попроси Гермеса создать папку отчёты"
     assert kinds_of(events, "glue")[0]["removed"] == 2
+    assert sorter.seen == []
+
+
+def test_hook_glues_tail_without_speech_times(tmp_path: Path) -> None:
+    sorter = FakeSorter({"в суперпродуктивити.": NOISE})
+    agent, events = sorter_agent(tmp_path, sorter)
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(role="assistant", content="Здравствуйте.", created_at=99.0)
+    ctx.add_message(
+        role="user",
+        content="Попроси Хермеса посмотреть активные задачи",
+        id="fragment",
+        created_at=100.0,
+    )
+    message = llm.ChatMessage(
+        role="user", content=["в суперпродуктивити."], created_at=101.0
+    )
+
+    async def main() -> None:
+        await agent.update_chat_ctx(ctx)
+        await agent.on_user_turn_completed(agent.chat_ctx.copy(), message)
+
+    asyncio.run(main())
+    assert (
+        message.text_content
+        == "Попроси Хермеса посмотреть активные задачи в суперпродуктивити."
+    )
+    assert len(kinds_of(events, "glue")) == 1
     assert sorter.seen == []
 
 

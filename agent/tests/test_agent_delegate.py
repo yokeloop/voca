@@ -23,7 +23,6 @@ from voca.conversation import agent as agent_module
 from voca.conversation.agent import (
     EVENT_PROMPT,
     EVENT_SILENCE_S,
-    REQUEST_PROMPT,
     SPEECH_LIMIT,
     UNHEARD_RETRY_S,
     VocaAgent,
@@ -37,7 +36,7 @@ from voca.conversation.agent import (
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.summarizer import Failure, Summarizer, Summary
-from voca.conversation.verdict import DecisionFailure, Sorted
+from voca.conversation.verdict import Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import OutcomeUnknown, Rejected, RunState
@@ -582,7 +581,7 @@ def test_delegate_final_wait_bounded(
 
 class NoiseSorter:
     async def sort(
-        self, state: dict[str, str], requests: int = 0
+        self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         return Sorted("noise", 0.9, 10)
 
@@ -1211,10 +1210,7 @@ def test_cancelled_idle_keeps_delivery(tmp_path: Path) -> None:
         await until(
             lambda: (
                 stand.repo.tasks["b"].delivered_at is not None
-                and any(
-                    event.tool_call_id == "c" and event.state == EventState.MENTIONED
-                    for event in stand.repo.events.values()
-                )
+                and ("say", "Hermes просит разрешения.") in session.events
             )
         )
         await stand.agent.stop_delegation()
@@ -1587,9 +1583,12 @@ def test_request_joins_waiting_reply(tmp_path: Path) -> None:
         await until(lambda: stand.repo.tasks["a"].delivered_at is not None)
         assert len(session.replies) == 1
         record = session.replies[0][0]
-        assert record.index(REQUEST_PROMPT) < record.index(EVENT_PROMPT)
-        assert '"requests": [{"id": "2"' in record
+        assert record.startswith(EVENT_PROMPT)
+        assert '"requests"' not in record
         assert '"events": [{"id": "1"' in record
+        spoken = [event for event in session.events if event[0] in ("say", "reply")]
+        assert spoken[0] == ("say", "Hermes просит разрешения.")
+        assert spoken[1][0] == "reply"
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
