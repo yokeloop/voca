@@ -538,7 +538,7 @@ diff -r instructions.example ~/.voca/instructions; diff config.example.toml ~/.v
 
 **Boot before the tailnet.** `voca web` listens on the tailnet address from `.env`; until that address exists the unit fails and is restarted every 5 s.
 
-**Data.** `~/.voca` holds `instructions/`, `config.toml`, `sessions.sqlite3`, `tasks.sqlite3`, `memory.md` and `memory.state.json`. Neither the scripts nor the units write there; only the agent does. The growth of `events.jsonl` is in 1.1 «Events».
+**Data.** `~/.voca` holds `instructions/`, `config.toml`, `sessions.sqlite3`, `tasks.sqlite3`, `memory.md` and `memory.state.json`. Neither the scripts nor the units write there; only the agent does. `scripts/backup.sh` only reads it, and SQLite may create a `-shm` and an empty `-wal` next to a database (see Backup). The growth of `events.jsonl` is in 1.1 «Events».
 
 **Access risks.** `/api/token` and `/api/models/*` have no authorisation and are open to the whole tailnet; livekit-server runs with the built-in keys `devkey`/`secret`. Only the tailnet limits access.
 
