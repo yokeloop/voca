@@ -73,6 +73,7 @@ From the repository root:
 (cd agent && uv run --offline --no-sync ruff format --check src tests ../bench)
 (cd agent && uv run --offline --no-sync ruff check src tests ../bench)
 (cd agent && uv run --offline --no-sync mypy)
+sqlite3 --version
 (cd agent && uv run --offline --no-sync pytest -q)
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web format:check
@@ -82,6 +83,8 @@ pnpm --dir web build
 bash -n scripts/*.sh scripts/llm-profiles/*.sh
 git diff --check
 ```
+
+`scripts/backup.sh` and `agent/tests/test_backup.py` need the `sqlite3` CLI.
 
 The tests need no network, no models and no livekit-server. CI runs exactly
 these commands and never starts the stand. `scripts/fetch.sh --check` checks the
