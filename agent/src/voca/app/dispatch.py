@@ -2,11 +2,12 @@ import asyncio
 import logging
 import math
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
 from typing import Literal
 
 from livekit import api
+from livekit.agents import AgentServer
 
 from voca.config import Settings
 
@@ -65,6 +66,7 @@ def age_seconds(created_at: int, now: float) -> float:
 
 async def ensure_agent(
     lk: api.LiveKitAPI,
+    live: Callable[[], Collection[str]],
     *,
     sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     clock: Callable[[], float] = time.time,
@@ -74,14 +76,22 @@ async def ensure_agent(
             response = await lk.room.list_participants(
                 api.ListParticipantsRequest(room=ROOM)
             )
+            listed = await lk.agent_dispatch.list_dispatch(ROOM)
         except api.TwirpError as error:
-            if error.code != "not_found":
-                raise
-            log.info("dispatch check: room %s absent", ROOM)
-            return
-        listed = await lk.agent_dispatch.list_dispatch(ROOM)
+            if error.code == "not_found":
+                log.info("dispatch check: room %s absent", ROOM)
+                return
+            log.warning("dispatch check: round=%d failed: %s", round_no, error)
+            if round_no == MAX_ROUNDS:
+                return
+            await sleep(WINDOW_S)
+            continue
+        alive = live()
         members = [
-            Member(p.identity, p.kind == api.ParticipantInfo.Kind.AGENT)
+            Member(
+                p.identity,
+                p.kind == api.ParticipantInfo.Kind.AGENT and p.identity in alive,
+            )
             for p in response.participants
         ]
         now = clock()
@@ -120,21 +130,26 @@ async def ensure_agent(
         await sleep(decision.wait_s)
 
 
-async def check_room(settings: Settings) -> None:
+async def check_room(settings: Settings, live: Callable[[], Collection[str]]) -> None:
     try:
         async with api.LiveKitAPI(
             settings.livekit_url, settings.livekit_api_key, settings.livekit_api_secret
         ) as lk:
-            await ensure_agent(lk)
+            await ensure_agent(lk, live)
     except Exception:
         log.exception("dispatch check failed")
 
 
-def on_registered(settings: Settings) -> Callable[[str, object], None]:
+def on_registered(
+    settings: Settings, server: AgentServer
+) -> Callable[[str, object], None]:
     tasks: set[asyncio.Task[None]] = set()
 
+    def live() -> set[str]:
+        return {job.accept_arguments.identity for job in server.active_jobs}
+
     def handler(worker_id: str, server_info: object) -> None:
-        task = asyncio.get_running_loop().create_task(check_room(settings))
+        task = asyncio.get_running_loop().create_task(check_room(settings, live))
         tasks.add(task)
         task.add_done_callback(tasks.discard)
 

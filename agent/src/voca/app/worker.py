@@ -360,5 +360,5 @@ def run(mode: str, rest: list[str]) -> None:
     os.environ.setdefault("LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE", "0")
     sys.argv = [sys.argv[0], mode, *rest]
     server = AgentServer.from_server_options(server_options(settings))
-    server.on("worker_registered", on_registered(settings))
+    server.on("worker_registered", on_registered(settings, server))
     cli.run_app(server)
