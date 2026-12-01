@@ -92,7 +92,6 @@ main() {
 
   scripts/check-rtc.sh || fail "check-rtc.sh не прошёл: сервисы перезапущены на $new, проверьте маршрут (README 0.1)"
   echo "стенд обновлён до $new"
-  echo "страницу переподключите вручную: «Отключиться», до 20 с, «Подключиться» (README 1.2 «Agent restart»)"
 }
 
 main "$@"

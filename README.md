@@ -528,7 +528,7 @@ Without linger the user's units start only at login, so after a reboot nobody lo
 scripts/update.sh
 ```
 
-It fast-forwards `main` to `origin/main`, builds as in [1.1](#11-agent), checks the downloads, reinstalls the units when their template changed, restarts `voca.target` and checks every service's health and `scripts/check-rtc.sh`. It refuses on a dirty tree, on a branch other than `main` and in a clone whose units are not installed (`scripts/systemd.sh install`). A failure before the restart returns the clone to the previous SHA and builds it again; the services keep running. After the update reconnect the page by hand, see [1.2](#12-product-pipeline) «Agent restart».
+It fast-forwards `main` to `origin/main`, builds as in [1.1](#11-agent), checks the downloads, reinstalls the units when their template changed, restarts `voca.target` and checks every service's health and `scripts/check-rtc.sh`. It refuses on a dirty tree, on a branch other than `main` and in a clone whose units are not installed (`scripts/systemd.sh install`). A failure before the restart returns the clone to the previous SHA and builds it again; the services keep running. After the restart the agent comes back to the open page by itself, see [1.2](#12-product-pipeline) «Agent restart».
 
 The script does not read `~/.voca`. Compare it with the samples and carry over the differences yourself:
 
