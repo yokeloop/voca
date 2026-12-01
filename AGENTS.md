@@ -51,11 +51,13 @@ Hermes. This file is the working contract for agents and contributors.
   `web/src/models.ts`.
 - `bench/` — stand scripts and their reports; they run in the `agent/`
   environment (`bench/README.md`).
-- `scripts/` — the stand: `up.sh`, `down.sh`, `fetch.sh`, `env.sh`, `decision.sh`, the
+- `scripts/` — the stand: `up.sh`, `down.sh`, `run.sh` (the table of
+  services), `systemd.sh` and `systemd/` (the unit template `voca.service.in`
+  and `voca.target`), `fetch.sh`, `env.sh`, `decision.sh`, the
   `SHA256SUMS` of every download, the audio.cpp `server.json` and
   `server-tts.json` templates, the voice samples in `voices/` and
   `llm-profiles/`, one llama-server model profile per file.
-- `.local/` — only what VOCA itself creates: logs, pid files, the assembled
+- `.local/` — only what VOCA itself creates: logs (on the direct path only), pid files, the assembled
   `server.json` and `server-tts.json`, recordings. Never committed.
 
 ## Checks
@@ -116,6 +118,7 @@ stand's downloads; it is a stand check, not a CI check.
 | `VOCA_DECISION__URL` | `http://127.0.0.1:$VOCA_DECISION_PORT` | `[decision].url` of the agent: where it asks the decision model |
 | `VOCA_AGENT_PORT` | `8084` | Health port of the agent worker (127.0.0.1) |
 | `VOCA_STATE_DIR` | `$VOCA_ROOT/.local` | Directory of the agent's `events.jsonl` |
+| `VOCA_NO_SYSTEMD` | empty | `1` — `scripts/up.sh` starts directly through `nohup`, as `--direct`; inherited by what it starts |
 | `VOCA_HERMES_URL` | empty | Hermes API server URL for `bench/hermes_runs.py` and the agent (`voca bench delegate`, the `delegate` tool); `https://hermes-voca.priney.com` (the Hermes profile `voca`) on the stand |
 | `VOCA_HERMES_KEY` | empty | `API_SERVER_KEY` of the Hermes profile `voca`; read by `bench/hermes_runs.py` and the agent; a secret, only in `.env` |
 | `VOCA_LITELLM_KEY` | empty | LiteLLM virtual key `voca` for `https://litellm.priney.com` (the session summariser and the memory model); a secret, only in `.env` |
@@ -265,16 +268,53 @@ PyPI wheel `nvidia-nccl-cu12` 2.32.3 (`zip:`), and the server runs with
 
 ## Stand
 
-`scripts/up.sh [livekit|audio|tts|llm|decision|web|agent …]` (no arguments: all seven) checks
-every named service first and starts nothing when a check fails: the binary or
-build exists, the service is not already running, its ports are free; for
-`agent` — `agent/.venv/bin/voca` and `VOCA_AGENT_PORT`. It then starts them in
-order with logs in `.local/logs/<name>.log` and pids in
-`.local/run/<name>.pid`, and waits up to 20 s for each (120 s for `audio`,
-`tts`, `llm` and `decision`, 60 s for `agent`). `agent` runs `voca agent start`; it is ready when
+`scripts/run.sh [--check|--wait|--clean|--vars|--unit] <service> [pid]` is
+the only table of services: their checks, commands, ready URLs and timeouts.
+Without a mode it checks the service, writes its own pid to
+`.local/run/<name>.pid` and `exec`s the command (`audiocpp.sh`, `llama.sh` and
+`decision.sh` `exec` in turn, so the pid is the binary's). `--check` only
+checks; `--wait <service> [pid]` polls the ready URL every 0.5 s up to the
+service's timeout (20 s; 120 s for `audio`, `tts`, `llm` and `decision`; 60 s
+for `agent`) and stops early when the pid dies; `--clean` removes the pid file
+when its pid is dead; `--vars` prints the variables that reach the service
+(all exported `VOCA_*` but `VOCA_ROOT` and `VOCA_NO_SYSTEMD` for `web` and
+`agent`); `--unit` exits 0 when `systemctl --user show` finds
+`voca-<service>.service` loaded with this clone as `WorkingDirectory`.
+`agent` runs `voca agent start`; it is ready when
 `http://127.0.0.1:$VOCA_AGENT_PORT/` answers 200 (503 until the worker has
-registered with livekit-server). `scripts/down.sh [names…]` stops them in
-reverse order, `agent` first.
+registered with livekit-server).
+
+`scripts/up.sh [--direct] [livekit|audio|tts|llm|decision|web|agent …]` (no
+arguments: all seven) checks every named service first and starts nothing when
+a check fails: the binary or build exists, the service is not already running,
+its ports are free. It then starts them in order, each by one of two paths. When
+`run.sh --unit` finds this clone's unit, it runs `systemctl --user start
+voca-<name>.service`, which returns after the health check, and the log is
+`journalctl --user -u voca-<name>`. Before that it compares the values of the
+names from `run.sh --vars` against a clean environment (`HOME`, `PATH` and
+`scripts/env.sh`) and refuses with one line naming the differing variables,
+`.env` and `--direct`. Otherwise — and always with `--direct` or
+`VOCA_NO_SYSTEMD=1` — it starts `scripts/run.sh <name>` through `nohup` with
+the log in `.local/logs/<name>.log` and waits with `run.sh --wait`. Either way
+`run.sh` writes the pid file. `scripts/down.sh [names…]` stops them in reverse
+order, `agent` first: for a service with this clone's unit it runs `systemctl
+--user stop`, unless the pid file holds a live pid other than the unit's
+`MainPID` (a process started with `--direct`), which it stops directly, as it
+does in a clone without units.
+
+`scripts/systemd.sh install [DIR] | uninstall` renders
+`scripts/systemd/voca.service.in` into the seven `voca-<service>.service` and
+copies `voca.target`, by default into `~/.config/systemd/user` with
+`systemctl --user daemon-reload`; with `DIR` it only renders. `uninstall`
+disables and stops them and removes the files. Both refuse when the installed
+units belong to another clone (README 1.5). A host check, not a CI check:
+
+```sh
+tmp="$(mktemp -d)"
+scripts/systemd.sh install "$tmp"
+systemd-analyze --user verify "$tmp"/voca-*.service "$tmp"/voca.target   # no output
+rm -rf "$tmp"
+```
 
 `scripts/audiocpp.sh [audio|tts] [--check]` runs one of two audio.cpp
 processes (no mode: `audio`). `audio` renders `scripts/server.json` into
@@ -294,7 +334,8 @@ Otherwise it `exec`s `audiocpp_server --config <rendered> --no-ui` (README
 `scripts/server.json` and `scripts/server-tts.json` set `"ui_management": true`:
 audio.cpp then accepts an explicit `POST /v1/models/load`, which `voca models
 load asr|tts` uses; the web UI stays off (`"ui": false`, `--no-ui`). `voca models unload|load llm|decision`
-calls `scripts/down.sh` or `scripts/up.sh` for that one service (README 1.4).
+calls `scripts/down.sh` or `scripts/up.sh` for that one service (README 1.4),
+which go through `systemctl --user` when the clone's units are installed.
 
 `scripts/ruaccent-setup.sh` (bench only; the agent does not use ruaccent since
 VOCA-55) verifies the ruaccent `koziev/` files in
@@ -322,7 +363,7 @@ appended to the command. Sampling is set on the server by the profile, from
 the model card; the client sends `thinking_budget_tokens` and only the sampling
 values set in `[model]` («Agent config»).
 
-livekit-server runs as `--dev --bind 0.0.0.0 --node-ip "$VOCA_LIVEKIT_NODE_IP"`.
+livekit-server runs as `--dev --logging.level info --bind 0.0.0.0 --node-ip "$VOCA_LIVEKIT_NODE_IP"` (`scripts/run.sh`).
 
 `scripts/check-rtc.sh [page-url]` (default `http://$VOCA_WEB_HOST:$VOCA_WEB_PORT`)
 checks LiveKit signalling as a real client would. It takes a token from
@@ -369,7 +410,7 @@ classes come from `livekit-api` in the `agent/` environment.
   limit. Like `history`, it goes out when a participant connects and after
   `ctx.wait_for_participant()` for a participant that joined before the job,
   each time after `state`. When the task file does not open, the agent logs
-  `task store not opened` to `.local/logs/agent.log`, keeps running and sends
+  `task store not opened` to the worker log (`journalctl --user -u voca-agent` under the units, `.local/logs/agent.log` on the direct path), keeps running and sends
   no `tasks` message.
 - The page replaces its task block with every `tasks` message; a `task`
   message updates one card by `tool_call_id`, and a new one goes on top.

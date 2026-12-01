@@ -1,0 +1,16 @@
+[Unit]
+Description=VOCA @SVC@
+PartOf=voca.target
+After=voca-@AFTER@.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=exec
+WorkingDirectory=@VOCA_ROOT@
+ExecStart=@VOCA_ROOT@/scripts/run.sh @SVC@
+ExecStartPost=@VOCA_ROOT@/scripts/run.sh --wait @SVC@ $MAINPID
+ExecStopPost=@VOCA_ROOT@/scripts/run.sh --clean @SVC@
+Restart=always
+RestartSec=5
+TimeoutStartSec=150
+TimeoutStopSec=10

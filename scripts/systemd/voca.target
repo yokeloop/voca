@@ -1,0 +1,6 @@
+[Unit]
+Description=VOCA stand
+Wants=voca-livekit.service voca-audio.service voca-tts.service voca-llm.service voca-decision.service voca-web.service voca-agent.service
+
+[Install]
+WantedBy=default.target
