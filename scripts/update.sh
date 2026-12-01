@@ -35,7 +35,8 @@ rollback() {
 
 main() {
   local order=(livekit audio tts llm decision web agent)
-  local branch svc tool old new out units_changed=0
+  local branch svc tool old new out state pid units_changed=0
+  local -A pid_before=()
   [ "$#" -eq 0 ] || usage
   cd "$VOCA_ROOT"
 
@@ -64,6 +65,34 @@ main() {
     grep -v '^OK ' <<<"$out" >&2 || true
     rollback
   fi
+  if ! git diff --quiet "$old" HEAD -- scripts/systemd/ scripts/systemd.sh; then
+    units_changed=1
+    scripts/systemd.sh install || rollback
+  fi
+
+  for svc in "${order[@]}"; do
+    pid_before[$svc]="$(systemctl --user show -p MainPID --value "voca-$svc.service")"
+  done
+  systemctl --user restart voca.target || fail "systemctl --user restart voca.target не удался; клон уже на $new"
+
+  for svc in "${order[@]}"; do
+    state=""
+    pid=0
+    if scripts/run.sh --wait "$svc"; then
+      state="$(systemctl --user show -p ActiveState --value "voca-$svc.service")"
+      pid="$(systemctl --user show -p MainPID --value "voca-$svc.service")"
+    fi
+    if [ "$state" != active ] || [ "$pid" = 0 ] || [ "$pid" = "${pid_before[$svc]}" ]; then
+      echo "$svc не поднялся после рестарта" >&2
+      journalctl --user -u "voca-$svc.service" -n 20 --no-pager >&2 || true
+      exit 1
+    fi
+    echo "$svc up (pid $pid, был ${pid_before[$svc]})"
+  done
+
+  scripts/check-rtc.sh || fail "check-rtc.sh не прошёл: сервисы перезапущены на $new, проверьте маршрут (README 0.1)"
+  echo "стенд обновлён до $new"
+  echo "страницу переподключите вручную: «Отключиться», до 20 с, «Подключиться» (README 1.2 «Agent restart»)"
 }
 
 main "$@"
