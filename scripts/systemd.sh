@@ -26,7 +26,7 @@ case "${1:-}" in
   install)
     [ "$#" -le 2 ] || usage
     case "$VOCA_ROOT" in
-      *[[:space:]%\|\\]*) fail "VOCA_ROOT=$VOCA_ROOT: путь с пробелом, %, | или \\ не годится для unit'а" ;;
+      *[[:space:]%\|\\\&\$]*) fail "VOCA_ROOT=$VOCA_ROOT: путь с пробелом, %, |, \\, & или \$ не годится для unit'а" ;;
     esac
     [ -x "$VOCA_ROOT/scripts/run.sh" ] || fail "scripts/run.sh не исполняемый: chmod +x scripts/run.sh"
     dir="${2:-}"
