@@ -56,8 +56,9 @@ Hermes. This file is the working contract for agents and contributors.
 - `bench/` — stand scripts and their reports; they run in the `agent/`
   environment (`bench/README.md`).
 - `scripts/` — the stand: `up.sh`, `down.sh`, `run.sh` (the table of
-  services), `systemd.sh` and `systemd/` (the unit template `voca.service.in`
-  and `voca.target`), `update.sh`, `fetch.sh`, `env.sh`, `decision.sh`, the
+  services), `systemd.sh` and `systemd/` (the unit template `voca.service.in`,
+  `voca.target`, `voca-backup.service.in` and `voca-backup.timer`), `update.sh`,
+  `backup.sh` (the daily copy of `~/.voca`), `fetch.sh`, `env.sh`, `decision.sh`, the
   `SHA256SUMS` of every download, the audio.cpp `server.json` and
   `server-tts.json` templates, the voice samples in `voices/` and
   `llm-profiles/`, one llama-server model profile per file.
@@ -73,6 +74,7 @@ From the repository root:
 (cd agent && uv run --offline --no-sync ruff format --check src tests ../bench)
 (cd agent && uv run --offline --no-sync ruff check src tests ../bench)
 (cd agent && uv run --offline --no-sync mypy)
+sqlite3 --version
 (cd agent && uv run --offline --no-sync pytest -q)
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web format:check
@@ -82,6 +84,8 @@ pnpm --dir web build
 bash -n scripts/*.sh scripts/llm-profiles/*.sh
 git diff --check
 ```
+
+`scripts/backup.sh` and `agent/tests/test_backup.py` need the `sqlite3` CLI.
 
 The tests need no network, no models and no livekit-server. CI runs exactly
 these commands and never starts the stand. `scripts/fetch.sh --check` checks the
@@ -123,6 +127,7 @@ stand's downloads; it is a stand check, not a CI check.
 | `VOCA_AGENT_PORT` | `8084` | Health port of the agent worker (127.0.0.1) |
 | `VOCA_STATE_DIR` | `$VOCA_ROOT/.local` | Directory of the agent's `events.jsonl` |
 | `VOCA_NO_SYSTEMD` | empty | `1` — `scripts/up.sh` starts directly through `nohup`, as `--direct`; inherited by what it starts |
+| `VOCA_BACKUP_DIR` | empty | Directory of the copies of `~/.voca` made by `scripts/backup.sh` (absolute; 14 newest kept); empty — `backup.sh` refuses and `scripts/systemd.sh install` leaves out `voca-backup.timer`; set only in `.env` |
 | `VOCA_HERMES_URL` | empty | Hermes API server URL for `bench/hermes_runs.py` and the agent (`voca bench delegate`, the `delegate` tool); `https://hermes-voca.priney.com` (the Hermes profile `voca`) on the stand |
 | `VOCA_HERMES_KEY` | empty | `API_SERVER_KEY` of the Hermes profile `voca`; read by `bench/hermes_runs.py` and the agent; a secret, only in `.env` |
 | `VOCA_LITELLM_KEY` | empty | LiteLLM virtual key `voca` for `https://litellm.priney.com` (the session summariser and the memory model); a secret, only in `.env` |

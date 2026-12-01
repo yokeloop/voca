@@ -47,15 +47,24 @@ case "${1:-}" in
       prev="$svc"
     done
     cp "$VOCA_ROOT/scripts/systemd/voca.target" "$dir/voca.target"
+    if [ -n "${VOCA_BACKUP_DIR:-}" ]; then
+      [ -x "$VOCA_ROOT/scripts/backup.sh" ] || fail "scripts/backup.sh не исполняемый: chmod +x scripts/backup.sh"
+      sed -e "s|@VOCA_ROOT@|$VOCA_ROOT|g" "$VOCA_ROOT/scripts/systemd/voca-backup.service.in" >"$dir/voca-backup.service"
+      cp "$VOCA_ROOT/scripts/systemd/voca-backup.timer" "$dir/voca-backup.timer"
+      backup="; копия ~/.voca: voca-backup.timer, запуск: systemctl --user enable --now voca-backup.timer"
+    else
+      backup="; VOCA_BACKUP_DIR не задан — voca-backup.timer не установлен"
+    fi
     if [ -z "${2:-}" ]; then
       systemctl --user daemon-reload
     fi
-    echo "установлено в $dir: voca.target и 7 voca-<svc>.service; запуск: systemctl --user enable --now voca.target"
+    echo "установлено в $dir: voca.target и 7 voca-<svc>.service; запуск: systemctl --user enable --now voca.target$backup"
     ;;
   uninstall)
     [ "$#" -eq 1 ] || usage
     other_clone
     systemctl --user disable --now voca.target || true
+    systemctl --user disable --now voca-backup.timer || true
     for svc in "${order[@]}"; do
       systemctl --user stop "voca-$svc.service" || true
     done
@@ -63,6 +72,7 @@ case "${1:-}" in
     for svc in "${order[@]}"; do
       rm -f "$default_dir/voca-$svc.service"
     done
+    rm -f "$default_dir/voca-backup.service" "$default_dir/voca-backup.timer"
     systemctl --user daemon-reload
     ;;
   *) usage ;;

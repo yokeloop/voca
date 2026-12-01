@@ -538,9 +538,30 @@ diff -r instructions.example ~/.voca/instructions; diff config.example.toml ~/.v
 
 **Boot before the tailnet.** `voca web` listens on the tailnet address from `.env`; until that address exists the unit fails and is restarted every 5 s.
 
-**Data.** `~/.voca` holds `instructions/`, `config.toml`, `sessions.sqlite3`, `tasks.sqlite3`, `memory.md` and `memory.state.json`. Neither the scripts nor the units write there; only the agent does. The growth of `events.jsonl` is in 1.1 «Events».
+**Data.** `~/.voca` holds `instructions/`, `config.toml`, `sessions.sqlite3`, `tasks.sqlite3`, `memory.md` and `memory.state.json`. Neither the scripts nor the units write there; only the agent does. `scripts/backup.sh` only reads it, and SQLite may create a `-shm` and an empty `-wal` next to a database (see Backup). The growth of `events.jsonl` is in 1.1 «Events».
 
 **Access risks.** `/api/token` and `/api/models/*` have no authorisation and are open to the whole tailnet; livekit-server runs with the built-in keys `devkey`/`secret`. Only the tailnet limits access.
+
+**Backup.** `scripts/backup.sh` writes a copy of `~/.voca` to `$VOCA_BACKUP_DIR/<UTC stamp>/`: `sessions.sqlite3` and `tasks.sqlite3` as snapshots taken through `sqlite3 "file:…?mode=ro" .backup`, each checked with `PRAGMA integrity_check`, plus `config.toml`, `memory.md`, `memory.state.json` and `instructions/*.md`. Not copied: `*.bak*`, other `*.sqlite3`, `.local/events.jsonl` (`VOCA_STATE_DIR`). The 14 newest directories are kept. The source is always `~/.voca`. The main file and the `-wal` content of each database stay unchanged, so the copy is taken while the agent runs; reading may create a `-shm` and an empty `-wal`.
+
+```sh
+# in .env: VOCA_BACKUP_DIR="$HOME/Archive/voca/backup"
+scripts/backup.sh
+scripts/systemd.sh install
+systemctl --user enable --now voca-backup.timer
+systemctl --user list-timers voca-backup.timer
+```
+
+Without `VOCA_BACKUP_DIR` `scripts/backup.sh` refuses and `scripts/systemd.sh install` leaves out the timer. The timer fires once a day (`OnCalendar=daily`, `Persistent=true`: a missed run happens after the machine boots). Log: `journalctl --user -u voca-backup`. `scripts/systemd.sh uninstall` removes the timer too.
+
+**Restore**, by hand:
+
+1. `scripts/down.sh agent`.
+2. For each database you restore, delete its `~/.voca/<db>-wal` and `~/.voca/<db>-shm`.
+3. `cp -p` the files you need from `$VOCA_BACKUP_DIR/<stamp>/` to `~/.voca/` (`instructions/*.md` to `~/.voca/instructions/`).
+4. `scripts/up.sh agent`.
+
+Check a copy before restoring it: `sqlite3 <copy>/sessions.sqlite3 'PRAGMA integrity_check'`.
 
 ## Contributing
 
