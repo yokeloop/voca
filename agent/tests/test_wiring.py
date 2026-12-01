@@ -3,6 +3,7 @@ import json
 import math
 import shutil
 import sqlite3
+from collections.abc import Callable, Collection
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from pathlib import Path
@@ -203,7 +204,9 @@ def test_run_registers_dispatch_check(
     started: list[Any] = []
     checked: list[Settings] = []
 
-    async def check_room(settings: Settings) -> None:
+    async def check_room(
+        settings: Settings, live: Callable[[], Collection[str]]
+    ) -> None:
         checked.append(settings)
 
     instructions = tmp_path / "instructions"
