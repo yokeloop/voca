@@ -4,11 +4,11 @@ from pathlib import Path
 from aiohttp import web
 from livekit import api
 
+from voca.app.dispatch import AGENT_NAME, ROOM
 from voca.config import Settings
 from voca.models.control import ModelControl
 from voca.models.model import ModelError, Models, UnknownModel, resolve, view
 
-ROOM = "voca"
 DEVICE_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 
 
@@ -43,6 +43,11 @@ def create_app(
             api.AccessToken(settings.livekit_api_key, settings.livekit_api_secret)
             .with_identity(f"user-{device}")
             .with_grants(api.VideoGrants(room_join=True, room=ROOM))
+            .with_room_config(
+                api.RoomConfiguration(
+                    agents=[api.RoomAgentDispatch(agent_name=AGENT_NAME)]
+                )
+            )
             .to_jwt()
         )
         return web.json_response({"token": jwt, "url": settings.public_livekit_url})
