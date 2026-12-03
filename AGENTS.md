@@ -165,7 +165,7 @@ a section) are no longer read.
   `approve`, `deny`, `next`, `repeat`, `ask`, `exit`, `other`: asked in the
   stream), `sorter_route_instructions` and `sorter_route_criteria` (exactly
   `work`, `quick`, `talk`: asked with every plain and read sort),
-  `route_threshold` (0.6: the confidence of a `work` answer needed to give the
+  `route_threshold` (0.4: the confidence of a `work` answer needed to give the
   reply to Hermes in code, without the main model); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
   0.59: the confidence of an `approve` or `deny` answer in the stream needed
   to act on a request of that danger level);
