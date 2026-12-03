@@ -6,7 +6,7 @@ from typing import Any
 import httpx
 import pytest
 
-from voca.delegation.hermes import HermesBackend, map_run
+from voca.delegation.hermes import HermesBackend, map_run, question_of
 from voca.delegation.model import TaskStatus
 from voca.delegation.ports import (
     ApprovalNotActive,
@@ -211,6 +211,87 @@ def test_map_run_unknown_status() -> None:
         map_run({"run_id": "r", "status": "teleported"}, None)
 
 
+def clarify_control(question: str, choices: list[str]) -> dict[str, Any]:
+    return {
+        "kind": "clarify",
+        "prompt_id": "8a68602ace",
+        "execution_generation": 1,
+        "question": question,
+        "choices": choices,
+        "multi_select": False,
+    }
+
+
+def test_map_run_clarify_waiting_answer() -> None:
+    body = {
+        "run_id": "r",
+        "status": "running",
+        "pending_controls": [
+            clarify_control(
+                'Какой цвет выбрать: красный или синий?\nReply "skip" to skip '
+                "this question.",
+                ["красный (Recommended)", "синий"],
+            )
+        ],
+    }
+    state = map_run(body, None)
+    assert state.status == TaskStatus.WAITING_ANSWER
+    assert state.question == {
+        "request_id": "8a68602ace",
+        "execution_generation": 1,
+        "question": "Какой цвет выбрать: красный или синий?",
+        "choices": ["красный", "синий"],
+        "multi_select": False,
+    }
+
+
+def test_question_of_keeps_plain_text() -> None:
+    plain = question_of(
+        {"pending_controls": [clarify_control("Какой цвет выбрать?", [])]}
+    )
+    assert plain is not None
+    assert plain["question"] == "Какой цвет выбрать?"
+    lines = question_of(
+        {
+            "pending_controls": [
+                clarify_control(
+                    "Какой цвет выбрать?\nКрасный или синий?",
+                    ["красный (Recommended) или нет", "синий"],
+                )
+            ]
+        }
+    )
+    assert lines is not None
+    assert lines["question"] == "Какой цвет выбрать?\nКрасный или синий?"
+    assert lines["choices"] == ["красный (Recommended) или нет", "синий"]
+
+
+def test_map_run_approval_wins_over_clarify() -> None:
+    body = {
+        "run_id": "r",
+        "status": "waiting_for_approval",
+        "pending_controls": [
+            {
+                "kind": "approval",
+                "description": "rm",
+                "command": "rm -rf x",
+                "choices": ["once", "deny"],
+                "prompt_id": "a1",
+                "execution_generation": 1,
+            },
+            clarify_control("Какой цвет выбрать?", ["красный", "синий"]),
+        ],
+    }
+    state = map_run(body, None)
+    assert state.status == TaskStatus.WAITING_APPROVAL
+    assert state.question is None
+
+
+def test_map_run_running_without_clarify() -> None:
+    state = map_run({"run_id": "r", "status": "running", "pending_controls": []}, None)
+    assert state == RunState("r", TaskStatus.RUNNING)
+
+
 def test_get_run_not_found() -> None:
     client, requests = backend(reply(404, error_body("run_not_found")))
     with pytest.raises(RunNotFound):
@@ -314,6 +395,51 @@ def test_steer_responses(status: int, code: str, error: type[Exception]) -> None
     client, _ = backend(reply(status, error_body(code)))
     with pytest.raises(error):
         asyncio.run(closing(client, client.steer("run_1", "добавь b.txt")))
+
+
+QUESTION = {
+    "request_id": "p1",
+    "execution_generation": 1,
+    "question": "Какой цвет выбрать?",
+    "choices": ["красный", "синий"],
+    "multi_select": False,
+    "asked_at": 5.0,
+}
+
+
+def test_clarify_request() -> None:
+    client, requests = backend(reply(200, {"status": "resolved"}))
+    asyncio.run(closing(client, client.clarify("run_1", QUESTION, "синий")))
+    assert requests[0].method == "POST"
+    assert requests[0].url.path == "/v1/runs/run_1/clarify"
+    assert json.loads(requests[0].content) == {
+        "request_id": "p1",
+        "execution_generation": 1,
+        "answer": "синий",
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "body", "error"),
+    [
+        (200, {"status": "resolved"}, None),
+        (200, {"status": "already_resolved"}, NotSteerable),
+        (409, error_body("clarify_not_active"), NotSteerable),
+        (404, error_body("run_not_found"), RunNotFound),
+        (400, error_body("invalid_clarify"), Rejected),
+        (500, error_body("internal"), OutcomeUnknown),
+    ],
+)
+def test_clarify_responses(
+    status: int, body: dict[str, Any], error: type[Exception] | None
+) -> None:
+    client, _ = backend(reply(status, body))
+    call = closing(client, client.clarify("run_1", QUESTION, "синий"))
+    if error is None:
+        asyncio.run(call)
+        return
+    with pytest.raises(error):
+        asyncio.run(call)
 
 
 STREAM = (

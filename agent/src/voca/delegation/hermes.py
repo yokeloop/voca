@@ -27,6 +27,8 @@ TIMEOUT = httpx.Timeout(10.0, connect=3.0)
 STREAM_TIMEOUT = httpx.Timeout(10.0, connect=3.0, read=30.0)
 RUNNING = frozenset({"started", "queued", "running", "stopping"})
 APPROVAL_FIELDS = ("description", "command", "choices", "request_id")
+RECOMMENDED = " (Recommended)"
+SKIP = '"skip"'
 
 
 def approval_of(body: dict[str, Any]) -> dict[str, Any] | None:
@@ -45,10 +47,33 @@ def approval_of(body: dict[str, Any]) -> dict[str, Any] | None:
     return {key: approval[key] for key in APPROVAL_FIELDS if key in approval}
 
 
+def question_of(body: dict[str, Any]) -> dict[str, Any] | None:
+    for control in body.get("pending_controls") or []:
+        if isinstance(control, dict) and control.get("kind") == "clarify":
+            text = str(control.get("question") or "")
+            head, cut, tail = text.rpartition("\n")
+            if cut and SKIP in tail:
+                text = head
+            return {
+                "request_id": control.get("prompt_id"),
+                "execution_generation": control.get("execution_generation"),
+                "question": text.strip(),
+                "choices": [
+                    str(choice).strip().removesuffix(RECOMMENDED)
+                    for choice in control.get("choices") or []
+                ],
+                "multi_select": bool(control.get("multi_select")),
+            }
+    return None
+
+
 def map_run(body: dict[str, Any], stop_reason: str | None) -> RunState:
     run_id = str(body.get("run_id", ""))
     status = body.get("status")
     if status in RUNNING:
+        question = question_of(body)
+        if question is not None:
+            return RunState(run_id, TaskStatus.WAITING_ANSWER, question=question)
         return RunState(run_id, TaskStatus.RUNNING)
     if status == "waiting_for_approval":
         return RunState(run_id, TaskStatus.WAITING_APPROVAL, approval=approval_of(body))
@@ -185,6 +210,25 @@ class HermesBackend:
     async def steer(self, run_id: str, text: str) -> None:
         response = await self._send("POST", f"/v1/runs/{run_id}/steer", {"input": text})
         if response.status_code == 200:
+            return
+        if response.status_code == 409:
+            raise NotSteerable(error_code(response))
+        if response.status_code == 404:
+            raise RunNotFound(error_code(response))
+        if response.is_client_error:
+            raise Rejected(error_code(response))
+        raise OutcomeUnknown(error_code(response))
+
+    async def clarify(self, run_id: str, question: dict[str, Any], answer: str) -> None:
+        body = {
+            "request_id": question.get("request_id"),
+            "execution_generation": question.get("execution_generation"),
+            "answer": answer,
+        }
+        response = await self._send("POST", f"/v1/runs/{run_id}/clarify", body)
+        if response.status_code == 200:
+            if body_of(response).get("status") == "already_resolved":
+                raise NotSteerable("already_resolved")
             return
         if response.status_code == 409:
             raise NotSteerable(error_code(response))
