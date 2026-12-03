@@ -13,7 +13,7 @@ Hermes. This file is the working contract for agents and contributors.
   (prewarm, entrypoint, `WorkerOptions`), `app/wiring.py` (the plugins,
   `PreparedTTS`, `build_session`, `SpeechLanguageClient`), `conversation/`
   (`VocaAgent`: the tool-call markup filter in `llm_node`, the forced `delegate`/`steer_task` on an explicit request in `llm_node`, the `delegate`,
-  `list_tasks`, `list_notifications`, `cancel_task`, `steer_task`, `unload_models` and `load_models`
+  `list_tasks`, `task_status`, `list_notifications`, `cancel_task`, `steer_task`, `unload_models` and `load_models`
   tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record, after `[agent].event_silence_s` of silence or at the end of the agent's answer), the notice of approval requests as a fixed phrase in the event speech and the reminder before the expiry, the notification stream in `on_user_turn_completed` (opened by the sorter's `read` answer, the requests read by a template, the answers by the `stream` question, thresholds by danger, 0.5 s of silence before the answer to Hermes, a question answered by a side call of the main model outside the session, the exit words), the fixed phrase after a button, the cut of claims about requests in `llm_node`, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
   summary and the emergency context trim in `on_user_turn_completed`, the threshold trigger `maybe_compact`,
   the idle and daily check `check_due`, failures spoken aloud;
@@ -24,9 +24,11 @@ Hermes. This file is the working contract for agents and contributors.
   (`SessionStore`: the session snapshot and the archive in one SQLite file,
   «Session store»; `voca archive search`), `delegation/` (`DelegationService`:
   tasks given to Hermes through the Runs API, the state machine, polling, the
-  deadline with `/stop`, `recover()` and `approve()`; `hermes.py` — the Runs
-  API adapter and the only status mapping; `sqlite.py` — the task file
-  `[delegation].path`; `events.py` — the event kinds and states, the event on
+  deadline with `/stop`, `recover()`, `follow()` — the progress watcher of
+  `/events` — and `approve()`; `hermes.py` — the Runs API adapter, the SSE
+  stream of `/events` and the only status mapping; `sse.py` — the SSE frames
+  of `/events`, the step of an event, the `now` line and the step view (pure);
+  `sqlite.py` — the task file `[delegation].path`; `events.py` — the event kinds and states, the event on
   arrival; `danger.py` — the table of danger levels by Hermes descriptions; `voca bench delegate`), `models/`
   (`ModelControl` in `control.py`: the hybrid unload and load — `scripts/down.sh`/`up.sh`
   for `llm` and `decision`, audio.cpp for `asr` and `tts` — and the live state;
@@ -39,7 +41,7 @@ Hermes. This file is the working contract for agents and contributors.
   `markup`, `claims`, `numbers`, `prepare`, `conversation/context`,
   `conversation/compaction`, `conversation/memory`, `conversation/approval_stream`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/explicit`, `conversation/route`, `conversation/instructions`, `session/model`, `models/model`,
   `delegation/model`, `delegation/ports`, `delegation/service`,
-  `delegation/events` and `delegation/danger` are pure
+  `delegation/events`, `delegation/danger` and `delegation/sse` are pure
   modules, which
   `tests/test_import_boundaries.py` checks.
 - `instructions.example/` — a sample `SOUL.md`, `user.md` and `agent.md`; the
@@ -198,7 +200,7 @@ in `voca.history` («Client channel»); `[session].path` is the session store
 `[memory].path` (default `~/.voca/memory.md`, env `VOCA_MEMORY__PATH`) is the agent memory file («Agent memory»); VOCA loads it and the memory model rewrites it («Agent memory», «Extraction»). It is backed up with `~/.voca/` (E5).
 
 `[delegation].path` (default `~/.voca/tasks.sqlite3`, env
-`VOCA_DELEGATION__PATH`) is the task file, tables `tasks` and `events`; the schema is 4 (`input` in `tasks`: the text sent to Hermes, on every launch and relaunch, when it differs from `text`): the directory 0700 and the file 0600
+`VOCA_DELEGATION__PATH`) is the task file, tables `tasks`, `events` and `steps`; the schema is 5 (`input` in `tasks`: the text sent to Hermes, on every launch and relaunch, when it differs from `text`; `steps`: the last 20 steps of a task from Hermes `/events` — `seq`, `kind`, `tool`, `preview` (at most 200 chars), `error`, `at`; the preview is kept only here): the directory 0700 and the file 0600
 when VOCA creates them, WAL, migrations by `user_version`; a newer schema is
 refused. It is separate from the session store and is backed up with `~/.voca/`
 (E5). `[delegation].run_timeout` (900 s, `VOCA_DELEGATION__RUN_TIMEOUT`) counts

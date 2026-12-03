@@ -70,9 +70,11 @@ Scripts:
 - `agent_ru.py` (VOCA-68) — the agent on the S1 criteria against the main
   model (`make_llm(Settings(llm_url=…))`, the production request) with the
   prompt of `instructions.example/`, the `VocaAgent` tools and stubs of the
-  coming tools (`task_status` until S2; `get_time`, `get_weather`,
-  `web_search`, `mypi_task_list`, `mypi_task_show`, `mypi_inbox` until S4),
-  whose answers and task state come from `Mocks`. The corpus
+  coming tools (`get_time`, `get_weather`, `web_search`, `mypi_task_list`,
+  `mypi_task_show`, `mypi_inbox` until S4), whose answers and task state come
+  from `Mocks`. The running tasks of the corpus carry `steps` and `elapsed_s`;
+  `Mocks` builds `now` and the `task_status` answer through
+  `voca.delegation.sse`. The corpus
   `corpus/agent_ru.json` is the scenario set of the Nemotron tools bench with
   VOCA names (79 scenarios). `--mode model` runs every scenario through the
   main model (up to six calls, `forcing` as in `llm_node`); `--mode gate` (the
