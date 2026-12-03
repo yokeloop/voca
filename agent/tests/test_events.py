@@ -9,6 +9,7 @@ from voca.delegation.events import (
     EventState,
     advance,
     arrival,
+    open_question,
 )
 from voca.delegation.model import Task, TaskStatus
 
@@ -77,6 +78,27 @@ def test_no_event_for_open_statuses() -> None:
     for status in (TaskStatus.QUEUED, TaskStatus.RUNNING, TaskStatus.UNKNOWN):
         assert arrival(Task("k", "a", status, 1.0), 3.0) is None
     assert arrival(waiting(None), 3.0) is None
+    assert arrival(Task("k", "a", TaskStatus.WAITING_ANSWER, 1.0), 3.0) is None
+
+
+QUESTION = {"request_id": "p1", "question": "Какой цвет?", "choices": []}
+
+
+def test_arrival_question() -> None:
+    task = Task("k", "a", TaskStatus.WAITING_ANSWER, 1.0, question=QUESTION)
+    event = arrival(task, 3.0)
+    assert event is not None
+    assert event.kind == EventKind.QUESTION
+    assert event.request_id == "p1"
+    assert event.state == EventState.ARRIVED
+    assert event.danger is None
+
+
+def test_open_question() -> None:
+    asking = Task("k", "a", TaskStatus.WAITING_ANSWER, 1.0, question=QUESTION)
+    running = Task("k", "a", TaskStatus.RUNNING, 1.0, question=QUESTION)
+    assert open_question(asking) == "p1"
+    assert open_question(running) is None
 
 
 def test_advance_follows_next() -> None:

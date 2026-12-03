@@ -7,6 +7,7 @@ from voca.delegation.model import STOP_USER, Task, TaskStatus
 
 class EventKind(StrEnum):
     APPROVAL = "approval"
+    QUESTION = "question"
     RESULT = "result"
     FAILURE = "failure"
 
@@ -68,6 +69,12 @@ def open_request(task: Task) -> str | None:
     return None
 
 
+def open_question(task: Task) -> str | None:
+    if task.status == TaskStatus.WAITING_ANSWER and task.question is not None:
+        return str(task.question.get("request_id") or "")
+    return None
+
+
 def arrival(task: Task, now: float) -> Event | None:
     if task.status == TaskStatus.WAITING_APPROVAL and task.approval is not None:
         return Event(
@@ -78,6 +85,16 @@ def arrival(task: Task, now: float) -> Event | None:
             created_at=now,
             updated_at=now,
             danger=level(task.approval.get("description")),
+        )
+    asked = open_question(task)
+    if asked is not None:
+        return Event(
+            tool_call_id=task.tool_call_id,
+            kind=EventKind.QUESTION,
+            request_id=asked,
+            state=EventState.ARRIVED,
+            created_at=now,
+            updated_at=now,
         )
     if task.status in (TaskStatus.SUCCEEDED, TaskStatus.FAILED):
         kind = (
