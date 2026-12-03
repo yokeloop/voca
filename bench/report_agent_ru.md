@@ -141,3 +141,10 @@ threshold 0.4): exit 0, 4/4; gate p50 / p95 36 / 79 ms.
 | `l2` | `task_status` | «Читает файл. Разбирается с test_agent.py.» | pass |
 | `l8` | `list_tasks` | «Два агента. Они работают. Один чинит тесты в voca, другой исследует рынок локальных голосовых ассистентов.» | pass |
 | `l10` | `list_tasks` | «Идёт. Сравниваются цены и приватность.» | pass |
+
+After the live acceptance the prompt asks for the state anew every time
+(«…каждый раз узнавай заново инструментом task_status или list_tasks: прошлый
+ответ уже устарел.»). `--only status`, three runs: 3/4 (`l1` empty, no call),
+3/4 (`l2` empty, no call), 4/4; `--only status,steer,cancel`: 9/10 (status
+3/4, steer 3/3, cancel 3/3; `l2` called `task_status` and answered right, but
+«Читает файл test_agent.py.» failed the Cyrillic-share check).
