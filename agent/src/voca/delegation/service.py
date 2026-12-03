@@ -70,22 +70,22 @@ class DelegationService:
             raise TaskNotFound(key)
         return task
 
-    async def delegate(self, key: str, text: str) -> Task:
+    async def delegate(self, key: str, text: str, input: str | None = None) -> Task:
         task, created = await self.repo.insert(
-            Task(key, text, TaskStatus.QUEUED, created_at=self.clock())
+            Task(key, text, TaskStatus.QUEUED, created_at=self.clock(), input=input)
         )
         if not created:
             return task
         if self.on_change is not None:
             self.on_change(task)
         try:
-            run_id = await self.backend.create_run(key, text)
+            run_id = await self.backend.create_run(key, input or text)
         except Rejected as error:
             await self._save(task.transition(TaskStatus.FAILED, error=UNAVAILABLE))
             raise Unavailable(error.reason) from error
         except OutcomeUnknown:
             try:
-                run_id = await self.backend.create_run(key, text)
+                run_id = await self.backend.create_run(key, input or text)
             except DelegationError as error:
                 await self._save(replace(task, error=UNAVAILABLE))
                 raise Unavailable(str(error)) from error
@@ -184,7 +184,9 @@ class DelegationService:
 
     async def _relaunch_refused(self, task: Task) -> None:
         try:
-            run_id = await self.backend.create_run(task.tool_call_id, task.text)
+            run_id = await self.backend.create_run(
+                task.tool_call_id, task.input or task.text
+            )
         except Rejected:
             await self._save(task.transition(TaskStatus.FAILED, error=UNAVAILABLE))
             return
@@ -207,7 +209,9 @@ class DelegationService:
             )
             return False
         try:
-            run_id = await self.backend.create_run(task.tool_call_id, task.text)
+            run_id = await self.backend.create_run(
+                task.tool_call_id, task.input or task.text
+            )
         except Rejected:
             await self._save(task.transition(TaskStatus.FAILED, error=UNAVAILABLE))
             return False

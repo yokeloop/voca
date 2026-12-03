@@ -7,6 +7,7 @@ from voca.conversation.verdict import (
     KINDS,
     MOVES,
     READS,
+    ROUTES,
     DecisionFailure,
     Sorted,
     SorterPrompt,
@@ -26,7 +27,14 @@ SORTER = SorterPrompt(
     read_criteria={name: f"зачитать {name}" for name in READS},
     stream_instructions="Что отвечает на запрос?",
     stream_criteria={name: f"ход {name}" for name in MOVES},
+    route_instructions="Что нужно сделать?",
+    route_criteria={name: f"путь {name}" for name in ROUTES},
 )
+ROUTE = {
+    "type": "choice",
+    "instructions": "Что нужно сделать?",
+    "criteria": {"work": "путь work", "quick": "путь quick", "talk": "путь talk"},
+}
 NOISE = Sorted("noise", 0.9, 30)
 REPLY = Sorted("reply", 0.9, 30)
 FAILED = DecisionFailure("timeout", 300)
@@ -52,6 +60,7 @@ def test_sorter_body_shape() -> None:
                 "instructions": "Что это за фраза пользователя?",
                 "criteria": {"noise": "шум", "reply": "реплика"},
             },
+            "route": ROUTE,
         },
     }
     assert list(body["questions"]["kind"]["criteria"]) == list(KINDS)
@@ -65,7 +74,7 @@ def test_sorter_body_read() -> None:
         "фраза пользователя": "Зачитай.",
     }
     body = sorter_body(SORTER, state, "d1-2B", ask="read")
-    assert list(body["questions"]) == ["kind", "read"]
+    assert list(body["questions"]) == ["kind", "read", "route"]
     assert body["questions"]["read"] == {
         "type": "choice",
         "instructions": "Просит зачитать?",
@@ -91,6 +100,38 @@ def test_sorter_body_stream() -> None:
         },
     }
     assert list(body["questions"]["stream"]["criteria"]) == list(MOVES)
+
+
+def test_body_adds_route_to_plain_and_read() -> None:
+    state = sorter_state("", "Разбери логи.")
+    plain = sorter_body(SORTER, state, "d1-2B", "plain")
+    read = sorter_body(SORTER, state, "d1-2B", "read")
+    assert list(plain["questions"]) == ["kind", "route"]
+    assert list(read["questions"]) == ["kind", "read", "route"]
+    assert plain["questions"]["route"] == ROUTE
+    assert read["questions"]["route"] == ROUTE
+    assert list(ROUTE["criteria"]) == list(ROUTES)
+
+
+def test_body_without_route_flag() -> None:
+    state = sorter_state("", "Разбери логи.")
+    plain = sorter_body(SORTER, state, "d1-2B", "plain", route=False)
+    read = sorter_body(SORTER, state, "d1-2B", "read", route=False)
+    assert list(plain["questions"]) == ["kind"]
+    assert list(read["questions"]) == ["kind", "read"]
+
+
+def test_body_route_ask_only_route() -> None:
+    state = sorter_state("", "Разбери логи.")
+    body = sorter_body(SORTER, state, "d1-2B", "route")
+    assert body == {"model": "d1-2B", "state": state, "questions": {"route": ROUTE}}
+
+
+def test_stream_body_has_no_route() -> None:
+    state = sorter_state("Разрешить?", "Да.")
+    for route in (True, False):
+        body = sorter_body(SORTER, state, "d1-2B", "stream", route=route)
+        assert list(body["questions"]) == ["stream"]
 
 
 def choice(name: Any, confidence: Any = 0.7) -> Any:
@@ -120,6 +161,43 @@ def test_read_sort_stream() -> None:
     )
     bad = {"answers": {"stream": choice("maybe")}}
     assert read_sort(bad, 40, ask="stream") == DecisionFailure("bad_answer", 40)
+
+
+def test_read_sort_route_optional() -> None:
+    data = sort_answer("reply", 0.9)
+    assert read_sort(data, 40) == Sorted("reply", 0.9, 40)
+    data["answers"]["route"] = choice("work", 0.8)
+    assert read_sort(data, 40) == Sorted(
+        "reply", 0.9, 40, route="work", route_confidence=0.8
+    )
+    data["answers"]["read"] = choice("read", 0.6)
+    assert read_sort(data, 40, ask="read") == Sorted(
+        "reply",
+        0.9,
+        40,
+        read="read",
+        read_confidence=0.6,
+        route="work",
+        route_confidence=0.8,
+    )
+    data["answers"]["route"] = choice("maybe", 0.8)
+    assert read_sort(data, 40) == Sorted("reply", 0.9, 40)
+    data["answers"]["route"] = choice("work", 1.5)
+    assert read_sort(data, 40, ask="read") == Sorted(
+        "reply", 0.9, 40, read="read", read_confidence=0.6
+    )
+
+
+def test_read_sort_route_required_for_route_ask() -> None:
+    data = {"answers": {"route": choice("quick", 0.7)}}
+    assert read_sort(data, 40, ask="route") == Sorted(
+        None, 0.0, 40, route="quick", route_confidence=0.7
+    )
+    assert read_sort(sort_answer("reply"), 40, ask="route") == DecisionFailure(
+        "bad_answer", 40
+    )
+    bad = {"answers": {"route": choice("later")}}
+    assert read_sort(bad, 40, ask="route") == DecisionFailure("bad_answer", 40)
 
 
 def test_drop_keeps_stream_answer() -> None:

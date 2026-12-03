@@ -1209,6 +1209,30 @@ def test_sorter_two_options_without_requests(tmp_path: Path) -> None:
     assert sorter.asks == ["plain", "plain"]
 
 
+def test_sorter_row_has_route(tmp_path: Path) -> None:
+    routed = Sorted("reply", 0.9, 40, route="talk", route_confidence=0.7)
+    agent, events = sorter_agent(tmp_path, FakeSorter({"Привет": routed}))
+    asyncio.run(agent.on_user_turn_completed(llm.ChatContext.empty(), user_message()))
+    row = kinds_of(events, "sorter")[0]
+    assert (row["choice"], row["route"], row["route_confidence"]) == (
+        "reply",
+        "talk",
+        0.7,
+    )
+    agent, events = sorter_agent(tmp_path / "plain", FakeSorter({"Привет": REPLY}))
+    asyncio.run(agent.on_user_turn_completed(llm.ChatContext.empty(), user_message()))
+    row = kinds_of(events, "sorter")[0]
+    assert "route" not in row and "route_confidence" not in row
+
+
+def test_screen_passes_route(tmp_path: Path) -> None:
+    routed = Sorted("reply", 0.9, 40, route="work", route_confidence=0.8)
+    agent, _ = sorter_agent(tmp_path, FakeSorter({"Разбери логи": routed}))
+    out = asyncio.run(screened(agent, [final("Разбери логи")], True))
+    assert texts(out) == ["Разбери логи"]
+    assert agent.passed == [("Разбери логи", routed, "plain")]
+
+
 def test_sorter_none_is_passthrough(tmp_path: Path) -> None:
     agent, _, events, _ = make_agent(tmp_path)
     out = asyncio.run(screened(agent, [final("Угу"), "x"], True))

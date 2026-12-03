@@ -474,6 +474,49 @@ def test_approve_expected() -> None:
     assert backend.approved == [("run_1", "once", APPROVAL)]
 
 
+def test_delegate_sends_input() -> None:
+    service, repo, backend, _, _ = make()
+    backend.created = ["run_1"]
+    task = asyncio.run(service.delegate("k", "слова", "слова и контекст"))
+    assert backend.posts == [("k", "слова и контекст")]
+    assert task.text == "слова"
+    assert task.input == "слова и контекст"
+    assert repo.tasks["k"].input == "слова и контекст"
+
+
+def test_unknown_outcome_retry_sends_same_input() -> None:
+    service, _, backend, _, _ = make()
+    backend.created = [OutcomeUnknown("502"), "run_1"]
+    asyncio.run(service.delegate("k", "слова", "слова и контекст"))
+    assert backend.posts == [("k", "слова и контекст"), ("k", "слова и контекст")]
+
+
+def test_recover_launch_sends_input() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = Task(
+        "k", "слова", TaskStatus.QUEUED, created_at=0, input="слова и контекст"
+    )
+    backend.created = ["run_1"]
+    backend.runs["run_1"] = [state("run_1", TaskStatus.SUCCEEDED, result="ok")]
+    asyncio.run(service.recover())
+    assert backend.posts == [("k", "слова и контекст")]
+
+
+def test_recover_relaunch_refused_sends_input() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = Task(
+        "k",
+        "слова",
+        TaskStatus.QUEUED,
+        created_at=0,
+        error="unavailable",
+        input="слова и контекст",
+    )
+    backend.created = ["run_9"]
+    asyncio.run(service.recover())
+    assert backend.posts == [("k", "слова и контекст")]
+
+
 def test_recover_queued() -> None:
     service, repo, backend, clock, _ = make(run_timeout=100)
     clock.now = 150

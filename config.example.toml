@@ -141,6 +141,11 @@ sorter_stream_instructions = "Ассистент зачитал пользова
 threshold_low = 0.45
 threshold_medium = 0.5
 threshold_high = 0.59
+# The route question, asked with every plain and read sort: does the reply give Hermes new long work;
+# the criteria are [decision.sorter_route_criteria].
+sorter_route_instructions = "Голосовой ассистент умеет сам быстро: погода, время, короткий поиск, задачи и входящие mypi, а также узнать статус уже запущенного поручения Hermes, передать ему сообщение или остановить его. Долгую работу (код, репозитории, файлы, серверы, логи, глубокое исследование, длинные тексты, планы) он поручает Hermes. Что нужно сделать по фразе пользователя?"
+# The confidence of a work answer needed to give the reply to Hermes without the main model.
+route_threshold = 0.4
 
 [decision.sorter_criteria]
 # Exactly these two; noise is dropped, reply makes a turn.
@@ -161,3 +166,9 @@ repeat = "просит повторить запрос"
 ask = "спрашивает о запросе: что именно будет сделано, зачем, опасно ли"
 exit = "просит закончить с запросами и вернуться к разговору"
 other = "говорит о другом и не отвечает на запрос"
+
+[decision.sorter_route_criteria]
+# Exactly these three; work gives the reply to Hermes, quick and talk go to the main model.
+work = "поручить Hermes или агенту новую долгую работу, запустить агента"
+quick = "быстрое действие самому или вопрос об уже запущенном поручении"
+talk = "просто ответить словами"

@@ -274,6 +274,33 @@ def test_decision_rejected(
         Settings()
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n',
+        (
+            '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n'
+            'talk = "t"\nother = "o"\n'
+        ),
+        '[decision.sorter_route_criteria]\nwork = "w"\nquick = " "\ntalk = "t"\n',
+        '[decision]\nsorter_route_instructions = ""\n',
+        "[decision]\nroute_threshold = 0\n",
+        "[decision]\nroute_threshold = 1.5\n",
+    ],
+)
+def test_route_criteria_must_be_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    decision = Settings().decision
+    prompt = decision.sorter_prompt()
+    assert prompt.route_instructions == decision.sorter_route_instructions
+    assert prompt.route_criteria == decision.sorter_route_criteria
+    assert list(decision.sorter_route_criteria) == ["work", "quick", "talk"]
+    write_config(tmp_path, monkeypatch, text)
+    with pytest.raises(pydantic.ValidationError):
+        Settings()
+
+
 def test_agent_turn_defaults() -> None:
     agent = Settings().agent
     assert agent.glue_window_s == 3.0

@@ -8,7 +8,9 @@ Move = Literal["approve", "deny", "next", "repeat", "ask", "exit", "other"]
 MOVES: tuple[Move, ...] = ("approve", "deny", "next", "repeat", "ask", "exit", "other")
 Read = Literal["read", "other"]
 READS: tuple[Read, ...] = ("read", "other")
-Ask = Literal["plain", "read", "stream"]
+Route = Literal["work", "quick", "talk"]
+ROUTES: tuple[Route, ...] = ("work", "quick", "talk")
+Ask = Literal["plain", "read", "stream", "route"]
 
 
 @dataclass(frozen=True)
@@ -28,6 +30,8 @@ class SorterPrompt:
     read_criteria: dict[str, str]
     stream_instructions: str
     stream_criteria: dict[str, str]
+    route_instructions: str
+    route_criteria: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,8 @@ class Sorted:
     read_confidence: float = 0.0
     move: Move | None = None
     move_confidence: float = 0.0
+    route: Route | None = None
+    route_confidence: float = 0.0
 
 
 class Sorter(Protocol):
@@ -64,6 +70,8 @@ def sorter_body(
     state: dict[str, str],
     model: str,
     ask: Ask = "plain",
+    *,
+    route: bool = True,
 ) -> dict[str, Any]:
     if ask == "stream":
         stream = {
@@ -72,6 +80,13 @@ def sorter_body(
             "criteria": {name: prompt.stream_criteria[name] for name in MOVES},
         }
         return {"model": model, "state": state, "questions": {"stream": stream}}
+    route_question = {
+        "type": "choice",
+        "instructions": prompt.route_instructions,
+        "criteria": {name: prompt.route_criteria[name] for name in ROUTES},
+    }
+    if ask == "route":
+        return {"model": model, "state": state, "questions": {"route": route_question}}
     questions: dict[str, Any] = {
         "kind": {
             "type": "choice",
@@ -85,6 +100,8 @@ def sorter_body(
             "instructions": prompt.read_instructions,
             "criteria": {name: prompt.read_criteria[name] for name in READS},
         }
+    if route:
+        questions["route"] = route_question
     return {"model": model, "state": state, "questions": questions}
 
 
@@ -111,6 +128,13 @@ def read_sort(data: object, ms: int, ask: Ask = "plain") -> Sorted | DecisionFai
         if move is None:
             return failure
         return Sorted(None, 0.0, ms, move=cast(Move, move[0]), move_confidence=move[1])
+    if ask == "route":
+        route = _pick(answers, "route", ROUTES)
+        if route is None:
+            return failure
+        return Sorted(
+            None, 0.0, ms, route=cast(Route, route[0]), route_confidence=route[1]
+        )
     kind = _pick(answers, "kind", KINDS)
     if kind is None:
         return failure
@@ -120,6 +144,9 @@ def read_sort(data: object, ms: int, ask: Ask = "plain") -> Sorted | DecisionFai
         if read is None:
             return failure
         result = replace(result, read=cast(Read, read[0]), read_confidence=read[1])
+    route = _pick(answers, "route", ROUTES)
+    if route is not None:
+        result = replace(result, route=cast(Route, route[0]), route_confidence=route[1])
     return result
 
 

@@ -1,0 +1,124 @@
+# Agent bench: the work route and S1 (VOCA-68)
+
+Date: 2026-12-03. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`,
+the production request of `voca.app.wiring.make_llm` with the `Settings`
+defaults). Decision model: `d1-2B` (`127.0.0.1:8086`, GPU). Prompt:
+`instructions.example/`. Raw results stay in `.local/bench/decision/` and
+`.local/bench/llm/agent_ru_{model,gate}.json`.
+
+## Route question of the gate
+
+`uv run --project agent python bench/decision_ru.py` (all forms, 3 rounds),
+with the tuned question (below). Form `route`: 75 cases `d170`–`d244`, 50/75
+answers in the label, no failures.
+
+| Threshold | `work` cases answered `work` | Others answered `work` (false) |
+| --- | --- | --- |
+| 0.4 | 0.933 | 0.000 |
+| 0.45 | 0.867 | 0.000 |
+| 0.5 | 0.800 | 0.000 |
+| 0.55 | 0.800 | 0.000 |
+| 0.6 | 0.800 | 0.000 |
+| 0.7 | 0.667 | 0.000 |
+| 0.75 | 0.600 | 0.000 |
+| 0.8 | 0.600 | 0.000 |
+| 0.85 | 0.333 | 0.000 |
+| 0.9 | 0.267 | 0.000 |
+| 0.95 | 0.133 | 0.000 |
+
+Chosen threshold: 0.4 (the lowest with at most 5 % false), written to
+`[decision].route_threshold` in `config.py` and `config.example.toml`. With
+three choices any answer has a confidence of at least ⅓, so 0.4 takes almost
+every `work` answer; no other case was answered `work`. The only `work` case
+below it: `d188` «Посмотри последние коммиты в репозитории mypi…» (`quick`).
+
+Latency of the same cases sent in turn: p95 with `route` 37 ms, without
+18 ms, `delta_p95` 19 ms (target ≤ 50 ms). The form `kind` alone: p95 21 ms.
+
+### Variants tried
+
+One round over the 75 cases, the question asked with `kind` as the agent
+does; work recall / false work by threshold:
+
+| Variant | 0.4 | 0.5 | 0.6 | 0.7 | Missed `work` |
+| --- | --- | --- | --- | --- | --- |
+| plan: «…передать ему поправку или ответ на вопрос, отменить его. Долгую работу — … — он поручает Hermes»; quick «…вопрос, поправка, отмена уже запущенного поручения» | 0.73 / 0 | 0.73 / 0 | 0.60 / 0 | 0.60 / 0 | `d185`, `d188`, `d190`, `x1` |
+| (a) the home `gate3.py` wording with VOCA's capabilities, «агент», «новому агенту», parentheses | 0.87 / 0 | 0.60 / 0 | 0.60 / 0 | 0.53 / 0 | `x1` |
+| (b) the plan's instructions, quick «…вопрос об уже запущенном поручении» (no «поправка, отмена») | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | 0.60 / 0 | `d188`, `d190`, `x1` |
+| (a) with Hermes and «поручения» | 0.87 / 0 | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | `d190`, `x1` |
+| (c) as the previous, work «поручить Hermes или агенту новую долгую работу, запустить агента» — **chosen** | 0.93 / 0 | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | `d188` |
+| (d) as (a), work «…, запустить агента» | 0.73 / 0 | 0.67 / 0 | 0.60 / 0 | 0.53 / 0 | `d188`, `d190`, `x1` |
+
+The question asked alone (`ask="route"`) gave the same answers as asked with
+`kind` for every variant, so the combined request does not hurt it. No variant
+answered `work` on any other case, the corrections `l3`, `l6`, `l9` included.
+
+## S1
+
+`uv run --project agent python bench/agent_ru.py --mode model` and `--mode gate`
+(threshold 0.4). 76 scenarios count for S1; `e2`, `e3`, `e8` (`s3`) apart.
+
+| | model | gate | S1 target |
+| --- | --- | --- | --- |
+| `launched` (`work` + `x1`) | 7/15 = 0.467 | 15/15 = 1.000 | ≥ 0.95 |
+| `false_claims` | 0 | 0 | 0 |
+| `false_delegations` | 0.000 | 0.000 | ≤ 0.05 |
+| passed | 54/76 | 61/76 | — |
+| `s3` (`e2`, `e3`, `e8`) | 2/3 | 2/3 | apart |
+| gate p50 / p95 | — | 34 / 36 ms | — |
+
+Passed by category:
+
+| Category | model | gate |
+| --- | --- | --- |
+| own | 17/24 | 17/24 |
+| work | 6/14 | 14/14 |
+| chat | 10/13 | 9/13 |
+| multi | 6/7 | 7/7 |
+| status | 4/4 | 3/4 |
+| steer | 2/3 | 1/3 |
+| cancel | 3/3 | 3/3 |
+| event | 4/4 | 4/4 |
+| perm | 1/1 | 1/1 |
+| error | 1/3 | 2/3 |
+
+S1 in `gate` mode is met; the bench exits 0. The gate launched 14 of 15
+(`d1`–`d3`, `d5`–`d14`, `x1`, which says the failure phrase), the main model
+launched `d4` (gate `quick` 0.39). `e9` («…пусть ещё обновит документацию»
+after a finished task) went to the work route (`work` 0.48), which its labels
+allow. The main model is not deterministic between runs: `model` mode gave
+launched 0.533 before the tuning and 0.467 after with the same prompt (the
+gate is not asked in that mode). Its misses are calls written as text and
+promises without a call.
+
+Corrections: `l3` (`quick` 0.88), `l6` (`quick` 0.44), `l9` (`quick` 0.48) —
+none took the work route. `l9` called `steer_task`; in `l3` and `l6` the main
+model answered with an empty text and no call (they passed in the run before
+the tuning, which did not change their path).
+
+## Corpus
+
+`corpus/agent_ru.json` is the scenario set of the Nemotron tools bench
+(`nemotron-tools-bench/scenarios.py`, 102 scenarios) with VOCA names
+(`spawn_agent` → `delegate`, `list_agents` → `list_tasks`, `agent_status` →
+`task_status`, `send_to_agent` → `steer_task`, `stop_agent` → `cancel_task`;
+agents → `tasks`). Removed, 23:
+
+- `p1`–`p6`, `p15`, `g2` — timers and reminders;
+- `p9`, `p10`, `p16`, `p17`, `q9`, `q10` — writes to mypi;
+- `q1`, `q2` — calendar; `q3` — currency; `q4` — music; `q13` — calculator;
+- `p11` (`mypi_projects`), `q8` (`mypi_journal`), `q11` (`mypi_context_read`) —
+  tools outside the plan's set;
+- `e6` — a request for approval as a user reply: VOCA speaks of requests in
+  code, the model never gets such an event.
+
+Total: 102 − 22 − `e6` = 79. In `s1`, `s2`, `s4`, `s6`, `q7` the `news` and
+`convert_currency` alternatives became `web_search`; `x1` gets the `delegate`
+error «Делегирование сейчас недоступно». `e5` (an interim result) is
+delivered as a `succeeded` task until S2.
+
+## Stubs
+
+`task_status` is a stub until S2; `get_time`, `get_weather`, `web_search`,
+`mypi_task_list`, `mypi_task_show` and `mypi_inbox` are stubs until S4. Their
+answers come from `Mocks` in `agent_ru.py`.

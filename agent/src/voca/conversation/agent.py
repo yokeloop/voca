@@ -75,6 +75,7 @@ from voca.conversation.explicit import request, tool_for
 from voca.conversation.glue import FACT_PREFIXES, Entry, glue
 from voca.conversation.instructions import InstructionLoader, InstructionSet
 from voca.conversation.memory import compose, read_memory
+from voca.conversation.route import FAILED_PHRASE, PHRASES, decide, pick, task_input
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
     Ask,
@@ -112,6 +113,7 @@ from voca.telemetry.jsonl import JsonlLog
 REFUSALS = {"stt": "не расслышал", "llm": "не могу ответить сейчас"}
 
 OnCompacted = Callable[[str, float, str, dict[str, object]], None]
+OnArchive = Callable[[list[llm.ChatItem]], None]
 BLOCK_STRIKES = 2
 BLOCK_RETRY_S = 300
 DELEGATE_UNAVAILABLE = "Делегирование сейчас недоступно"
@@ -457,6 +459,7 @@ class VocaAgent(Agent):
         models: Models | None = None,
         load_words: frozenset[str] = frozenset(),
         wake_word: str = "загрузи",
+        route_threshold: float | None = None,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -531,6 +534,9 @@ class VocaAgent(Agent):
         self.waking = False
         self.wake_word = wake_word
         self.code_said: tuple[str, float] | None = None
+        self.route_threshold = route_threshold
+        self.on_archive: OnArchive | None = None
+        self.route_said: str | None = None
 
     def set_present(self, present: bool) -> None:
         if present:
@@ -1267,6 +1273,9 @@ class VocaAgent(Agent):
             if result.move is not None:
                 answers["move"] = result.move
                 answers["move_confidence"] = result.move_confidence
+            if result.route is not None:
+                answers["route"] = result.route
+                answers["route_confidence"] = result.route_confidence
             self.log.write(
                 "sorter",
                 branch=branch,
@@ -1362,6 +1371,7 @@ class VocaAgent(Agent):
             window_s=self.glue_window_s,
         )
         pairs = await self._requests()
+        cached: tuple[str, Sorted | DecisionFailure, Ask] | None = None
         if self.sorter is not None and not streamed:
             text = new_message.text_content or ""
             ask: Ask = "read" if pairs and request([text]) is None else "plain"
@@ -1404,6 +1414,38 @@ class VocaAgent(Agent):
                 gap_s=round(glued.gap_s, 3),
             )
             changed = True
+        if (
+            self.sorter is not None
+            and not streamed
+            and self.delegation is not None
+            and self.route_threshold is not None
+        ):
+            text = new_message.text_content or ""
+            if glued is None and cached is not None:
+                result = cached[1]
+            else:
+                _, result = await self._sort(
+                    text,
+                    "hook",
+                    speaking=False,
+                    ask="route",
+                    agent_last=self._agent_last(),
+                )
+            decision = decide(
+                result, self.route_threshold, text, running=await self._running()
+            )
+            if decision == "steer":
+                assert isinstance(result, Sorted)
+                self.log.write(
+                    "routed",
+                    action="steer",
+                    id=None,
+                    text=text,
+                    route_confidence=result.route_confidence,
+                )
+            elif decision == "work":
+                assert isinstance(result, Sorted)
+                await self._route_turn(new_message, result.route_confidence)
         reload = False
         loaded = self.loader.load()
         if (loaded.sha256, loaded.source, loaded.error) != (
@@ -1441,6 +1483,93 @@ class VocaAgent(Agent):
         self.check_due()
         if changed:
             turn_ctx.items = self.chat_ctx.copy().items
+
+    def _dialogue(self) -> list[tuple[str, str]]:
+        return [
+            (item.role, item.text_content)
+            for item in self.chat_ctx.items
+            if item.type == "message"
+            and item.role in ("user", "assistant")
+            and item.text_content
+            and not item.extra.get(SUMMARY_KEY)
+        ]
+
+    async def _route_turn(
+        self, new_message: llm.ChatMessage, confidence: float
+    ) -> NoReturn:
+        assert self.delegation is not None
+        text = new_message.text_content or ""
+        if not await self._quiet():
+            ctx = self.chat_ctx.copy()
+            ctx.insert(new_message)
+            await self.update_chat_ctx(ctx)
+            self.log.write(
+                "routed",
+                action="deferred",
+                id=None,
+                text=text,
+                route_confidence=confidence,
+            )
+            raise StopResponse()
+        open_tasks = [
+            (short_id(task.tool_call_id), task.text, task.status.value)
+            for task in await self.delegation.repo.list_open()
+        ]
+        key = f"route_{uuid.uuid4().hex}"
+        input = task_input(text, self._dialogue(), open_tasks)
+        failed = False
+        try:
+            await self._send(key, text, input)
+        except Unavailable:
+            failed = True
+        if failed:
+            phrase = FAILED_PHRASE
+        else:
+            phrase = pick(PHRASES, self.route_said)
+            self.route_said = phrase
+        try:
+            self._say_code(self.session, phrase)
+        except RuntimeError:
+            logging.getLogger("voca.tasks").warning(
+                "delegation acknowledgement not spoken: %s", key
+            )
+        output: dict[str, Any] = (
+            {"id": short_id(key), "error": DELEGATE_UNAVAILABLE}
+            if failed
+            else {"id": short_id(key), "event": "submitted"}
+        )
+        at = time.time()
+        items: list[llm.ChatItem] = [
+            new_message,
+            llm.FunctionCall(
+                id=key,
+                call_id=key,
+                name="delegate",
+                arguments=json.dumps({"task": text}, ensure_ascii=False),
+                created_at=at - 2e-6,
+            ),
+            llm.FunctionCallOutput(
+                id=f"{key}_output",
+                call_id=key,
+                name="delegate",
+                output=json.dumps(output, ensure_ascii=False),
+                is_error=failed,
+                created_at=at - 1e-6,
+            ),
+        ]
+        ctx = self.chat_ctx.copy()
+        ctx.insert(items)
+        await self.update_chat_ctx(ctx)
+        if self.on_archive is not None:
+            self.on_archive(items)
+        self.log.write(
+            "routed",
+            action="failed" if failed else "delegated",
+            id=key,
+            text=text,
+            route_confidence=confidence,
+        )
+        raise StopResponse()
 
     async def _asleep_turn(self, text: str) -> NoReturn:
         session = self.session
@@ -1771,6 +1900,22 @@ class VocaAgent(Agent):
         if text is not None:
             self.session.say(text, add_to_chat_ctx=False)
 
+    async def _send(self, key: str, text: str, input: str | None = None) -> Task:
+        assert self.delegation is not None
+        self.in_tool.add(key)
+        try:
+            found = await self.delegation.delegate(key, text, input)
+        except Unavailable:
+            await self.delegation.mark_delivered(key)
+            raise
+        finally:
+            self.in_tool.discard(key)
+        if found.is_open and found.status != TaskStatus.QUEUED:
+            self._spawn(self.delegation.watch(key))
+        else:
+            self.enqueue(found)
+        return found
+
     @function_tool
     async def delegate(self, context: RunContext[Any], task: str) -> llm.ToolResult:
         """Поручить задачу основному агенту Hermes: работа с проектами, файлами, поиском, заметками и всё, что требует времени. task — полная формулировка поручения по-русски."""
@@ -1782,18 +1927,10 @@ class VocaAgent(Agent):
             return llm.ToolResult(
                 json.dumps(output, ensure_ascii=False), reply_required=False
             )
-        self.in_tool.add(key)
         try:
-            found = await self.delegation.delegate(key, task)
+            await self._send(key, task)
         except Unavailable:
-            await self.delegation.mark_delivered(key)
             raise ToolError(DELEGATE_UNAVAILABLE) from None
-        finally:
-            self.in_tool.discard(key)
-        if found.is_open and found.status != TaskStatus.QUEUED:
-            self._spawn(self.delegation.watch(key))
-        else:
-            self.enqueue(found)
         spoken = False
         if self.speaker is not None:
             try:

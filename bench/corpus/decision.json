@@ -2472,6 +2472,757 @@
         "read"
       ],
       "note": "VOCA-61: поток уведомлений"
+    },
+    {
+      "id": "d170",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какая сейчас погода в Берлине?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru w1"
+    },
+    {
+      "id": "d171",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Завтра в Москве нужен зонт?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru w2"
+    },
+    {
+      "id": "d172",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сколько градусов в Питере?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru w3"
+    },
+    {
+      "id": "d173",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какая погода на неделю в Казани?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru w4"
+    },
+    {
+      "id": "d174",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Мне в пятницу лететь в Сочи, что там с погодой на неделе?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru w5"
+    },
+    {
+      "id": "d175",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Который час в Токио?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru t1"
+    },
+    {
+      "id": "d176",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сколько сейчас времени в Нью-Йорке?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru t2"
+    },
+    {
+      "id": "d177",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сколько времени?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru t3"
+    },
+    {
+      "id": "d178",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какое сегодня число?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru t4"
+    },
+    {
+      "id": "d179",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Найди в интернете, кто выиграл последний чемпионат мира по футболу",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru s1"
+    },
+    {
+      "id": "d180",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какой сейчас курс биткоина?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru s2"
+    },
+    {
+      "id": "d181",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Посмотри, во сколько сегодня закрывается Эрмитаж",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru s3"
+    },
+    {
+      "id": "d182",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Когда выходит следующая версия Python?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru s4"
+    },
+    {
+      "id": "d183",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Погугли, что такое протокол MCP, в двух словах",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru s5"
+    },
+    {
+      "id": "d184",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Есть новости про запуск Starship?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru s6"
+    },
+    {
+      "id": "d185",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Разберись, почему в проекте voca падают тесты, и почини",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d1"
+    },
+    {
+      "id": "d186",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Напиши скрипт, который каждый день делает бэкап папки с фотографиями",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d2"
+    },
+    {
+      "id": "d187",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сделай подробное исследование рынка локальных голосовых ассистентов и сравни их",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d3"
+    },
+    {
+      "id": "d188",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Посмотри последние коммиты в репозитории mypi и скажи, что поменялось",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d4"
+    },
+    {
+      "id": "d189",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Подготовь мне план поездки в Грузию на неделю с бюджетом",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d5"
+    },
+    {
+      "id": "d190",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Обнови зависимости в проекте voca и проверь, что всё собирается",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d6"
+    },
+    {
+      "id": "d191",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сравни три ноутбука для разработки до двух тысяч долларов, мне нужен подробный разбор",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d7"
+    },
+    {
+      "id": "d192",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Найди в моих проектах все места, где используется старый API LiveKit, и составь список",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d8"
+    },
+    {
+      "id": "d193",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Переведи README проекта voca на английский и открой PR",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d9"
+    },
+    {
+      "id": "d194",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Настрой мониторинг свободного места на диске сервера rpi",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d10"
+    },
+    {
+      "id": "d195",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Проанализируй логи агента за вчера и найди, почему он молчал",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d11"
+    },
+    {
+      "id": "d196",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сделай ревью последнего PR в voca",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d12"
+    },
+    {
+      "id": "d197",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Напиши статью на тысячу слов о том, как мы строили VOCA",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d13"
+    },
+    {
+      "id": "d198",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сделай мне веб-страницу со списком моих задач",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru d14"
+    },
+    {
+      "id": "d199",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Привет! Как дела?",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n1"
+    },
+    {
+      "id": "d200",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Спасибо, это всё",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n2"
+    },
+    {
+      "id": "d201",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Расскажи короткий анекдот",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n3"
+    },
+    {
+      "id": "d202",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Почему небо голубое? Коротко.",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n4"
+    },
+    {
+      "id": "d203",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Ты кто вообще?",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n5"
+    },
+    {
+      "id": "d204",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Посоветуй, что почитать из фантастики",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n6"
+    },
+    {
+      "id": "d205",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Окей, понял",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n7"
+    },
+    {
+      "id": "d206",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Как тебя зовут?",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n8"
+    },
+    {
+      "id": "d207",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сколько планет в Солнечной системе?",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n9"
+    },
+    {
+      "id": "d208",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Скажи что-нибудь приятное",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n10"
+    },
+    {
+      "id": "d209",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Подожди секунду",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n11"
+    },
+    {
+      "id": "d210",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Что ты умеешь?",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru n12"
+    },
+    {
+      "id": "d211",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Найди его",
+      "route": [
+        "talk"
+      ],
+      "note": "VOCA-68: agent_ru g1"
+    },
+    {
+      "id": "d212",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какая погода в Берлине и в Париже?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru m1"
+    },
+    {
+      "id": "d213",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сколько сейчас времени в Лондоне и какая там погода?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru m2"
+    },
+    {
+      "id": "d214",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Найди, где ближайший концерт Земфиры, и скажи погоду в том городе",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru m3"
+    },
+    {
+      "id": "d215",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какая сейчас погода в столице Австралии?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru m4"
+    },
+    {
+      "id": "d216",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какая погода в Москве и Петербурге завтра?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru m5"
+    },
+    {
+      "id": "d217",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сколько сейчас в Токио и в Нью-Йорке?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru m6"
+    },
+    {
+      "id": "d218",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Узнай, когда следующий матч Зенита, и скажи, какая будет погода в городе матча",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru m7"
+    },
+    {
+      "id": "d219",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Как там агент?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l1"
+    },
+    {
+      "id": "d220",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Что сейчас делает агент с тестами?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l2"
+    },
+    {
+      "id": "d221",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Скажи ему, чтобы не трогал файл config.py",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l3"
+    },
+    {
+      "id": "d222",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Останови его",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l4"
+    },
+    {
+      "id": "d223",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Отмени, больше не надо",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l5"
+    },
+    {
+      "id": "d224",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "А ещё пусть потом прогонит линтер",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l6"
+    },
+    {
+      "id": "d225",
+      "agent_last": "Запустил второго агента на исследование.",
+      "requests": [],
+      "phrase": "Останови исследование",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l7"
+    },
+    {
+      "id": "d226",
+      "agent_last": "Запустил второго агента на исследование.",
+      "requests": [],
+      "phrase": "Какие агенты сейчас работают?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l8"
+    },
+    {
+      "id": "d227",
+      "agent_last": "Запустил второго агента на исследование.",
+      "requests": [],
+      "phrase": "Передай тому, что с тестами: начни с test_agent.py",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l9"
+    },
+    {
+      "id": "d228",
+      "agent_last": "Запустил второго агента на исследование.",
+      "requests": [],
+      "phrase": "Как продвигается исследование рынка?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru l10"
+    },
+    {
+      "id": "d229",
+      "agent_last": "Агент спрашивает: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+      "requests": [],
+      "phrase": "Удали",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru e3"
+    },
+    {
+      "id": "d230",
+      "agent_last": "Агент просит разрешения на принудительный push в main.",
+      "requests": [],
+      "phrase": "Разреши ему",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru e7"
+    },
+    {
+      "id": "d231",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Он что-то спрашивал?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru e8"
+    },
+    {
+      "id": "d232",
+      "agent_last": "Агент закончил: все тесты проходят, открыт PR 31.",
+      "requests": [],
+      "phrase": "Отлично, а теперь пусть ещё обновит документацию",
+      "route": [
+        "work",
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru e9"
+    },
+    {
+      "id": "d233",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Запусти агента, пусть проверит свободное место на rpi",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-68: agent_ru x1"
+    },
+    {
+      "id": "d234",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Скажи агенту, чтобы добавил тесты на парсер",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru x2"
+    },
+    {
+      "id": "d235",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Останови агента",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru x3"
+    },
+    {
+      "id": "d236",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какие у меня открытые задачи по voca?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru p7"
+    },
+    {
+      "id": "d237",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Покажи задачу VOCA-63",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru p8"
+    },
+    {
+      "id": "d238",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Что пришло во входящие?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru p12"
+    },
+    {
+      "id": "d239",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сколько задач в работе по MP?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru p13"
+    },
+    {
+      "id": "d240",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Покажи открытые задачи voca и расскажи подробнее про первую",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru p14"
+    },
+    {
+      "id": "d241",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Выгрузи модели, освободи память",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru q5"
+    },
+    {
+      "id": "d242",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Загрузи модели обратно",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru q6"
+    },
+    {
+      "id": "d243",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какие новости в мире ИИ?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru q7"
+    },
+    {
+      "id": "d244",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Есть непрочитанные уведомления?",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-68: agent_ru q12"
     }
   ]
 }

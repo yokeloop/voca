@@ -1351,7 +1351,7 @@ def test_danger_threshold_by_rule(
         for state, ask in zip(sorter.seen, sorter.asks, strict=True):
             body = sorter_body(SORTER_PROMPT, state, "d1-2B", ask=ask)
             assert list(body["questions"]) == (
-                ["stream"] if ask == "stream" else ["kind", "read"]
+                ["stream"] if ask == "stream" else ["kind", "read", "route"]
             )
         await stand.agent.stop_delegation()
 
