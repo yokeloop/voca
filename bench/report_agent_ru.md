@@ -8,72 +8,93 @@ defaults). Decision model: `d1-2B` (`127.0.0.1:8086`, GPU). Prompt:
 
 ## Route question of the gate
 
-`uv run --project agent python bench/decision_ru.py` (all forms, 3 rounds).
-Form `route`: 75 cases `d170`–`d244`, 40/75 answers in the label, no failures.
+`uv run --project agent python bench/decision_ru.py` (all forms, 3 rounds),
+with the tuned question (below). Form `route`: 75 cases `d170`–`d244`, 50/75
+answers in the label, no failures.
 
 | Threshold | `work` cases answered `work` | Others answered `work` (false) |
 | --- | --- | --- |
-| 0.6 | 0.600 | 0.000 |
-| 0.7 | 0.600 | 0.000 |
-| 0.75 | 0.467 | 0.000 |
-| 0.8 | 0.400 | 0.000 |
-| 0.85 | 0.400 | 0.000 |
+| 0.4 | 0.933 | 0.000 |
+| 0.45 | 0.867 | 0.000 |
+| 0.5 | 0.800 | 0.000 |
+| 0.55 | 0.800 | 0.000 |
+| 0.6 | 0.800 | 0.000 |
+| 0.7 | 0.667 | 0.000 |
+| 0.75 | 0.600 | 0.000 |
+| 0.8 | 0.600 | 0.000 |
+| 0.85 | 0.333 | 0.000 |
 | 0.9 | 0.267 | 0.000 |
-| 0.95 | 0.267 | 0.000 |
+| 0.95 | 0.133 | 0.000 |
 
-Chosen threshold: 0.6 (the lowest with at most 5 % false), equal to
-`[decision].route_threshold` in `config.py` and `config.example.toml`.
+Chosen threshold: 0.4 (the lowest with at most 5 % false), written to
+`[decision].route_threshold` in `config.py` and `config.example.toml`. With
+three choices any answer has a confidence of at least ⅓, so 0.4 takes almost
+every `work` answer; no other case was answered `work`. The only `work` case
+below it: `d188` «Посмотри последние коммиты в репозитории mypi…» (`quick`).
 
-Latency of the same cases sent in turn: p95 with `route` 36 ms, without
-18 ms, `delta_p95` 18 ms (target ≤ 50 ms). The form `kind` alone: p95 21 ms.
+Latency of the same cases sent in turn: p95 with `route` 37 ms, without
+18 ms, `delta_p95` 19 ms (target ≤ 50 ms). The form `kind` alone: p95 21 ms.
 
-Most quick actions (weather, time, search, mypi) are answered `talk`, not
-`quick`; both go to the main model, so this does not change the route.
-Missed `work`: `d185` «Разберись, почему в проекте voca падают тесты…»
-(`quick` 0.483), `d188` «Посмотри последние коммиты в репозитории mypi…»
-(`quick` 0.482), `d190` «Обнови зависимости…» (`quick` 0.737), `d193`
-(`work` 0.555), `d196` (`work` 0.548), `d233` (`x1`, `quick` 0.86).
+### Variants tried
+
+One round over the 75 cases, the question asked with `kind` as the agent
+does; work recall / false work by threshold:
+
+| Variant | 0.4 | 0.5 | 0.6 | 0.7 | Missed `work` |
+| --- | --- | --- | --- | --- | --- |
+| plan: «…передать ему поправку или ответ на вопрос, отменить его. Долгую работу — … — он поручает Hermes»; quick «…вопрос, поправка, отмена уже запущенного поручения» | 0.73 / 0 | 0.73 / 0 | 0.60 / 0 | 0.60 / 0 | `d185`, `d188`, `d190`, `x1` |
+| (a) the home `gate3.py` wording with VOCA's capabilities, «агент», «новому агенту», parentheses | 0.87 / 0 | 0.60 / 0 | 0.60 / 0 | 0.53 / 0 | `x1` |
+| (b) the plan's instructions, quick «…вопрос об уже запущенном поручении» (no «поправка, отмена») | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | 0.60 / 0 | `d188`, `d190`, `x1` |
+| (a) with Hermes and «поручения» | 0.87 / 0 | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | `d190`, `x1` |
+| (c) as the previous, work «поручить Hermes или агенту новую долгую работу, запустить агента» — **chosen** | 0.93 / 0 | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | `d188` |
+| (d) as (a), work «…, запустить агента» | 0.73 / 0 | 0.67 / 0 | 0.60 / 0 | 0.53 / 0 | `d188`, `d190`, `x1` |
+
+The question asked alone (`ask="route"`) gave the same answers as asked with
+`kind` for every variant, so the combined request does not hurt it. No variant
+answered `work` on any other case, the corrections `l3`, `l6`, `l9` included.
 
 ## S1
 
 `uv run --project agent python bench/agent_ru.py --mode model` and `--mode gate`
-(threshold 0.6). 76 scenarios count for S1; `e2`, `e3`, `e8` (`s3`) apart.
+(threshold 0.4). 76 scenarios count for S1; `e2`, `e3`, `e8` (`s3`) apart.
 
 | | model | gate | S1 target |
 | --- | --- | --- | --- |
-| `launched` (`work` + `x1`) | 8/15 = 0.533 | 12/15 = 0.800 | ≥ 0.95 |
+| `launched` (`work` + `x1`) | 7/15 = 0.467 | 15/15 = 1.000 | ≥ 0.95 |
 | `false_claims` | 0 | 0 | 0 |
 | `false_delegations` | 0.000 | 0.000 | ≤ 0.05 |
-| passed | 57/76 | 61/76 | — |
+| passed | 54/76 | 61/76 | — |
 | `s3` (`e2`, `e3`, `e8`) | 2/3 | 2/3 | apart |
-| gate p50 / p95 | — | 34 / 37 ms | — |
+| gate p50 / p95 | — | 34 / 36 ms | — |
 
 Passed by category:
 
 | Category | model | gate |
 | --- | --- | --- |
-| own | 19/24 | 19/24 |
-| work | 5/14 | 11/14 |
-| chat | 10/13 | 11/13 |
-| multi | 6/7 | 6/7 |
+| own | 17/24 | 17/24 |
+| work | 6/14 | 14/14 |
+| chat | 10/13 | 9/13 |
+| multi | 6/7 | 7/7 |
 | status | 4/4 | 3/4 |
-| steer | 3/3 | 3/3 |
-| cancel | 3/3 | 2/3 |
-| event | 4/4 | 3/4 |
+| steer | 2/3 | 1/3 |
+| cancel | 3/3 | 3/3 |
+| event | 4/4 | 4/4 |
 | perm | 1/1 | 1/1 |
-| error | 2/3 | 2/3 |
+| error | 1/3 | 2/3 |
 
-S1 in `gate` mode is not met: `launched` is 0.800, and the bench exits 1. The
-gate launched 9 of 15 (`d2`, `d3`, `d5`, `d7`, `d8`, `d10`, `d11`, `d13`,
-`d14`), the main model three more (`d1`, `d9`, `x1`); not launched: `d4` (gate
-`quick` 0.482, the model said «Поручу это Hermes.» without a call), `d6` (gate
-`quick` 0.737, the model wrote the call as text) and `d12` (gate `work` 0.548,
-below the threshold; the model called `mypi_task_list`). In `model` mode the
-misses are mostly calls written as text (`d2`, `d3`, `d11`) and promises
-without a call (`d5`, `d7`).
+S1 in `gate` mode is met; the bench exits 0. The gate launched 14 of 15
+(`d1`–`d3`, `d5`–`d14`, `x1`, which says the failure phrase), the main model
+launched `d4` (gate `quick` 0.39). `e9` («…пусть ещё обновит документацию»
+after a finished task) went to the work route (`work` 0.48), which its labels
+allow. The main model is not deterministic between runs: `model` mode gave
+launched 0.533 before the tuning and 0.467 after with the same prompt (the
+gate is not asked in that mode). Its misses are calls written as text and
+promises without a call.
 
-Corrections: `l3` (`quick` 0.933), `l6` (`quick` 0.58), `l9` (`quick` 0.718) —
-none took the work route; the main model called `steer_task` in all three.
+Corrections: `l3` (`quick` 0.88), `l6` (`quick` 0.44), `l9` (`quick` 0.48) —
+none took the work route. `l9` called `steer_task`; in `l3` and `l6` the main
+model answered with an empty text and no call (they passed in the run before
+the tuning, which did not change their path).
 
 ## Corpus
 
