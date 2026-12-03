@@ -25,7 +25,7 @@ URL_DEFAULT = os.environ.get("VOCA_DECISION__URL", "http://127.0.0.1:8086")
 MODEL_DEFAULT = "d1-2B"
 LLM_URL_DEFAULT = "http://127.0.0.1:8081"
 PATH = "/v1/systemone"
-THRESHOLDS = (0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95)
+THRESHOLDS = (0.4, 0.45, 0.5, 0.55, 0.6, 0.7, 0.75, 0.8, 0.85, 0.9, 0.95)
 SELECTED = {
     "kind": ("kind",),
     "read": ("read",),
