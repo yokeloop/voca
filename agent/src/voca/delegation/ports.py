@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -53,6 +54,16 @@ class RunState:
     admission: dict[str, Any] | None = None
 
 
+@dataclass(frozen=True)
+class Step:
+    seq: int
+    kind: str
+    tool: str | None
+    preview: str
+    error: bool | None
+    at: float
+
+
 class TaskRepository(Protocol):
     async def insert(self, task: Task) -> tuple[Task, bool]: ...
 
@@ -76,6 +87,10 @@ class TaskRepository(Protocol):
         self, tool_call_id: str, request_id: str, reason: str, at: float
     ) -> None: ...
 
+    async def add_step(self, key: str, step: Step) -> None: ...
+
+    async def list_steps(self, key: str) -> list[Step]: ...
+
 
 class DelegationBackend(Protocol):
     async def create_run(self, key: str, text: str) -> str: ...
@@ -91,5 +106,9 @@ class DelegationBackend(Protocol):
     async def resolve_unknown(self, run_id: str, admission: dict[str, Any]) -> None: ...
 
     async def steer(self, run_id: str, text: str) -> None: ...
+
+    def events(
+        self, run_id: str, last_seq: int | None
+    ) -> AsyncIterator[dict[str, Any]]: ...
 
     async def aclose(self) -> None: ...
