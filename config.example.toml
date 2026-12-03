@@ -100,6 +100,8 @@ run_timeout = 900
 approval_timeout_s = 300
 # The agent reminds once this many seconds before the expiry, in silence; 0 turns the reminder off.
 approval_reminder_s = 60
+# Seconds the agent waits for the user's answer to a Hermes question; then VOCA answers «Пользователь не ответил.».
+answer_timeout_s = 300
 
 [models]
 # Model unload and load (voca models, /api/models, the unload_models and load_models tools).
