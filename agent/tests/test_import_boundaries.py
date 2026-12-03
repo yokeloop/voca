@@ -16,6 +16,7 @@ PURE_MODULES = (
     "conversation/verdict",
     "conversation/glue",
     "conversation/explicit",
+    "conversation/route",
     "conversation/instructions",
     "session/model",
     "models/model",
