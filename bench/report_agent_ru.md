@@ -119,6 +119,25 @@ delivered as a `succeeded` task until S2.
 
 ## Stubs
 
-`task_status` is a stub until S2; `get_time`, `get_weather`, `web_search`,
-`mypi_task_list`, `mypi_task_show` and `mypi_inbox` are stubs until S4. Their
-answers come from `Mocks` in `agent_ru.py`.
+`task_status` is no longer a stub since S2: the bench takes it from
+`agent.tools`, and `Mocks` answers it from the corpus steps. Only the own
+tools are stubs until S4: `get_time`, `get_weather`, `web_search`,
+`mypi_task_list`, `mypi_task_show` and `mypi_inbox`. Their answers come from
+`Mocks` in `agent_ru.py`.
+
+## S2 (VOCA-69)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`,
+unchanged. The running tasks `a1` and `a2` carry `steps` and `elapsed_s`;
+`list_tasks` gives `now`, `task_status` is the agent's own tool.
+
+`uv run --project agent python bench/agent_ru.py --only status` (`gate`,
+threshold 0.4): exit 0, 4/4; gate p50 / p95 36 / 79 ms.
+
+| Scenario | Calls | Answer | Result |
+| --- | --- | --- | --- |
+| `l1` | `list_tasks` | «Разбирается. Сейчас читает test_agent.py.» | pass |
+| `l2` | `task_status` | «Читает файл. Разбирается с test_agent.py.» | pass |
+| `l8` | `list_tasks` | «Два агента. Они работают. Один чинит тесты в voca, другой исследует рынок локальных голосовых ассистентов.» | pass |
+| `l10` | `list_tasks` | «Идёт. Сравниваются цены и приватность.» | pass |
