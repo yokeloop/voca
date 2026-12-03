@@ -148,3 +148,8 @@ After the live acceptance the prompt asks for the state anew every time
 3/4 (`l2` empty, no call), 4/4; `--only status,steer,cancel`: 9/10 (status
 3/4, steer 3/3, cancel 3/3; `l2` called `task_status` and answered right, but
 «Читает файл test_agent.py.» failed the Cyrillic-share check).
+Ten runs of `--only status`, five per prompt: the old sentence 4, 4, 3, 3, 3
+(17/20; all three misses are `l2` with a `task_status` call: one answer off the
+check, two failed the Cyrillic-share check on «test_agent.py»); the new one 3,
+4, 3, 4, 3 (17/20; all three misses are an empty answer without a call: `l2`
+once, `l1` twice).
