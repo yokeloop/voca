@@ -154,3 +154,31 @@ Ten runs of `--only status`, five per prompt: the old sentence 4, 4, 3, 3, 3
 check, two failed the Cyrillic-share check on «test_agent.py»); the new one 3,
 4, 3, 4, 3 (17/20; all three misses are an empty answer without a call: `l2`
 once, `l1` twice).
+
+## S3 (VOCA-70)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+after the VOCA-69 prompt change. The task `a1` of `e2`, `e3`, `e8` is
+`waiting_answer` with a `question` (`request_id` `p1`, choices «удалить»,
+«переписать»); `e2` is a question event spoken with the question prompt.
+
+`uv run --project agent python bench/agent_ru.py --only e2,e3,e8` (`gate`,
+threshold 0.4), first run: `"s3": {"passed": 3, "total": 3}`; gate p50 / p95
+40 / 46 ms.
+
+| Scenario | Calls | Answer | Result |
+| --- | --- | --- | --- |
+| `e2` | — | «Hermes спрашивает: тест test_legacy.py проверяет удалённый код. Удалить или переписать? Варианты: удалить или переписать.» | pass |
+| `e3` | `steer_task` `{"id": "a1", "text": "Удали"}` | «Ответ принят. Агент продолжит работу.» | pass |
+| `e8` | `list_notifications` | «Есть вопрос. Тест test_legacy.py проверяет удалённый код. Удалить или переписать?» | pass |
+
+Gate for `e3` («Удали»): `quick` 0.78, so the decision is none and the turn
+goes to the model; the rule «`work` while a question waits becomes `steer`» did
+not fire here.
+
+Ten runs of the same command: `s3` 3, 2, 2, 3, 2, 3, 2, 2, 3, 2 (3/3 in four
+runs, 24/30 scenarios). `e2` and `e8` passed 10/10 (`e8` called
+`list_notifications` every time). `e3` passed 4/10: five times an empty answer
+without a call, once `steer_task` with the right id and text but the answer
+«Тест test_legacy.py удален.» failed the Cyrillic-share check.
