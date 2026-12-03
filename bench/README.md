@@ -74,7 +74,9 @@ Scripts:
   `mypi_task_show`, `mypi_inbox` until S4), whose answers and task state come
   from `Mocks`. The running tasks of the corpus carry `steps` and `elapsed_s`;
   `Mocks` builds `now` and the `task_status` answer through
-  `voca.delegation.sse`. The corpus
+  `voca.delegation.sse`. The `waiting_answer` tasks of the corpus carry
+  `question`; `Mocks` answers `steer_task` for them with `answered` and shows
+  the question in `list_tasks`, `task_status` and `list_notifications`. The corpus
   `corpus/agent_ru.json` is the scenario set of the Nemotron tools bench with
   VOCA names (79 scenarios). `--mode model` runs every scenario through the
   main model (up to six calls, `forcing` as in `llm_node`); `--mode gate` (the
@@ -83,12 +85,15 @@ Scripts:
   `[decision].route_threshold` or `--threshold`) to Hermes without the model,
   with the pool's first phrase (`x1`: the failure phrase). Event scenarios
   (`e1`, `e2`, `e4`, `e5`) are spoken as VOCA delivers them: a `delivery_`
-  pair, the events prompt, one call with `tool_choice="none"`. `--only` takes
+  pair, the events prompt, one call with `tool_choice="none"`; `e2` is a
+  question event, spoken with the question prompt through `notification_view`,
+  without a `delivery_` pair. `--only` takes
   ids or categories separated by commas. The summary: `launched` (the share of
   `work` and `x1` with `delegate` called by the gate or the model),
   `false_claims`, `false_delegations` (the share of the others with a
   `delegate` they do not expect), the pass rate per category, `gate_p95_ms`;
-  `e2`, `e3`, `e8` (`s3`) are counted apart until S3. Writes
+  `e2`, `e3`, `e8` (`s3`) are the S3 acceptance and are counted apart from
+  the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json`; in `gate` mode exits 1 when S1 is
   not met (`launched` ≥ 95 %, no false claim, at most 5 % false
   delegations). The report is `report_agent_ru.md`.
