@@ -128,8 +128,9 @@ tools are stubs until S4: `get_time`, `get_weather`, `web_search`,
 ## S2 (VOCA-69)
 
 Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
-Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`,
-unchanged. The running tasks `a1` and `a2` carry `steps` and `elapsed_s`;
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+before the VOCA-69 prompt change; the old and new prompts are compared below
+(17/20 each over five runs). The running tasks `a1` and `a2` carry `steps` and `elapsed_s`;
 `list_tasks` gives `now`, `task_status` is the agent's own tool.
 
 `uv run --project agent python bench/agent_ru.py --only status` (`gate`,
@@ -141,3 +142,15 @@ threshold 0.4): exit 0, 4/4; gate p50 / p95 36 / 79 ms.
 | `l2` | `task_status` | «Читает файл. Разбирается с test_agent.py.» | pass |
 | `l8` | `list_tasks` | «Два агента. Они работают. Один чинит тесты в voca, другой исследует рынок локальных голосовых ассистентов.» | pass |
 | `l10` | `list_tasks` | «Идёт. Сравниваются цены и приватность.» | pass |
+
+After the live acceptance the prompt asks for the state anew every time
+(«…каждый раз узнавай заново инструментом task_status или list_tasks: прошлый
+ответ уже устарел.»). `--only status`, three runs: 3/4 (`l1` empty, no call),
+3/4 (`l2` empty, no call), 4/4; `--only status,steer,cancel`: 9/10 (status
+3/4, steer 3/3, cancel 3/3; `l2` called `task_status` and answered right, but
+«Читает файл test_agent.py.» failed the Cyrillic-share check).
+Ten runs of `--only status`, five per prompt: the old sentence 4, 4, 3, 3, 3
+(17/20; all three misses are `l2` with a `task_status` call: one answer off the
+check, two failed the Cyrillic-share check on «test_agent.py»); the new one 3,
+4, 3, 4, 3 (17/20; all three misses are an empty answer without a call: `l2`
+once, `l1` twice).
