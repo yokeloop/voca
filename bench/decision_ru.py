@@ -77,7 +77,9 @@ def reading_of(request: dict[str, Any]) -> str:
 
 
 def questions_of(name: str) -> Questions:
-    questions: Questions = sorter_body(SORTER, {}, "", ASKS[name])["questions"]
+    questions: Questions = sorter_body(SORTER, {}, "", ASKS[name], route=False)[
+        "questions"
+    ]
     return questions
 
 
