@@ -20,7 +20,7 @@ from voca.delegation.ports import (
     TaskNotOpen,
     Unavailable,
 )
-from voca.delegation.service import POLL_S, DelegationService
+from voca.delegation.service import NO_ANSWER, POLL_S, DelegationService
 from voca.delegation.sse import STEPS_KEPT
 
 APPROVAL = {
@@ -120,6 +120,8 @@ class FakeBackend:
         self.resolved: list[tuple[str, dict[str, Any]]] = []
         self.steers: list[tuple[str, str]] = []
         self.steer_error: Exception | None = None
+        self.clarified: list[tuple[str, str, str]] = []
+        self.clarify_error: Exception | None = None
         self.streams: dict[str, list[Any]] = {}
         self.follows: list[tuple[str, int | None]] = []
 
@@ -151,6 +153,11 @@ class FakeBackend:
         self.steers.append((run_id, text))
         if self.steer_error is not None:
             raise self.steer_error
+
+    async def clarify(self, run_id: str, question: dict[str, Any], answer: str) -> None:
+        self.clarified.append((run_id, question["request_id"], answer))
+        if self.clarify_error is not None:
+            raise self.clarify_error
 
     async def events(
         self, run_id: str, last_seq: int | None
@@ -186,6 +193,7 @@ def state(run_id: str, status: TaskStatus, **fields: Any) -> RunState:
 
 def make(
     run_timeout: float = 900,
+    answer_timeout: float = 300,
 ) -> tuple[DelegationService, FakeRepo, FakeBackend, FakeClock, list[Task]]:
     repo = FakeRepo()
     backend = FakeBackend()
@@ -195,6 +203,7 @@ def make(
         repo,
         backend,
         run_timeout=run_timeout,
+        answer_timeout=answer_timeout,
         clock=clock,
         sleep=clock.sleep,
         on_change=seen.append,
@@ -723,7 +732,7 @@ def test_expire_sets_timeout_reason() -> None:
 def test_steer_running() -> None:
     service, repo, backend, _, _ = make()
     repo.tasks["k"] = running()
-    asyncio.run(service.steer("k", "добавь b.txt"))
+    assert asyncio.run(service.steer("k", "добавь b.txt")) is None
     assert backend.steers == [("run_1", "добавь b.txt")]
     assert repo.tasks["k"] == running()
 
@@ -932,3 +941,156 @@ def test_recover_starts_follow() -> None:
     assert ("run_q", None) in backend.follows
     assert repo.tasks["r"].status == TaskStatus.SUCCEEDED
     assert repo.tasks["q"].status == TaskStatus.SUCCEEDED
+
+
+def question(request_id: str) -> dict[str, Any]:
+    return {
+        "request_id": request_id,
+        "execution_generation": 1,
+        "question": "Какой цвет выбрать?",
+        "choices": ["красный", "синий"],
+        "multi_select": False,
+    }
+
+
+def asking(request_id: str) -> RunState:
+    return state("run_1", TaskStatus.WAITING_ANSWER, question=question(request_id))
+
+
+def test_watch_approval_question_and_back() -> None:
+    service, _, backend, _, seen = make()
+    backend.created = ["run_1"]
+    backend.runs["run_1"] = [
+        state("run_1", TaskStatus.WAITING_APPROVAL, approval=APPROVAL),
+        asking("p1"),
+        state("run_1", TaskStatus.WAITING_APPROVAL, approval=APPROVAL),
+        asking("p1"),
+        state("run_1", TaskStatus.SUCCEEDED, result="ok"),
+    ]
+
+    async def main() -> Task:
+        await service.delegate("k", "a")
+        return await service.watch("k")
+
+    task = asyncio.run(main())
+    assert task.status == TaskStatus.SUCCEEDED
+    assert [item.status for item in seen] == [
+        "queued",
+        "running",
+        "waiting_approval",
+        "waiting_answer",
+        "waiting_approval",
+        "waiting_answer",
+        "succeeded",
+    ]
+    for item in seen:
+        if item.status == TaskStatus.WAITING_APPROVAL:
+            assert item.question is None
+        if item.status == TaskStatus.WAITING_ANSWER:
+            assert item.approval is None
+
+
+def test_watch_second_question_same_status() -> None:
+    service, repo, backend, _, seen = make()
+    backend.created = ["run_1"]
+    backend.runs["run_1"] = [
+        asking("p1"),
+        asking("p1"),
+        asking("p2"),
+        state("run_1", TaskStatus.SUCCEEDED, result="ok"),
+    ]
+
+    async def main() -> Task:
+        await service.delegate("k", "a")
+        return await service.watch("k")
+
+    asyncio.run(main())
+    waiting = [item for item in seen if item.status == TaskStatus.WAITING_ANSWER]
+    assert [(item.question or {}).get("request_id") for item in waiting] == ["p1", "p2"]
+    assert [(item.question or {}).get("asked_at") for item in waiting] == [
+        0,
+        2 * POLL_S,
+    ]
+    assert [key for key in repo.events if key[1] == "question"] == [
+        ("k", "question", "p1"),
+        ("k", "question", "p2"),
+    ]
+
+
+def test_answer_timeout_sends_no_answer() -> None:
+    service, _, backend, clock, _ = make(answer_timeout=5)
+    backend.created = ["run_1"]
+    backend.runs["run_1"] = [
+        asking("p1"),
+        asking("p1"),
+        asking("p1"),
+        asking("p1"),
+        state("run_1", TaskStatus.RUNNING),
+        state("run_1", TaskStatus.SUCCEEDED, result="ok"),
+    ]
+    sent: list[float] = []
+    clarify = backend.clarify
+
+    async def recording(run_id: str, asked: dict[str, Any], answer: str) -> None:
+        sent.append(clock.now)
+        await clarify(run_id, asked, answer)
+
+    backend.clarify = recording  # type: ignore[method-assign]
+
+    async def main() -> Task:
+        await service.delegate("k", "a")
+        return await service.watch("k")
+
+    task = asyncio.run(main())
+    assert task.status == TaskStatus.SUCCEEDED
+    assert backend.clarified == [("run_1", "p1", NO_ANSWER)]
+    assert sent == [3 * POLL_S]
+
+
+def test_answer_timeout_retries_after_error() -> None:
+    service, _, backend, _, _ = make(answer_timeout=5)
+    backend.created = ["run_1"]
+    backend.clarify_error = OutcomeUnknown("x")
+    backend.runs["run_1"] = [
+        asking("p1"),
+        asking("p1"),
+        asking("p1"),
+        asking("p1"),
+        asking("p1"),
+        state("run_1", TaskStatus.SUCCEEDED, result="ok"),
+    ]
+
+    async def main() -> Task:
+        await service.delegate("k", "a")
+        return await service.watch("k")
+
+    task = asyncio.run(main())
+    assert task.status == TaskStatus.SUCCEEDED
+    assert backend.clarified == [("run_1", "p1", NO_ANSWER)] * 2
+
+
+def waiting_answer() -> Task:
+    return replace(
+        running(),
+        status=TaskStatus.WAITING_ANSWER,
+        question={**question("p1"), "asked_at": 0.0},
+    )
+
+
+def test_steer_waiting_answer_clarifies() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = waiting_answer()
+    answered = asyncio.run(service.steer("k", "синий"))
+    assert answered == waiting_answer().question
+    assert backend.clarified == [("run_1", "p1", "синий")]
+    assert backend.steers == []
+    assert repo.tasks["k"] == waiting_answer()
+
+
+def test_steer_answer_conflict() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = waiting_answer()
+    backend.clarify_error = NotSteerable("409")
+    with pytest.raises(NotSteerable):
+        asyncio.run(service.steer("k", "синий"))
+    assert repo.tasks["k"] == waiting_answer()

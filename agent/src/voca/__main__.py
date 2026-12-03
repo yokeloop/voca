@@ -94,6 +94,7 @@ async def bench_delegate(settings: Settings, args: argparse.Namespace) -> int:
         repo,
         backend,
         run_timeout=args.timeout or settings.delegation.run_timeout,
+        answer_timeout=settings.delegation.answer_timeout_s,
         on_change=print_task,
     )
     try:
