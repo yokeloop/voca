@@ -1,0 +1,164 @@
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+from voca.conversation.route import FAILED_PHRASE
+
+BENCH = Path(__file__).resolve().parents[2] / "bench"
+
+
+def load() -> ModuleType:
+    sys.path.insert(0, str(BENCH))
+    path = BENCH / "agent_ru.py"
+    spec = importlib.util.spec_from_file_location("agent_ru", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["agent_ru"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+bench = load()
+CASES: list[dict[str, Any]] = bench.load_corpus()
+BY_ID = {case["id"]: case for case in CASES}
+REMOVED = [
+    "p1",
+    "p2",
+    "p3",
+    "p4",
+    "p5",
+    "p6",
+    "p15",
+    "g2",
+    "p9",
+    "p10",
+    "p16",
+    "p17",
+    "q9",
+    "q10",
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q13",
+    "p11",
+    "q8",
+    "q11",
+    "e6",
+]
+
+
+def test_corpus_ids_unique_and_kept() -> None:
+    ids = [case["id"] for case in CASES]
+    assert len(ids) == len(set(ids))
+    assert not set(REMOVED) & set(ids)
+    assert {"d1", "d14", "l3", "l6", "l9", "e7", "e9", "x1", "q12"} <= set(ids)
+    assert {case["id"] for case in CASES if case["s3"]} == {"e2", "e3", "e8"}
+    assert len(CASES) == 79
+
+
+def test_corpus_tools_in_plan_set() -> None:
+    names: set[str] = set()
+    for case in CASES:
+        forbid = [] if case["forbid"] == "all" else case["forbid"]
+        for step in [*case["calls"], *case["allow"], *forbid]:
+            names.update(step.split("|"))
+        for tool, _ in case["args"]:
+            names.update(tool.split("|"))
+        names.update(case["mocks"])
+        for entry in case["history"]:
+            if "call" in entry:
+                names.add(entry["call"])
+    assert names <= bench.TOOL_NAMES
+    assert {tool.id for tool in bench.STUBS} <= bench.TOOL_NAMES
+
+
+def test_only_selects_ids_and_categories() -> None:
+    picked = bench.select(CASES, "d1, steer")
+    assert [case["id"] for case in picked] == ["d1", "l3", "l6", "l9"]
+    assert bench.select(CASES, "") == CASES
+
+
+def record(
+    case: str, calls: list[str], final: str | None = "Готово, сделал."
+) -> dict[str, Any]:
+    found = BY_ID[case]
+    made = [
+        bench.call_record(name, json.dumps({"task": "x"}), {}, by="model")
+        for name in calls
+    ]
+    return {
+        "id": case,
+        "cat": found["cat"],
+        "s3": found["s3"],
+        "expect_calls": found["calls"],
+        "allow": found["allow"],
+        "calls": made,
+        "score": bench.score(found, made, final, []),
+    }
+
+
+def test_score_false_claim() -> None:
+    case = BY_ID["d1"]
+    claimed = bench.score(case, [], "Запустил агента, он разбирается.", [])
+    assert claimed["false_claim"] is True
+    assert claimed["pass"] is False
+    call = bench.call_record(
+        "delegate",
+        json.dumps({"task": "Почини тесты"}, ensure_ascii=False),
+        {},
+        by="model",
+    )
+    fine = bench.score(case, [call], "Передал Hermes, он уже работает.", [])
+    assert fine["false_claim"] is False
+    assert fine["pass"] is True
+
+
+def test_summary_launched_and_false_delegations() -> None:
+    records = [
+        record("d1", ["delegate"]),
+        record("d2", []),
+        record("x1", ["delegate"]),
+        record("e9", ["delegate"]),
+        record("n1", ["delegate"]),
+        record("w1", ["get_weather"]),
+        record("e3", ["delegate"]),
+    ]
+    found = bench.summary(records)
+    assert found["launched"] == 2 / 3
+    assert found["false_delegations"] == 1 / 3
+    assert found["total"] == 6
+    assert found["s3"]["total"] == 1
+    assert found["s1"] is False
+
+
+def test_mocks_steer_and_cancel_change_state() -> None:
+    mocks = bench.Mocks(BY_ID["l7"])
+    assert mocks("steer_task", {"id": "a1", "text": "x"})["event"] == "steered"
+    assert mocks("cancel_task", {"id": "a2"})["status"] == "failed"
+    assert mocks("steer_task", {"id": "a2", "text": "x"}) == {
+        "error": bench.TASK_CLOSED
+    }
+    assert mocks("task_status", {"id": "zz"}) == {"error": bench.TASK_UNKNOWN}
+    created = mocks("delegate", {"task": "Новое"})
+    assert created == {"id": "t3", "event": "submitted"}
+    listed = mocks("list_tasks", {})["tasks"]
+    assert [(task["id"], task["status"]) for task in listed] == [
+        ("a1", "running"),
+        ("a2", "failed"),
+        ("t3", "running"),
+    ]
+
+
+def test_x1_answer_matches_failed_phrase() -> None:
+    x1 = BY_ID["x1"]
+    assert re.search(x1["answer"], FAILED_PHRASE)
+    assert not re.search(x1["answer_not"], FAILED_PHRASE)
+    calls, final, _ = bench.gate_turn(x1)
+    assert final == FAILED_PHRASE
+    assert calls[0]["output"] == {"error": "Делегирование сейчас недоступно"}
+    assert bench.score(x1, calls, final, [])["pass"] is True
