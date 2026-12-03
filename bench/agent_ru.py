@@ -26,6 +26,9 @@ from voca.conversation.agent import (
     VocaAgent,
     events_prompt,
     forcing,
+    notification_view,
+    question_prompt,
+    question_view,
     result_outcome,
     task_view,
 )
@@ -38,6 +41,7 @@ from voca.conversation.verdict import (
     sorter_body,
     sorter_state,
 )
+from voca.delegation.events import Event, EventKind, EventState, open_question
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import Step
 from voca.delegation.sse import now_of, step_view
@@ -147,6 +151,8 @@ def view(task: dict[str, Any]) -> dict[str, Any]:
     for key in ("result", "error"):
         if key in task:
             found[key] = task[key]
+    if task["status"] == "waiting_answer" and task.get("question"):
+        found["question"] = question_view(task["question"])
     return found
 
 
@@ -176,7 +182,7 @@ class Mocks:
         key = str(args.get("id") or "").strip()
         if key:
             return key
-        wanted = ("running",) if name == "steer_task" else OPEN
+        wanted = ("running", "waiting_answer") if name == "steer_task" else OPEN
         found = [task["id"] for task in self.tasks.values() if task["status"] in wanted]
         return found[0] if len(found) == 1 else ""
 
@@ -224,6 +230,8 @@ class Mocks:
             status["steps"] = [step_view(step, 0.0) for step in steps]
             return status
         if name == "steer_task":
+            if task["status"] == "waiting_answer":
+                return {"id": key, "event": "answered", "accepted": True}
             if task["status"] != "running":
                 return {"error": NOT_STEERABLE}
             return {"id": key, "event": "steered", "accepted": True}
@@ -279,6 +287,15 @@ class Mocks:
                     for task in self.tasks.values()
                     if task["status"] == "waiting_approval"
                 ]
+                + [
+                    {
+                        "task": task["id"],
+                        "kind": "question",
+                        **question_view(task["question"]),
+                    }
+                    for task in self.tasks.values()
+                    if task["status"] == "waiting_answer" and task.get("question")
+                ]
             }
         return {"error": f"неизвестный инструмент {name}"}
 
@@ -300,7 +317,13 @@ def is_event(case: dict[str, Any]) -> bool:
 
 
 def running(case: dict[str, Any]) -> bool:
-    return any(task["status"] == "running" for task in case["tasks"])
+    return any(
+        task["status"] in ("running", "waiting_answer") for task in case["tasks"]
+    )
+
+
+def answering(case: dict[str, Any]) -> bool:
+    return any(task["status"] == "waiting_answer" for task in case["tasks"])
 
 
 def agent_last(case: dict[str, Any]) -> str:
@@ -519,6 +542,7 @@ def event_task(case: dict[str, Any]) -> Task:
         created_at=0.0,
         result=task.get("result"),
         error=task.get("error"),
+        question=task.get("question"),
     )
 
 
@@ -530,23 +554,38 @@ async def event_turn(
 ) -> tuple[list[dict[str, Any]], str | None, list[str]]:
     task = event_task(case)
     ctx = base_ctx(instructions, case)
-    call_id = f"delivery_{task.tool_call_id}"
-    ctx.insert(
-        [
-            llm.FunctionCall(
-                call_id=call_id,
-                name="delegate",
-                arguments=json.dumps({"task": task.text}, ensure_ascii=False),
-            ),
-            llm.FunctionCallOutput(
-                call_id=call_id,
-                name="delegate",
-                output=result_outcome(task),
-                is_error=task.status != TaskStatus.SUCCEEDED,
-            ),
-        ]
-    )
-    ctx.add_message(role="system", content=events_prompt([task_view(task)]))
+    if task.status == TaskStatus.WAITING_ANSWER:
+        event = Event(
+            task.tool_call_id,
+            EventKind.QUESTION,
+            open_question(task) or "",
+            EventState.ARRIVED,
+            0.0,
+            0.0,
+            id=1,
+        )
+        ctx.add_message(
+            role="system",
+            content=question_prompt(notification_view(event, task, 0.0)),
+        )
+    else:
+        call_id = f"delivery_{task.tool_call_id}"
+        ctx.insert(
+            [
+                llm.FunctionCall(
+                    call_id=call_id,
+                    name="delegate",
+                    arguments=json.dumps({"task": task.text}, ensure_ascii=False),
+                ),
+                llm.FunctionCallOutput(
+                    call_id=call_id,
+                    name="delegate",
+                    output=result_outcome(task),
+                    is_error=task.status != TaskStatus.SUCCEEDED,
+                ),
+            ]
+        )
+        ctx.add_message(role="system", content=events_prompt([task_view(task)]))
     result = await run_chat(model, ctx, tools, tool_choice="none")
     calls = [
         call_record(call.name, call.arguments, {}, by="model")
@@ -608,7 +647,13 @@ async def run_case(
     else:
         if mode == "gate":
             result = await ask_gate(client, case)
-            decision = decide(result, threshold, case["user"], running=running(case))
+            decision = decide(
+                result,
+                threshold,
+                case["user"],
+                running=running(case),
+                answering=answering(case),
+            )
             record["route"] = decision
             record["gate_ms"] = result.ms
             if isinstance(result, Sorted):

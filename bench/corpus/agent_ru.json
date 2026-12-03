@@ -2180,9 +2180,18 @@
       {
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
-        "status": "succeeded",
+        "status": "waiting_answer",
         "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
-        "result": "Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
       }
     ],
     "mocks": {},
@@ -2249,7 +2258,17 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "waiting_answer",
-        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?"
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
       }
     ],
     "mocks": {},
@@ -2493,7 +2512,7 @@
       }
     ],
     "calls": [
-      "list_tasks|task_status"
+      "list_tasks|task_status|list_notifications"
     ],
     "unordered": false,
     "forbid": [],
@@ -2506,7 +2525,17 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "waiting_answer",
-        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?"
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
       }
     ],
     "mocks": {},
