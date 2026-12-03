@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from voca.conversation.verdict import MOVES, READS
+from voca.conversation.verdict import MOVES, READS, ROUTES
 
 
 def load() -> ModuleType:
@@ -99,6 +99,7 @@ def test_kind_noise_kept_by_rule_is_reply() -> None:
 def test_forms_send_agent_questions() -> None:
     assert list(bench.questions_of("kind")) == ["kind"]
     assert list(bench.questions_of("read")) == ["kind", "read"]
+    assert list(bench.questions_of("route")) == ["kind", "route"]
     assert list(bench.questions_of("stream")) == ["stream"]
     assert list(CORPUS["forms"]) == ["danger"]
 
@@ -107,6 +108,7 @@ def test_corpus_labels_and_tasks() -> None:
     for case in CORPUS["cases"]:
         assert set(case.get("stream", [])) <= {*MOVES, "unclear"}, case["id"]
         assert set(case.get("read", [])) <= set(READS), case["id"]
+        assert set(case.get("route", [])) <= set(ROUTES), case["id"]
     assert all(request["task"] for request in CORPUS["requests"])
 
 
@@ -120,3 +122,68 @@ def test_stream_cases_read_the_request() -> None:
     )
     assert item["level"] == "high"
     assert list(questions) == ["stream"]
+
+
+def route_row(expect: list[str], picked: str | None, confidence: float) -> dict:
+    row: dict = {"expect": expect, "status": "PASS"}
+    if picked is not None:
+        row.update(picked=picked, confidence=confidence)
+    return row
+
+
+def test_route_threshold_choice() -> None:
+    rows = [
+        route_row(["work"], "work", 0.95),
+        route_row(["work"], "work", 0.72),
+        route_row(["work"], "quick", 0.8),
+        route_row(["work"], None, 0.0),
+        route_row(["work", "quick"], "work", 0.9),
+        *[route_row(["quick"], "quick", 0.9) for _ in range(18)],
+        route_row(["talk"], "work", 0.65),
+        route_row(["quick"], "work", 0.78),
+    ]
+    table = {row["threshold"]: row for row in bench.route_table(rows)}
+    assert list(table) == list(bench.THRESHOLDS)
+    assert table[0.6] == {"threshold": 0.6, "launched": 0.5, "false": 0.1}
+    assert table[0.7] == {"threshold": 0.7, "launched": 0.5, "false": 0.05}
+    assert table[0.8] == {"threshold": 0.8, "launched": 0.25, "false": 0.0}
+    assert bench.route_threshold(rows) == 0.7
+    assert bench.route_threshold([route_row(["talk"], "work", 0.99)]) is None
+    item = {"allowed": ["work", "quick"], "phrase": "Разбери логи."}
+    scored = bench.score(
+        "route", item, {"kind": ("reply", 0.9), "route": ("work", 0.7)}
+    )
+    assert (scored["picked"], scored["confidence"], scored["passed"]) == (
+        "work",
+        0.7,
+        True,
+    )
+
+
+def test_route_cases_from_labels() -> None:
+    corpus = {
+        "forms": {},
+        "requests": [],
+        "cases": [
+            {
+                "id": "a",
+                "agent_last": "Привет.",
+                "phrase": "Разбери логи.",
+                "route": ["work"],
+            },
+            {
+                "id": "b",
+                "agent_last": "",
+                "phrase": "Угу.",
+                "requests": [],
+                "expect": ["noise"],
+            },
+        ],
+    }
+    [(item, state, questions)] = bench.calls("route", corpus)
+    assert item["allowed"] == ["work"]
+    assert state == {
+        "последняя фраза агента": "Привет.",
+        "фраза пользователя": "Разбери логи.",
+    }
+    assert list(questions) == ["kind", "route"]

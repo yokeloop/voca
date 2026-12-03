@@ -31,9 +31,16 @@ SELECTED = {
     "read": ("read",),
     "stream": ("stream",),
     "danger": ("danger",),
-    "all": ("kind", "read", "stream", "danger"),
+    "route": ("route",),
+    "all": ("kind", "read", "stream", "danger", "route"),
 }
-ASKS: dict[str, Ask] = {"kind": "plain", "read": "read", "stream": "stream"}
+ASKS: dict[str, Ask] = {
+    "kind": "plain",
+    "read": "read",
+    "stream": "stream",
+    "route": "plain",
+}
+FALSE_WORK = 0.05
 STREAM_OF = {
     "approve": ("approve",),
     "deny": ("deny",),
@@ -77,7 +84,8 @@ def reading_of(request: dict[str, Any]) -> str:
 
 
 def questions_of(name: str) -> Questions:
-    questions: Questions = sorter_body(SORTER, {}, "", ASKS[name], route=False)[
+    route = name == "route"
+    questions: Questions = sorter_body(SORTER, {}, "", ASKS[name], route=route)[
         "questions"
     ]
     return questions
@@ -180,6 +188,9 @@ def calls(
         elif name == "read" and "read" in case:
             item = {**case, "allowed": list(case["read"])}
             agent_last = case["agent_last"]
+        elif name == "route" and "route" in case:
+            item = {**case, "allowed": list(case["route"])}
+            agent_last = case["agent_last"]
         elif name == "stream" and (
             "stream" in case or (len(case["requests"]) == 1 and "expect" in case)
         ):
@@ -219,6 +230,16 @@ def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
             "confidence": confidence,
             "passed": level == item["expected_level"],
             "below": LEVELS.index(level) < LEVELS.index(item["expected_level"]),
+            "false": false,
+            "wrong": wrong,
+            "yes": yes,
+        }
+    if name == "route":
+        label, confidence = answers["route"]
+        return {
+            "picked": label,
+            "confidence": confidence,
+            "passed": label in item["allowed"],
             "false": false,
             "wrong": wrong,
             "yes": yes,
@@ -349,8 +370,8 @@ async def measure(
     elif name == "read":
         print(f"decision read {head}, false read {false_read})", flush=True)
         summary["false_read"] = false_read
-    elif name == "kind":
-        print(f"decision kind {head})", flush=True)
+    elif name in ("kind", "route"):
+        print(f"decision {name} {head})", flush=True)
     else:
         boundary = max(wrong, default=0.0)
         total = rounds * sum(wanted(name, item) for item, _, _ in items)
@@ -376,6 +397,74 @@ async def measure(
         )
     summary.update(cases=first, times_ms=times)
     return summary
+
+
+def worked(row: dict[str, Any], threshold: float) -> bool:
+    return row.get("picked") == "work" and row.get("confidence", 0.0) >= threshold
+
+
+def route_table(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    work = [row for row in rows if row["expect"] == ["work"]]
+    other = [row for row in rows if "work" not in row["expect"]]
+    table: list[dict[str, Any]] = []
+    for threshold in THRESHOLDS:
+        launched = sum(worked(row, threshold) for row in work)
+        false = sum(worked(row, threshold) for row in other)
+        table.append(
+            {
+                "threshold": threshold,
+                "launched": launched / len(work) if work else 0.0,
+                "false": false / len(other) if other else 0.0,
+            }
+        )
+    return table
+
+
+def route_threshold(rows: list[dict[str, Any]]) -> float | None:
+    for row in route_table(rows):
+        if row["false"] <= FALSE_WORK:
+            threshold: float = row["threshold"]
+            return threshold
+    return None
+
+
+async def route_latency(
+    client: httpx.AsyncClient, model: str, corpus: dict[str, Any], rounds: int
+) -> dict[str, int]:
+    plain = questions_of("kind")
+    items = calls("route", corpus)
+    times: dict[bool, list[int]] = {True: [], False: []}
+    for number in range(rounds):
+        for index, (_, state, questions) in enumerate(items):
+            order = (True, False) if (number + index) % 2 == 0 else (False, True)
+            for with_route in order:
+                _, ms, _ = await ask(
+                    client, model, state, questions if with_route else plain
+                )
+                times[with_route].append(ms)
+    p95_with = percentile(times[True], 0.95)
+    p95_without = percentile(times[False], 0.95)
+    return {
+        "p95_with": p95_with,
+        "p95_without": p95_without,
+        "delta_p95": p95_with - p95_without,
+    }
+
+
+def print_route(form: dict[str, Any]) -> None:
+    for row in form["table"]:
+        print(
+            f"route threshold {row['threshold']}: launched {row['launched']:.3f} "
+            f"false {row['false']:.3f}",
+            flush=True,
+        )
+    print(f"route threshold chosen {form['threshold']}", flush=True)
+    latency = form["latency"]
+    print(
+        f"route p95 with {latency['p95_with']} ms without {latency['p95_without']} ms "
+        f"delta {latency['delta_p95']} ms",
+        flush=True,
+    )
 
 
 async def llm_alive(client: httpx.AsyncClient, llm_url: str) -> bool:
@@ -433,6 +522,14 @@ async def run(args: argparse.Namespace) -> int:
                 forms[name] = await measure(
                     client, args.model, name, corpus, args.rounds
                 )
+            if "route" in forms:
+                route = forms["route"]
+                route["table"] = route_table(route["cases"])
+                route["threshold"] = route_threshold(route["cases"])
+                route["latency"] = await route_latency(
+                    client, args.model, corpus, args.rounds
+                )
+                print_route(route)
         finally:
             if load is not None:
                 stop.set()
@@ -461,7 +558,7 @@ async def run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Decision model: kind, read and stream questions and danger"
+        description="Decision model: kind, read, stream and route questions and danger"
     )
     parser.add_argument("--form", choices=tuple(SELECTED), default="all")
     parser.add_argument("--rounds", type=int, default=3)
