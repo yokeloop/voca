@@ -44,6 +44,7 @@ export type TaskStatus =
   | "queued"
   | "running"
   | "waiting_approval"
+  | "waiting_answer"
   | "unknown"
   | "succeeded"
   | "failed";
@@ -55,6 +56,11 @@ export interface TaskApproval {
   request_id: string | null;
 }
 
+export interface TaskQuestion {
+  question: string;
+  choices: string[];
+}
+
 export interface TaskCard {
   tool_call_id: string;
   status: TaskStatus;
@@ -64,6 +70,7 @@ export interface TaskCard {
   created_at: number;
   delivered_at: number | null;
   approval: TaskApproval | null;
+  question: TaskQuestion | null;
 }
 
 export interface Handlers {
