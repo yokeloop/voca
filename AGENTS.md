@@ -18,7 +18,7 @@ Hermes. This file is the working contract for agents and contributors.
   summary and the emergency context trim in `on_user_turn_completed`, the threshold trigger `maybe_compact`,
   the idle and daily check `check_due`, failures spoken aloud;
   `instructions.py`: `InstructionLoader` with the last valid set; `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
-  `hard_limit`; `approval_stream.py`: the notification stream — the queue, the phrases and the read template, the exit words, the side-call prompt, the guard of an answer (exit and next words in short phrases, questions, deny markers), the step of an answer by thresholds of danger, the re-ask for `high` (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `read`, `stream` and the noise rule `drop` (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `explicit.py`: the explicit request to delegate — a verb and Hermes or the agent within three words, the tool it forces (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
+  `hard_limit`; `approval_stream.py`: the notification stream — the queue, the phrases and the read template, the exit words, the side-call prompt, the guard of an answer (exit and next words in short phrases, questions, deny markers), the step of an answer by thresholds of danger, the re-ask for `high` (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `read`, `stream`, `route` and the noise rule `drop` (pure); `route.py`: the work route: the decision with the correction rule, the task input, the phrase pool (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `explicit.py`: the explicit request to delegate — a verb and Hermes or the agent within three words, the tool it forces (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
   prompt; `memory_keeper.py`: the memory extraction every `every_turns` user turns — the turn count, the batch from the archive, the operations applied, the over-limit retry, the file and cursor writes, `memory_updated`/`memory_failed`; `summarizer.py`: the call to `[compression.model]` and `[memory.model]`), `clientio/`
   (the `voca.cards` and `voca.history` channels, the `tasks` list on join, `actions.py`: the page's RPC), `telemetry/` (`.local/events.jsonl`), `session/`
   (`SessionStore`: the session snapshot and the archive in one SQLite file,
@@ -37,7 +37,7 @@ Hermes. This file is the working contract for agents and contributors.
   `“”›` → `»`), numbers as words; stress (`stress.py`) and the first fragment
   (`fragments.py`) are bench only.
   `markup`, `claims`, `numbers`, `prepare`, `conversation/context`,
-  `conversation/compaction`, `conversation/memory`, `conversation/approval_stream`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/explicit`, `conversation/instructions`, `session/model`, `models/model`,
+  `conversation/compaction`, `conversation/memory`, `conversation/approval_stream`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/explicit`, `conversation/route`, `conversation/instructions`, `session/model`, `models/model`,
   `delegation/model`, `delegation/ports`, `delegation/service`,
   `delegation/events` and `delegation/danger` are pure
   modules, which
@@ -163,7 +163,10 @@ a section) are no longer read.
   `sorter_read_criteria` (exactly `read`, `other`: asked while requests wait),
   `sorter_stream_instructions` and `sorter_stream_criteria` (exactly
   `approve`, `deny`, `next`, `repeat`, `ask`, `exit`, `other`: asked in the
-  stream); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
+  stream), `sorter_route_instructions` and `sorter_route_criteria` (exactly
+  `work`, `quick`, `talk`: asked with every plain and read sort),
+  `route_threshold` (0.6: the confidence of a `work` answer needed to give the
+  reply to Hermes in code, without the main model); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
   0.59: the confidence of an `approve` or `deny` answer in the stream needed
   to act on a request of that danger level);
   `sorter_timeout_s` (0.3); `sorter_keep_words` (single words; a reply with
@@ -195,7 +198,7 @@ in `voca.history` («Client channel»); `[session].path` is the session store
 `[memory].path` (default `~/.voca/memory.md`, env `VOCA_MEMORY__PATH`) is the agent memory file («Agent memory»); VOCA loads it and the memory model rewrites it («Agent memory», «Extraction»). It is backed up with `~/.voca/` (E5).
 
 `[delegation].path` (default `~/.voca/tasks.sqlite3`, env
-`VOCA_DELEGATION__PATH`) is the task file, tables `tasks` and `events`; the schema is 3: the directory 0700 and the file 0600
+`VOCA_DELEGATION__PATH`) is the task file, tables `tasks` and `events`; the schema is 4 (`input` in `tasks`: the text sent to Hermes, on every launch and relaunch, when it differs from `text`): the directory 0700 and the file 0600
 when VOCA creates them, WAL, migrations by `user_version`; a newer schema is
 refused. It is separate from the session store and is backed up with `~/.voca/`
 (E5). `[delegation].run_timeout` (900 s, `VOCA_DELEGATION__RUN_TIMEOUT`) counts
