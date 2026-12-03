@@ -43,6 +43,16 @@ def test_decide_more_word_without_running_is_work() -> None:
     assert decide(WORK, 0.6, text, running=False) == "work"
 
 
+def test_decide_work_while_answering_is_steer() -> None:
+    text = "Перепиши его под новый код."
+    assert decide(WORK, 0.6, text, running=False, answering=True) == "steer"
+
+
+def test_decide_answering_below_threshold_none() -> None:
+    text = "Перепиши его под новый код."
+    assert decide(WORK, 0.85, text, running=False, answering=True) is None
+
+
 def test_task_input_sections_and_pair_limit() -> None:
     messages = [
         ("user" if number % 2 == 0 else "assistant", f"реплика {number}")

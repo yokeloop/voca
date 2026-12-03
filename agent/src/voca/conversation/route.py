@@ -24,11 +24,14 @@ def decide(
     text: str,
     *,
     running: bool,
+    answering: bool = False,
 ) -> Decision | None:
     if not isinstance(result, Sorted):
         return None
     if result.route != "work" or result.route_confidence < threshold:
         return None
+    if answering:
+        return "steer"
     if running and MORE.intersection(words(text)):
         return "steer"
     return "work"
