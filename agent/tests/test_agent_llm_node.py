@@ -147,7 +147,7 @@ class StubService:
         self.keys: list[str] = []
         self.never = asyncio.Event()
 
-    async def delegate(self, key: str, text: str) -> Task:
+    async def delegate(self, key: str, text: str, input: str | None = None) -> Task:
         self.keys.append(key)
         return Task(key, text, TaskStatus.RUNNING, created_at=0.0, run_id="run_1")
 
