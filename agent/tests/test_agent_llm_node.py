@@ -155,6 +155,9 @@ class StubService:
         await self.never.wait()
         raise AssertionError(key)
 
+    async def follow(self, key: str) -> None:
+        await self.never.wait()
+
 
 def test_delegate_tool_accepts(tmp_path: Path) -> None:
     service = StubService()
@@ -163,7 +166,7 @@ def test_delegate_tool_accepts(tmp_path: Path) -> None:
     async def main() -> str:
         reply = await agent.delegate(context("call-1"), "x")
         assert service.keys == ["call-1"]
-        assert len(agent.background) == 1
+        assert len(agent.background) == 2
         await agent.stop_delegation()
         return str(reply.output)
 

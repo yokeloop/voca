@@ -105,6 +105,7 @@ from voca.delegation.ports import (
     Unavailable,
 )
 from voca.delegation.service import DelegationService
+from voca.delegation.sse import now_of, step_view
 from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, view
 from voca.speech.claims import cut_claims, finish_claims
 from voca.speech.markup import scan
@@ -1912,6 +1913,7 @@ class VocaAgent(Agent):
             self.in_tool.discard(key)
         if found.is_open and found.status != TaskStatus.QUEUED:
             self._spawn(self.delegation.watch(key))
+            self._spawn(self.delegation.follow(key))
         else:
             self.enqueue(found)
         return found
@@ -1953,7 +1955,7 @@ class VocaAgent(Agent):
 
     @function_tool
     async def list_tasks(self) -> str:
-        """Показать поручения Hermes: открытые и последние завершённые, статус, ждёт ли подтверждения, краткий результат. Вызывай, когда спрашивают о поручениях."""
+        """Показать поручения Hermes: открытые и последние завершённые, статус, ждёт ли подтверждения, краткий результат, что поручение делает сейчас (now). Вызывай, когда спрашивают о поручениях."""
         if self.delegation is None:
             raise ToolError(DELEGATE_UNAVAILABLE)
         found = await self.delegation.repo.list_open()
@@ -1962,8 +1964,31 @@ class VocaAgent(Agent):
         ]
         found.extend(closed[:RECENT_LIMIT])
         denied = await self._denied()
-        tasks = [task_view(task, task.tool_call_id in denied) for task in found]
+        tasks = []
+        for task in found:
+            view = task_view(task, task.tool_call_id in denied)
+            if task.is_open:
+                now = now_of(await self.delegation.repo.list_steps(task.tool_call_id))
+                if now is not None:
+                    view["now"] = now
+            tasks.append(view)
         return json.dumps({"tasks": tasks}, ensure_ascii=False)
+
+    @function_tool
+    async def task_status(self, id: str | None = None) -> str:
+        """Подробно об одном идущем поручении Hermes: что делается сейчас, последние шаги, сколько идёт. id — из list_tasks; можно не указывать, если поручение одно."""
+        if self.delegation is None:
+            raise ToolError(DELEGATE_UNAVAILABLE)
+        task = await self._pick_task(id, lambda task: True)
+        steps = await self.delegation.repo.list_steps(task.tool_call_id)
+        now = self.delegation.clock()
+        view = task_view(task, task.tool_call_id in await self._denied())
+        current = now_of(steps)
+        if current is not None:
+            view["now"] = current
+        view["elapsed_s"] = max(0, round(now - task.created_at))
+        view["steps"] = [step_view(step, now) for step in steps]
+        return json.dumps(view, ensure_ascii=False)
 
     @function_tool
     async def list_notifications(self) -> str:

@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -14,11 +15,13 @@ from voca.delegation.ports import (
     Rejected,
     RunNotFound,
     RunState,
+    Step,
     TaskNotFound,
     TaskNotOpen,
     Unavailable,
 )
-from voca.delegation.service import DelegationService
+from voca.delegation.service import POLL_S, DelegationService
+from voca.delegation.sse import STEPS_KEPT
 
 APPROVAL = {
     "description": "d",
@@ -33,6 +36,7 @@ class FakeRepo:
     def __init__(self) -> None:
         self.tasks: dict[str, Task] = {}
         self.events: dict[tuple[str, str, str], Event] = {}
+        self.steps: dict[str, dict[int, Step]] = {}
 
     async def insert(self, task: Task) -> tuple[Task, bool]:
         if task.tool_call_id in self.tasks:
@@ -85,6 +89,16 @@ class FakeRepo:
                 event, state=EventState.CLOSED, closed_reason=reason, updated_at=at
             )
 
+    async def add_step(self, key: str, step: Step) -> None:
+        steps = self.steps.setdefault(key, {})
+        steps.setdefault(step.seq, step)
+        for seq in sorted(steps)[:-STEPS_KEPT]:
+            del steps[seq]
+
+    async def list_steps(self, key: str) -> list[Step]:
+        steps = self.steps.get(key, {})
+        return [steps[seq] for seq in sorted(steps)]
+
 
 def take(queue: list[Any]) -> Any:
     item = queue.pop(0) if len(queue) > 1 else queue[0]
@@ -106,6 +120,8 @@ class FakeBackend:
         self.resolved: list[tuple[str, dict[str, Any]]] = []
         self.steers: list[tuple[str, str]] = []
         self.steer_error: Exception | None = None
+        self.streams: dict[str, list[Any]] = {}
+        self.follows: list[tuple[str, int | None]] = []
 
     async def create_run(self, key: str, text: str) -> str:
         self.posts.append((key, text))
@@ -135,6 +151,19 @@ class FakeBackend:
         self.steers.append((run_id, text))
         if self.steer_error is not None:
             raise self.steer_error
+
+    async def events(
+        self, run_id: str, last_seq: int | None
+    ) -> AsyncIterator[dict[str, Any]]:
+        self.follows.append((run_id, last_seq))
+        streams = self.streams.get(run_id)
+        if not streams:
+            raise RunNotFound(run_id)
+        stream = streams.pop(0)
+        if isinstance(stream, Exception):
+            raise stream
+        for event in stream:
+            yield event
 
     async def aclose(self) -> None:
         pass
@@ -797,3 +826,109 @@ def test_watch_ignores_request_of_cancelled_task() -> None:
     assert [item.status for item in seen] == ["failed"]
     assert task.approval is None
     assert task.delivered_at is not None
+
+
+def test_follow_stores_steps_and_reconnects() -> None:
+    service, repo, backend, clock, seen = make()
+    task = Task("k", "a", TaskStatus.RUNNING, created_at=0, run_id="run_1")
+    repo.tasks["k"] = task
+    backend.streams["run_1"] = [
+        [
+            {"event": "tool.started", "seq": 0, "tool": "terminal", "timestamp": 1.0},
+            {"event": "message.delta", "seq": 1, "delta": "x"},
+        ],
+        OutcomeUnknown("x"),
+        [{"event": "tool.completed", "seq": 2, "tool": "terminal", "preview": "ok"}],
+    ]
+    asyncio.run(service.follow("k"))
+    assert backend.follows == [
+        ("run_1", None),
+        ("run_1", 1),
+        ("run_1", 1),
+        ("run_1", 2),
+    ]
+    assert clock.now == 3 * POLL_S
+    assert [step.seq for step in asyncio.run(repo.list_steps("k"))] == [0, 2]
+    assert seen == []
+    assert repo.tasks["k"] == task
+
+
+def test_follow_starts_from_saved_steps() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = Task("k", "a", TaskStatus.RUNNING, created_at=0, run_id="run_1")
+    asyncio.run(
+        repo.add_step("k", Step(7, "tool.started", "terminal", "ls", None, 1.0))
+    )
+    asyncio.run(service.follow("k"))
+    assert backend.follows == [("run_1", 7)]
+
+
+def test_follow_skips_replay_truncated() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = Task("k", "a", TaskStatus.RUNNING, created_at=0, run_id="run_1")
+    backend.streams["run_1"] = [
+        [{"event": "replay.truncated", "oldest_seq": 3}],
+        [{"event": "tool.started", "seq": 3, "tool": "terminal"}],
+    ]
+    asyncio.run(service.follow("k"))
+    assert backend.follows == [("run_1", None), ("run_1", None), ("run_1", 3)]
+    assert [step.seq for step in asyncio.run(repo.list_steps("k"))] == [3]
+
+
+def test_follow_stops_on_closed_task() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = Task(
+        "k", "a", TaskStatus.SUCCEEDED, created_at=0, run_id="run_1", result="ok"
+    )
+    backend.streams["run_1"] = [[{"event": "tool.started", "seq": 0}]]
+    asyncio.run(service.follow("k"))
+    assert backend.follows == []
+
+    service, repo, backend, clock, _ = make()
+    running = Task("k", "a", TaskStatus.RUNNING, created_at=0, run_id="run_1")
+    repo.tasks["k"] = running
+    backend.streams["run_1"] = [[{"event": "tool.started", "seq": 0}], []]
+
+    async def close(seconds: float) -> None:
+        clock.now += seconds
+        repo.tasks["k"] = running.transition(TaskStatus.SUCCEEDED, result="ok")
+
+    service.sleep = close
+    asyncio.run(service.follow("k"))
+    assert backend.follows == [("run_1", None)]
+    assert clock.now == POLL_S
+
+
+def test_follow_stops_on_not_found() -> None:
+    service, repo, backend, clock, _ = make()
+    repo.tasks["k"] = Task("k", "a", TaskStatus.RUNNING, created_at=0, run_id="run_1")
+    asyncio.run(service.follow("k"))
+    assert backend.follows == [("run_1", None)]
+    assert clock.now == 0
+
+
+def test_recover_starts_follow() -> None:
+    service, repo, backend, clock, _ = make()
+    clock.now = 10
+    repo.tasks["r"] = Task("r", "a", TaskStatus.RUNNING, created_at=5, run_id="run_r")
+    repo.tasks["q"] = Task("q", "b", TaskStatus.QUEUED, created_at=6)
+    backend.created = ["run_q"]
+    backend.runs["run_r"] = [
+        state("run_r", TaskStatus.RUNNING),
+        state("run_r", TaskStatus.SUCCEEDED, result="r"),
+    ]
+    backend.runs["run_q"] = [
+        state("run_q", TaskStatus.RUNNING),
+        state("run_q", TaskStatus.SUCCEEDED, result="q"),
+    ]
+
+    async def sleep(seconds: float) -> None:
+        clock.now += seconds
+        await asyncio.sleep(0)
+
+    service.sleep = sleep
+    asyncio.run(service.recover())
+    assert ("run_r", None) in backend.follows
+    assert ("run_q", None) in backend.follows
+    assert repo.tasks["r"].status == TaskStatus.SUCCEEDED
+    assert repo.tasks["q"].status == TaskStatus.SUCCEEDED

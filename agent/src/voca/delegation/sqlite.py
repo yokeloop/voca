@@ -15,13 +15,16 @@ from voca.delegation.events import (
     open_request,
 )
 from voca.delegation.model import Task, TaskStatus
+from voca.delegation.ports import Step
+from voca.delegation.sse import STEPS_KEPT
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 MIGRATIONS = (
     Path(__file__).parent / "migrations" / "001-tasks.sql",
     Path(__file__).parent / "migrations" / "002-stop-reason.sql",
     Path(__file__).parent / "migrations" / "003-events.sql",
     Path(__file__).parent / "migrations" / "004-input.sql",
+    Path(__file__).parent / "migrations" / "005-steps.sql",
 )
 COLUMNS = (
     "tool_call_id, text, status, run_id, result, error, "
@@ -237,6 +240,52 @@ class SqliteTaskRepository:
                 self.db.execute("ROLLBACK")
             raise
 
+    def _add_step(self, key: str, step: Step) -> None:
+        self.db.execute("BEGIN IMMEDIATE")
+        try:
+            self.db.execute(
+                "INSERT INTO steps (tool_call_id, seq, kind, tool, preview, error, at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(tool_call_id, seq) DO NOTHING",
+                (
+                    key,
+                    step.seq,
+                    step.kind,
+                    step.tool,
+                    step.preview,
+                    None if step.error is None else int(step.error),
+                    step.at,
+                ),
+            )
+            self.db.execute(
+                "DELETE FROM steps WHERE tool_call_id = ? AND seq NOT IN "
+                "(SELECT seq FROM steps WHERE tool_call_id = ? ORDER BY seq DESC LIMIT ?)",
+                (key, key, STEPS_KEPT),
+            )
+            self.db.execute("COMMIT")
+        except BaseException:
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
+            raise
+
+    def _steps(self, key: str) -> list[Step]:
+        rows = self.db.execute(
+            "SELECT seq, kind, tool, preview, error, at FROM steps "
+            "WHERE tool_call_id = ? ORDER BY seq",
+            (key,),
+        )
+        return [
+            Step(
+                seq=row[0],
+                kind=row[1],
+                tool=row[2],
+                preview=row[3],
+                error=None if row[4] is None else bool(row[4]),
+                at=row[5],
+            )
+            for row in rows
+        ]
+
     def _get(self, key: str) -> Task | None:
         row = self.db.execute(
             f"SELECT {COLUMNS} FROM tasks WHERE tool_call_id = ?", (key,)
@@ -301,3 +350,11 @@ class SqliteTaskRepository:
             await asyncio.to_thread(
                 self._close_request, tool_call_id, request_id, reason, at
             )
+
+    async def add_step(self, key: str, step: Step) -> None:
+        async with self.lock:
+            await asyncio.to_thread(self._add_step, key, step)
+
+    async def list_steps(self, key: str) -> list[Step]:
+        async with self.lock:
+            return await asyncio.to_thread(self._steps, key)

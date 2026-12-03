@@ -8,6 +8,7 @@ PURE_MODULES = (
     "delegation/service",
     "delegation/events",
     "delegation/danger",
+    "delegation/sse",
     "conversation/context",
     "conversation/compaction",
     "conversation/memory",

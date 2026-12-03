@@ -2,7 +2,7 @@ import asyncio
 import itertools
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,8 +42,15 @@ from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
-from voca.delegation.ports import OutcomeUnknown, Rejected, RunState
+from voca.delegation.ports import (
+    OutcomeUnknown,
+    Rejected,
+    RunNotFound,
+    RunState,
+    Step,
+)
 from voca.delegation.service import DelegationService
+from voca.delegation.sse import STEPS_KEPT
 from voca.session.store import SessionRecorder, SessionStore
 from voca.telemetry.jsonl import JsonlLog
 
@@ -55,6 +62,7 @@ class FakeRepo:
     def __init__(self) -> None:
         self.tasks: dict[str, Task] = {}
         self.events: dict[tuple[str, str, str], Event] = {}
+        self.steps: dict[str, dict[int, Step]] = {}
 
     async def insert(self, task: Task) -> tuple[Task, bool]:
         if task.tool_call_id in self.tasks:
@@ -117,6 +125,16 @@ class FakeRepo:
                 event, state=EventState.CLOSED, closed_reason=reason, updated_at=at
             )
 
+    async def add_step(self, key: str, step: Step) -> None:
+        steps = self.steps.setdefault(key, {})
+        steps.setdefault(step.seq, step)
+        for seq in sorted(steps)[:-STEPS_KEPT]:
+            del steps[seq]
+
+    async def list_steps(self, key: str) -> list[Step]:
+        steps = self.steps.get(key, {})
+        return [steps[seq] for seq in sorted(steps)]
+
 
 def take(queue: list[Any]) -> Any:
     item = queue.pop(0) if len(queue) > 1 else queue[0]
@@ -136,6 +154,8 @@ class FakeBackend:
         self.resolved: list[tuple[str, dict[str, Any]]] = []
         self.steers: list[tuple[str, str]] = []
         self.steer_error: Exception | None = None
+        self.streams: dict[str, list[Any]] = {}
+        self.follows: list[tuple[str, int | None]] = []
 
     async def create_run(self, key: str, text: str) -> str:
         self.posts.append((key, text))
@@ -164,6 +184,19 @@ class FakeBackend:
         self.steers.append((run_id, text))
         if self.steer_error is not None:
             raise self.steer_error
+
+    async def events(
+        self, run_id: str, last_seq: int | None
+    ) -> AsyncIterator[dict[str, Any]]:
+        self.follows.append((run_id, last_seq))
+        streams = self.streams.get(run_id)
+        if not streams:
+            raise RunNotFound(run_id)
+        stream = streams.pop(0)
+        if isinstance(stream, Exception):
+            raise stream
+        for event in stream:
+            yield event
 
     async def aclose(self) -> None:
         pass
@@ -466,6 +499,50 @@ def test_delegate_returns_at_once(tmp_path: Path) -> None:
         assert session.calls == [
             ("Поручил Hermes: «сделай». Сообщу результат.", True, False)
         ]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_delegate_starts_follow(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        stand.start(FakeSession())
+        stand.open()
+        await asyncio.wait_for(stand.agent.delegate(ctx("call-1"), "сделай"), 1)
+        await until(lambda: ("run_1", None) in stand.backend.follows)
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_steps_silent(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        stand.backend.streams["run_1"] = [
+            [
+                {
+                    "event": "tool.started",
+                    "seq": 0,
+                    "tool": "read_file",
+                    "preview": "секретный_файл.txt",
+                }
+            ]
+        ]
+        stand.start(FakeSession())
+        stand.open()
+        await asyncio.wait_for(stand.agent.delegate(ctx("call-1"), "сделай"), 1)
+        await until(lambda: bool(stand.repo.steps.get("call-1")))
+        await settle()
+        [step] = await stand.repo.list_steps("call-1")
+        assert step.preview == "секретный_файл.txt"
+        assert "секретный_файл" not in stand.events.read_text(encoding="utf-8")
+        assert [row["status"] for row in stand.rows("call-1")] == ["queued", "running"]
+        assert stand.agent.queue.empty()
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -1731,6 +1808,20 @@ def test_route_work_delegates_without_model(
             0.8,
         )
         assert stand.agent.route_said == session.events[1][1]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_route_work_starts_follow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, _, _, _ = route_stand(tmp_path, monkeypatch, {WORK_TEXT: WORK})
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        assert await route_turn(stand.agent, said(WORK_TEXT))
+        await until(lambda: ("run_1", None) in stand.backend.follows)
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

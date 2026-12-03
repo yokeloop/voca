@@ -1137,7 +1137,38 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1181,7 +1212,38 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1240,7 +1302,38 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1294,7 +1387,38 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1348,7 +1472,38 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1403,7 +1558,38 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1475,13 +1661,62 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       },
       {
         "id": "a2",
         "text": "Исследование рынка локальных голосовых ассистентов",
         "status": "running",
-        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности"
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "elapsed_s": 600,
+        "steps": [
+          {
+            "seq": 30,
+            "kind": "tool.completed",
+            "tool": "web_search",
+            "preview": "Собрал 7 продуктов",
+            "error": false,
+            "ago_s": 60
+          },
+          {
+            "seq": 31,
+            "kind": "tool.started",
+            "tool": "web_extract",
+            "preview": "сравниваю по цене и приватности",
+            "ago_s": 8
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1543,13 +1778,62 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       },
       {
         "id": "a2",
         "text": "Исследование рынка локальных голосовых ассистентов",
         "status": "running",
-        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности"
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "elapsed_s": 600,
+        "steps": [
+          {
+            "seq": 30,
+            "kind": "tool.completed",
+            "tool": "web_search",
+            "preview": "Собрал 7 продуктов",
+            "error": false,
+            "ago_s": 60
+          },
+          {
+            "seq": 31,
+            "kind": "tool.started",
+            "tool": "web_extract",
+            "preview": "сравниваю по цене и приватности",
+            "ago_s": 8
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1626,13 +1910,62 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       },
       {
         "id": "a2",
         "text": "Исследование рынка локальных голосовых ассистентов",
         "status": "running",
-        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности"
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "elapsed_s": 600,
+        "steps": [
+          {
+            "seq": 30,
+            "kind": "tool.completed",
+            "tool": "web_search",
+            "preview": "Собрал 7 продуктов",
+            "error": false,
+            "ago_s": 60
+          },
+          {
+            "seq": 31,
+            "kind": "tool.started",
+            "tool": "web_extract",
+            "preview": "сравниваю по цене и приватности",
+            "ago_s": 8
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1694,13 +2027,62 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       },
       {
         "id": "a2",
         "text": "Исследование рынка локальных голосовых ассистентов",
         "status": "running",
-        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности"
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "elapsed_s": 600,
+        "steps": [
+          {
+            "seq": 30,
+            "kind": "tool.completed",
+            "tool": "web_search",
+            "preview": "Собрал 7 продуктов",
+            "error": false,
+            "ago_s": 60
+          },
+          {
+            "seq": 31,
+            "kind": "tool.started",
+            "tool": "web_extract",
+            "preview": "сравниваю по цене и приватности",
+            "ago_s": 8
+          }
+        ]
       }
     ],
     "mocks": {},
@@ -1984,7 +2366,38 @@
         "id": "a1",
         "text": "Найти причину падающих тестов в проекте voca и починить их",
         "status": "running",
-        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py"
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
       },
       {
         "id": "a2",

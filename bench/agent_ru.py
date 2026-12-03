@@ -39,6 +39,8 @@ from voca.conversation.verdict import (
     sorter_state,
 )
 from voca.delegation.model import Task, TaskStatus
+from voca.delegation.ports import Step
+from voca.delegation.sse import now_of, step_view
 from voca.telemetry.jsonl import JsonlLog
 
 CORPUS = Path(__file__).resolve().parent / "corpus" / "agent_ru.json"
@@ -93,12 +95,6 @@ SEARCH_DEFAULT = "Найдено несколько статей по теме, 
 
 
 @function_tool
-async def task_status(id: str) -> str:
-    """Подробно об одном поручении Hermes: что сделано, что делается сейчас, ждёт ли ответа. id — из list_tasks."""
-    raise NotImplementedError
-
-
-@function_tool
 async def get_time(timezone: str | None = None) -> str:
     """Текущие время и дата; timezone — город или часовой пояс, если спрашивают о другом месте."""
     raise NotImplementedError
@@ -137,7 +133,6 @@ async def mypi_inbox(to: str | None = None, limit: int | None = None) -> str:
 
 
 STUBS: list[llm.Tool] = [
-    task_status,
     get_time,
     get_weather,
     web_search,
@@ -155,6 +150,20 @@ def view(task: dict[str, Any]) -> dict[str, Any]:
     return found
 
 
+def steps_of(task: dict[str, Any]) -> list[Step]:
+    return [
+        Step(
+            entry["seq"],
+            entry["kind"],
+            entry.get("tool"),
+            entry.get("preview", ""),
+            entry.get("error"),
+            -entry["ago_s"],
+        )
+        for entry in task.get("steps", [])
+    ]
+
+
 class Mocks:
     def __init__(self, case: dict[str, Any]) -> None:
         self.mocks: dict[str, Any] = case["mocks"]
@@ -165,7 +174,7 @@ class Mocks:
 
     def _target(self, name: str, args: dict[str, Any]) -> str:
         key = str(args.get("id") or "").strip()
-        if key or name == "task_status":
+        if key:
             return key
         wanted = ("running",) if name == "steer_task" else OPEN
         found = [task["id"] for task in self.tasks.values() if task["status"] in wanted]
@@ -186,7 +195,14 @@ class Mocks:
             }
             return {"id": key, "event": "submitted"}
         if name == "list_tasks":
-            return {"tasks": [view(task) for task in self.tasks.values()]}
+            tasks = []
+            for task in self.tasks.values():
+                found = view(task)
+                now = now_of(steps_of(task)) if task["status"] in OPEN else None
+                if now is not None:
+                    found["now"] = now
+                tasks.append(found)
+            return {"tasks": tasks}
         if name in ("task_status", "steer_task", "cancel_task"):
             return self._task(name, args)
         return self._own(name, args)
@@ -196,10 +212,17 @@ class Mocks:
         task = self.tasks.get(key)
         if task is None:
             return {"error": TASK_UNKNOWN}
-        if name == "task_status":
-            return dict(task)
         if task["status"] not in OPEN:
             return {"error": TASK_CLOSED}
+        if name == "task_status":
+            steps = steps_of(task)
+            status = view(task)
+            now = now_of(steps)
+            if now is not None:
+                status["now"] = now
+            status["elapsed_s"] = task.get("elapsed_s", 0)
+            status["steps"] = [step_view(step, 0.0) for step in steps]
+            return status
         if name == "steer_task":
             if task["status"] != "running":
                 return {"error": NOT_STEERABLE}

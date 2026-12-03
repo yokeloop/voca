@@ -314,3 +314,54 @@ def test_steer_responses(status: int, code: str, error: type[Exception]) -> None
     client, _ = backend(reply(status, error_body(code)))
     with pytest.raises(error):
         asyncio.run(closing(client, client.steer("run_1", "добавь b.txt")))
+
+
+STREAM = (
+    ": open\n\n"
+    'id: 0\ndata: {"event": "tool.started", "seq": 0, "tool": "terminal"}\n\n'
+    ": keepalive\n\n"
+    'id: 1\ndata: {"event": "message.delta", "seq": 1, "delta": "x"}\n\n'
+    ": stream closed\n\n"
+)
+
+
+async def collect(
+    client: HermesBackend, run_id: str, last_seq: int | None
+) -> list[dict[str, Any]]:
+    try:
+        return [event async for event in client.events(run_id, last_seq)]
+    finally:
+        await client.aclose()
+
+
+def test_events_request_and_frames() -> None:
+    client, requests = backend(lambda _: httpx.Response(200, text=STREAM))
+    events = asyncio.run(collect(client, "run_1", 4))
+    assert requests[0].method == "GET"
+    assert requests[0].url.path == "/v1/runs/run_1/events"
+    assert dict(requests[0].url.params) == {"last_seq": "4"}
+    assert requests[0].headers["Authorization"] == "Bearer k"
+    assert requests[0].extensions["timeout"]["read"] == 30.0
+    assert [event["seq"] for event in events] == [0, 1]
+    client, requests = backend(lambda _: httpx.Response(200, text=STREAM))
+    asyncio.run(collect(client, "run_1", None))
+    assert dict(requests[0].url.params) == {}
+
+
+def test_events_not_found() -> None:
+    client, _ = backend(reply(404, error_body("run_not_found")))
+    with pytest.raises(RunNotFound):
+        asyncio.run(collect(client, "run_1", None))
+
+
+def test_events_server_error() -> None:
+    client, _ = backend(reply(500, error_body("internal")))
+    with pytest.raises(OutcomeUnknown):
+        asyncio.run(collect(client, "run_1", None))
+
+
+@pytest.mark.parametrize("error", [httpx.ReadTimeout, httpx.ConnectError])
+def test_events_transport_error(error: type[httpx.TransportError]) -> None:
+    client, _ = backend(fail(error))
+    with pytest.raises(OutcomeUnknown):
+        asyncio.run(collect(client, "run_1", None))

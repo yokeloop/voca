@@ -41,8 +41,15 @@ from voca.conversation.verdict import (
 from voca.delegation.danger import Danger
 from voca.delegation.events import Event, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
-from voca.delegation.ports import ApprovalNotActive, RunState, Unavailable
+from voca.delegation.ports import (
+    ApprovalNotActive,
+    RunNotFound,
+    RunState,
+    Step,
+    Unavailable,
+)
 from voca.delegation.service import DelegationService
+from voca.delegation.sse import STEPS_KEPT
 from voca.models.model import Models
 from voca.telemetry.jsonl import JsonlLog
 
@@ -55,6 +62,7 @@ class FakeRepo:
     def __init__(self) -> None:
         self.tasks: dict[str, Task] = {}
         self.events: dict[tuple[str, str, str], Event] = {}
+        self.steps: dict[str, dict[int, Step]] = {}
 
     async def insert(self, task: Task) -> tuple[Task, bool]:
         if task.tool_call_id in self.tasks:
@@ -117,6 +125,16 @@ class FakeRepo:
                 event, state=EventState.CLOSED, closed_reason=reason, updated_at=at
             )
 
+    async def add_step(self, key: str, step: Step) -> None:
+        steps = self.steps.setdefault(key, {})
+        steps.setdefault(step.seq, step)
+        for seq in sorted(steps)[:-STEPS_KEPT]:
+            del steps[seq]
+
+    async def list_steps(self, key: str) -> list[Step]:
+        steps = self.steps.get(key, {})
+        return [steps[seq] for seq in sorted(steps)]
+
     def event(self, event_id: int) -> Event:
         return next(event for event in self.events.values() if event.id == event_id)
 
@@ -141,6 +159,8 @@ class FakeBackend:
         self.resolved: list[tuple[str, dict[str, Any]]] = []
         self.steers: list[tuple[str, str]] = []
         self.steer_error: Exception | None = None
+        self.streams: dict[str, list[Any]] = {}
+        self.follows: list[tuple[str, int | None]] = []
 
     async def create_run(self, key: str, text: str) -> str:
         self.posts.append((key, text))
@@ -170,6 +190,19 @@ class FakeBackend:
         self.steers.append((run_id, text))
         if self.steer_error is not None:
             raise self.steer_error
+
+    async def events(
+        self, run_id: str, last_seq: int | None
+    ) -> AsyncIterator[dict[str, Any]]:
+        self.follows.append((run_id, last_seq))
+        streams = self.streams.get(run_id)
+        if not streams:
+            raise RunNotFound(run_id)
+        stream = streams.pop(0)
+        if isinstance(stream, Exception):
+            raise stream
+        for event in stream:
+            yield event
 
     async def aclose(self) -> None:
         pass

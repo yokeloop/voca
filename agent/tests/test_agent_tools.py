@@ -36,7 +36,7 @@ from voca.conversation.agent import (
 from voca.delegation.danger import Danger
 from voca.delegation.events import Event, EventKind, EventState
 from voca.delegation.model import Task, TaskStatus
-from voca.delegation.ports import RunState
+from voca.delegation.ports import RunState, Step
 
 
 def running(key: str, created_at: float = 1.0) -> Task:
@@ -55,6 +55,7 @@ def test_tool_names(tmp_path: Path) -> None:
     assert names == {
         "delegate",
         "list_tasks",
+        "task_status",
         "list_notifications",
         "cancel_task",
         "steer_task",
@@ -84,6 +85,80 @@ def test_list_tasks_open_and_recent(tmp_path: Path) -> None:
         assert listed[0]["status"] == "waiting_approval"
         assert "approval" not in listed[0]
         assert listed[2]["result"] == "Ответ."
+
+    asyncio.run(main())
+
+
+def test_list_tasks_now(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.put(running("a"))
+        stand.put(running("b", created_at=2.0))
+        stand.put(finished("c", created_at=3.0))
+        for step in (
+            Step(
+                0, "tool.started", "read_file", "разбираюсь с test_agent.py", None, 4.0
+            ),
+            Step(1, "tool.completed", "read_file", "", False, 5.0),
+        ):
+            await stand.repo.add_step("a", step)
+        await stand.repo.add_step(
+            "c", Step(0, "tool.started", "terminal", "ls", None, 4.0)
+        )
+        listed = json.loads(await stand.agent.list_tasks())["tasks"]
+        views = {task["id"]: task for task in listed}
+        assert views["a"]["now"] == "read_file: разбираюсь с test_agent.py"
+        assert "now" not in views["b"]
+        assert "now" not in views["c"]
+
+    asyncio.run(main())
+
+
+def test_task_status_steps_and_elapsed(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.put(running("a", created_at=1.0))
+        await stand.repo.add_step(
+            "a", Step(3, "reasoning.available", None, "мысль", None, 4.0)
+        )
+        await stand.repo.add_step(
+            "a", Step(5, "tool.started", "terminal", "pytest", None, 8.0)
+        )
+        output = json.loads(await stand.agent.task_status())
+        assert output["id"] == "a"
+        assert output["status"] == "running"
+        assert output["elapsed_s"] == 9
+        assert output["now"] == "terminal: pytest"
+        assert output["steps"] == [
+            {"kind": "reasoning.available", "preview": "мысль", "ago_s": 6},
+            {
+                "kind": "tool.started",
+                "tool": "terminal",
+                "preview": "pytest",
+                "ago_s": 2,
+            },
+        ]
+
+    asyncio.run(main())
+
+
+def test_task_status_closed(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.put(finished("a"))
+        with pytest.raises(ToolError, match=TASK_CLOSED):
+            await stand.agent.task_status("a")
+
+    asyncio.run(main())
+
+
+def test_task_status_ambiguous(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.put(running("call_a1"))
+        stand.put(running("call_b2", created_at=2.0))
+        with pytest.raises(ToolError, match=TASK_AMBIGUOUS):
+            await stand.agent.task_status()
 
     asyncio.run(main())
 

@@ -6,7 +6,11 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from voca.clientio.cards import CardState
+from voca.conversation.agent import VocaAgent
+from voca.conversation.instructions import InstructionLoader
 from voca.conversation.route import FAILED_PHRASE
+from voca.telemetry.jsonl import JsonlLog
 
 BENCH = Path(__file__).resolve().parents[2] / "bench"
 
@@ -152,6 +156,47 @@ def test_mocks_steer_and_cancel_change_state() -> None:
         ("a2", "failed"),
         ("t3", "running"),
     ]
+
+
+def test_mocks_task_status_and_now() -> None:
+    mocks = bench.Mocks(BY_ID["l1"])
+    [listed] = mocks("list_tasks", {})["tasks"]
+    assert listed["id"] == "a1"
+    assert listed["now"] == "read_file: разбираюсь с test_agent.py"
+    status = mocks("task_status", {})
+    assert status["id"] == "a1"
+    assert status["elapsed_s"] == 240
+    assert status["steps"][-1]["preview"] == "разбираюсь с test_agent.py"
+    assert status["steps"][-1]["ago_s"] == 12
+    assert "progress" not in status
+    closed = bench.Mocks(BY_ID["x2"])
+    assert closed("task_status", {"id": "a1"}) == {"error": bench.TASK_CLOSED}
+
+
+def test_running_tasks_have_steps() -> None:
+    for case in CASES:
+        for task in case["tasks"]:
+            if task["status"] == "running":
+                assert task["steps"], (case["id"], task["id"])
+
+
+def test_stubs_not_agent_tools(tmp_path: Path) -> None:
+    loader = InstructionLoader(bench.INSTRUCTIONS)
+    instructions = loader.load()
+    log = JsonlLog(tmp_path / "events.jsonl", session="bench")
+    agent = VocaAgent(
+        loader=loader,
+        instructions=instructions,
+        log=log,
+        cards=CardState(instructions),
+        ctx_high=9830,
+        ctx_low=6553,
+    )
+    names = {tool.info.name for tool in agent.tools}
+    stubs = {tool.info.name for tool in bench.STUBS}
+    log.close()
+    assert names.isdisjoint(stubs)
+    assert "task_status" in names
 
 
 def test_x1_answer_matches_failed_phrase() -> None:
