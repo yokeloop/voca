@@ -31,6 +31,7 @@ from voca.delegation.ports import (
     TaskRepository,
     Unavailable,
 )
+from voca.delegation.sse import step_of
 
 POLL_S = 2.0
 STOP_WINDOW_S = 30.0
@@ -124,6 +125,27 @@ class DelegationService:
                     pass
             if not task.is_open:
                 return task
+            await self.sleep(POLL_S)
+
+    async def follow(self, key: str) -> None:
+        steps = await self.repo.list_steps(key)
+        last_seq = steps[-1].seq if steps else None
+        while True:
+            task = await self.repo.get(key)
+            if task is None or not task.is_open or task.run_id is None:
+                return
+            try:
+                async for event in self.backend.events(task.run_id, last_seq):
+                    seq = event.get("seq")
+                    if isinstance(seq, int) and not isinstance(seq, bool):
+                        last_seq = seq
+                    step = step_of(event, self.clock())
+                    if step is not None:
+                        await self.repo.add_step(key, step)
+            except RunNotFound:
+                return
+            except DelegationError:
+                pass
             await self.sleep(POLL_S)
 
     def _cancel_lapsed(self, task: Task) -> bool:
@@ -229,7 +251,10 @@ class DelegationService:
                 await self._relaunch_refused(task)
             elif await self._launch(task):
                 watched.append(task.tool_call_id)
-        await asyncio.gather(*(self.watch(key) for key in watched))
+        await asyncio.gather(
+            *(self.watch(key) for key in watched),
+            *(self.follow(key) for key in watched),
+        )
         return await self.repo.list_undelivered()
 
     async def approve(
