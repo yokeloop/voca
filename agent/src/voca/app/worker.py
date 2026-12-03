@@ -154,6 +154,7 @@ async def entrypoint(ctx: JobContext) -> None:
         models=models,
         load_words=settings.models.words(),
         wake_word=settings.models.load_words[0],
+        route_threshold=settings.decision.route_threshold,
     )
     if delegation is not None:
         delegation.on_change = agent.on_task_change
@@ -193,6 +194,13 @@ async def entrypoint(ctx: JobContext) -> None:
         save()
 
     agent.on_compacted = on_compacted
+
+    def on_archive(items: list[llm.ChatItem]) -> None:
+        for item in items:
+            recorder.add(item.model_dump(mode="json", exclude_none=True))
+        save()
+
+    agent.on_archive = on_archive
 
     def on_turn() -> None:
         save()
