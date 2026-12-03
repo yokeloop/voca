@@ -128,8 +128,9 @@ tools are stubs until S4: `get_time`, `get_weather`, `web_search`,
 ## S2 (VOCA-69)
 
 Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
-Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`,
-unchanged. The running tasks `a1` and `a2` carry `steps` and `elapsed_s`;
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+before the VOCA-69 prompt change; the old and new prompts are compared below
+(17/20 each over five runs). The running tasks `a1` and `a2` carry `steps` and `elapsed_s`;
 `list_tasks` gives `now`, `task_status` is the agent's own tool.
 
 `uv run --project agent python bench/agent_ru.py --only status` (`gate`,
