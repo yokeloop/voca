@@ -42,10 +42,6 @@ class Frames:
         return None
 
 
-def is_number(value: Any) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool)
-
-
 def preview_of(event: dict[str, Any], kind: str) -> str:
     for field in PREVIEW_FIELDS[kind]:
         value = event.get(field)
@@ -61,13 +57,16 @@ def step_of(event: dict[str, Any], now: float) -> Step | None:
         return None
     tool = event.get("tool")
     timestamp = event.get("timestamp")
+    at = now
+    if isinstance(timestamp, (int, float)) and not isinstance(timestamp, bool):
+        at = float(timestamp)
     return Step(
         seq=seq,
         kind=kind,
         tool=tool if isinstance(tool, str) else None,
         preview=preview_of(event, kind),
         error=event.get("error") is True if kind == "tool.completed" else None,
-        at=float(timestamp) if is_number(timestamp) else now,
+        at=at,
     )
 
 
