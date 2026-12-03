@@ -16,15 +16,16 @@ from voca.delegation.events import (
 )
 from voca.delegation.model import Task, TaskStatus
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 MIGRATIONS = (
     Path(__file__).parent / "migrations" / "001-tasks.sql",
     Path(__file__).parent / "migrations" / "002-stop-reason.sql",
     Path(__file__).parent / "migrations" / "003-events.sql",
+    Path(__file__).parent / "migrations" / "004-input.sql",
 )
 COLUMNS = (
     "tool_call_id, text, status, run_id, result, error, "
-    "created_at, delivered_at, stop_requested_at, approval, stop_reason"
+    "created_at, delivered_at, stop_requested_at, approval, stop_reason, input"
 )
 EVENT_COLUMNS = "id, tool_call_id, kind, request_id, danger, state, created_at, updated_at, closed_reason"
 
@@ -58,6 +59,7 @@ def task_of(row: tuple[Any, ...]) -> Task:
         stop_requested_at=row[8],
         approval=None if approval is None else json.loads(approval),
         stop_reason=row[10],
+        input=row[11],
     )
 
 
@@ -121,7 +123,7 @@ class SqliteTaskRepository:
 
     def _insert(self, task: Task) -> tuple[Task, bool]:
         cursor = self.db.execute(
-            f"INSERT INTO tasks ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            f"INSERT INTO tasks ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(tool_call_id) DO NOTHING",
             (
                 task.tool_call_id,
@@ -135,6 +137,7 @@ class SqliteTaskRepository:
                 task.stop_requested_at,
                 dump_approval(task),
                 task.stop_reason,
+                task.input,
             ),
         )
         if cursor.rowcount == 0:

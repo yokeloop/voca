@@ -72,6 +72,7 @@ class Task:
     stop_requested_at: float | None = None
     stop_reason: str | None = None
     approval: dict[str, Any] | None = None
+    input: str | None = None
 
     def transition(self, status: TaskStatus, **changes: Any) -> "Task":
         if status not in ALLOWED[self.status]:
