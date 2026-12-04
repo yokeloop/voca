@@ -678,3 +678,58 @@ def test_model_cancelled_error_propagates(tmp_path: Path) -> None:
         assert not (tmp_path / "memory.md").exists()
 
     asyncio.run(main())
+
+
+class TouchingSummarizer(FakeSummarizer):
+    def __init__(self, result: Summary, path: Path, data: bytes) -> None:
+        super().__init__(result)
+        self.path = path
+        self.data = data
+
+    async def summarize(self, prompt: str) -> Summary | Failure:
+        if not self.prompts:
+            self.path.write_bytes(self.data)
+        return await super().summarize(prompt)
+
+
+def test_file_changed_during_run(tmp_path: Path) -> None:
+    async def main() -> None:
+        memory = tmp_path / "memory.md"
+        changed = SHORT.encode()
+        model = TouchingSummarizer(Summary(OPS_ADD, 1, 5), memory, changed)
+        keeper, store, events = make_keeper(tmp_path, model, FakeClock(), every_turns=2)
+        fill(store, 4)
+        assert await run(keeper) is True
+        assert memory.read_bytes() == changed
+        assert not (tmp_path / "memory.state.json").exists()
+        assert keeper.failed_at is None
+        written = memory_rows(events)
+        assert [row["kind"] for row in written] == ["memory_failed"]
+        assert written[0]["reason"] == "changed"
+        assert written[0]["messages"] == 4
+        assert written[0]["attempts"] == 1
+        assert await run(keeper) is True
+        assert len(model.prompts) == 2
+        assert "Живёт в Казани" in model.prompts[1]
+        assert "кот Ёжик" in memory.read_text(encoding="utf-8")
+        assert [row["kind"] for row in memory_rows(events)][-1] == "memory_updated"
+
+    asyncio.run(main())
+
+
+def test_file_broken_during_run(tmp_path: Path) -> None:
+    async def main() -> None:
+        memory = tmp_path / "memory.md"
+        model = TouchingSummarizer(Summary(OPS_ADD, 1, 5), memory, b"\xff\xfe")
+        keeper, store, events = make_keeper(tmp_path, model, FakeClock(), every_turns=2)
+        fill(store, 4)
+        assert await run(keeper) is True
+        assert memory.read_bytes() == b"\xff\xfe"
+        assert not (tmp_path / "memory.state.json").exists()
+        assert keeper.failed_at == all_ids(store)[-1]
+        written = memory_rows(events)
+        assert [row["kind"] for row in written] == ["memory_failed"]
+        assert written[0]["reason"] == "read"
+        assert written[0]["error"] == "UnicodeDecodeError"
+
+    asyncio.run(main())
