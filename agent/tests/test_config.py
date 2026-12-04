@@ -3,7 +3,7 @@ from pathlib import Path
 import pydantic
 import pytest
 
-from voca.config import Settings, default_root
+from voca.config import Settings, ToolsConfig, default_root
 from voca.conversation.approval_stream import Thresholds
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "config.example.toml"
@@ -155,6 +155,14 @@ def test_delegation_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     write_config(tmp_path, monkeypatch, "[delegation]\napproval_reminder_s = 300\n")
     with pytest.raises(pydantic.ValidationError):
         Settings()
+    monkeypatch.delenv("VOCA_CONFIG")
+    assert Settings().delegation.answer_timeout_s == 300
+    monkeypatch.setenv("VOCA_DELEGATION__ANSWER_TIMEOUT_S", "30")
+    assert Settings().delegation.answer_timeout_s == 30
+    monkeypatch.delenv("VOCA_DELEGATION__ANSWER_TIMEOUT_S")
+    write_config(tmp_path, monkeypatch, "[delegation]\nanswer_timeout_s = 0\n")
+    with pytest.raises(pydantic.ValidationError):
+        Settings()
 
 
 def test_hermes_key_only_from_env(
@@ -269,6 +277,33 @@ def test_decision_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_decision_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
+    write_config(tmp_path, monkeypatch, text)
+    with pytest.raises(pydantic.ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n',
+        (
+            '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n'
+            'talk = "t"\nother = "o"\n'
+        ),
+        '[decision.sorter_route_criteria]\nwork = "w"\nquick = " "\ntalk = "t"\n',
+        '[decision]\nsorter_route_instructions = ""\n',
+        "[decision]\nroute_threshold = 0\n",
+        "[decision]\nroute_threshold = 1.5\n",
+    ],
+)
+def test_route_criteria_must_be_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    decision = Settings().decision
+    prompt = decision.sorter_prompt()
+    assert prompt.route_instructions == decision.sorter_route_instructions
+    assert prompt.route_criteria == decision.sorter_route_criteria
+    assert list(decision.sorter_route_criteria) == ["work", "quick", "talk"]
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
         Settings()
@@ -401,3 +436,52 @@ def test_models_rejected(
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(ValueError):
         Settings()
+
+
+def test_tools_off_by_default() -> None:
+    assert Settings().tools is None
+
+
+def test_tools_section(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    write_config(
+        tmp_path,
+        monkeypatch,
+        "[tools]\n"
+        'weather_city = "Город"\n'
+        'firecrawl_key_file = "~/k"\n'
+        'mypi_url = "http://mypi.example:8737"\n'
+        'mypi_token_file = "~/t"\n'
+        'mypi_inbox_to = "global"\n',
+    )
+    tools = Settings().tools
+    assert tools is not None
+    assert tools.weather_city == "Город"
+    assert tools.firecrawl_key_file == Path.home() / "k"
+    assert tools.mypi_url == "http://mypi.example:8737"
+    assert tools.mypi_token_file == Path.home() / "t"
+    assert tools.mypi_inbox_to == "global"
+    assert tools.timeout_s == 8
+    write_config(tmp_path, monkeypatch, "[tools]\n")
+    assert Settings().tools == ToolsConfig()
+
+
+def test_tools_keys_refused_in_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for name in ("firecrawl_key", "mypi_token"):
+        write_config(tmp_path, monkeypatch, f'[tools]\n{name} = "x"\n')
+        with pytest.raises(ValueError, match=f"{name}_file"):
+            Settings()
+
+
+def test_tools_timeout_positive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(tmp_path, monkeypatch, "[tools]\ntimeout_s = 0\n")
+    with pytest.raises(pydantic.ValidationError):
+        Settings()
+    monkeypatch.delenv("VOCA_CONFIG")
+    monkeypatch.setenv("VOCA_TOOLS__TIMEOUT_S", "3")
+    tools = Settings().tools
+    assert tools is not None
+    assert tools.timeout_s == 3

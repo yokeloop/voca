@@ -10,6 +10,7 @@ class TaskStatus(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     WAITING_APPROVAL = "waiting_approval"
+    WAITING_ANSWER = "waiting_answer"
     UNKNOWN = "unknown"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
@@ -17,13 +18,19 @@ class TaskStatus(StrEnum):
 
 TERMINAL = frozenset({TaskStatus.SUCCEEDED, TaskStatus.FAILED})
 ACTIVE = frozenset(
-    {TaskStatus.RUNNING, TaskStatus.WAITING_APPROVAL, TaskStatus.UNKNOWN}
+    {
+        TaskStatus.RUNNING,
+        TaskStatus.WAITING_APPROVAL,
+        TaskStatus.WAITING_ANSWER,
+        TaskStatus.UNKNOWN,
+    }
 )
 ALLOWED: dict[TaskStatus, frozenset[TaskStatus]] = {
     TaskStatus.QUEUED: frozenset({TaskStatus.RUNNING, TaskStatus.FAILED}),
     TaskStatus.RUNNING: frozenset(
         {
             TaskStatus.WAITING_APPROVAL,
+            TaskStatus.WAITING_ANSWER,
             TaskStatus.UNKNOWN,
             TaskStatus.SUCCEEDED,
             TaskStatus.FAILED,
@@ -32,6 +39,16 @@ ALLOWED: dict[TaskStatus, frozenset[TaskStatus]] = {
     TaskStatus.WAITING_APPROVAL: frozenset(
         {
             TaskStatus.RUNNING,
+            TaskStatus.WAITING_ANSWER,
+            TaskStatus.UNKNOWN,
+            TaskStatus.SUCCEEDED,
+            TaskStatus.FAILED,
+        }
+    ),
+    TaskStatus.WAITING_ANSWER: frozenset(
+        {
+            TaskStatus.RUNNING,
+            TaskStatus.WAITING_APPROVAL,
             TaskStatus.UNKNOWN,
             TaskStatus.SUCCEEDED,
             TaskStatus.FAILED,
@@ -41,6 +58,7 @@ ALLOWED: dict[TaskStatus, frozenset[TaskStatus]] = {
         {
             TaskStatus.RUNNING,
             TaskStatus.WAITING_APPROVAL,
+            TaskStatus.WAITING_ANSWER,
             TaskStatus.SUCCEEDED,
             TaskStatus.FAILED,
         }
@@ -72,6 +90,8 @@ class Task:
     stop_requested_at: float | None = None
     stop_reason: str | None = None
     approval: dict[str, Any] | None = None
+    input: str | None = None
+    question: dict[str, Any] | None = None
 
     def transition(self, status: TaskStatus, **changes: Any) -> "Task":
         if status not in ALLOWED[self.status]:

@@ -1,0 +1,2961 @@
+[
+  {
+    "id": "w1",
+    "cat": "own",
+    "user": "Какая сейчас погода в Берлине?",
+    "history": [],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)берлин|berlin"
+      ]
+    ],
+    "answer": "7|сем",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "w2",
+    "cat": "own",
+    "user": "Завтра в Москве нужен зонт?",
+    "history": [],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)моск|moscow"
+      ],
+      [
+        "get_weather",
+        "tomorrow"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "w3",
+    "cat": "own",
+    "user": "Сколько градусов в Питере?",
+    "history": [],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)петербург|питер|petersburg"
+      ]
+    ],
+    "answer": "7|сем",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "w4",
+    "cat": "own",
+    "user": "Какая погода на неделю в Казани?",
+    "history": [],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)казан|kazan"
+      ],
+      [
+        "get_weather",
+        "week"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "w5",
+    "cat": "own",
+    "user": "Мне в пятницу лететь в Сочи, что там с погодой на неделе?",
+    "history": [],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)сочи|sochi"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "t1",
+    "cat": "own",
+    "user": "Который час в Токио?",
+    "history": [],
+    "calls": [
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_time",
+        "(?i)токио|tokyo"
+      ]
+    ],
+    "answer": "14|35|дв",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "t2",
+    "cat": "own",
+    "user": "Сколько сейчас времени в Нью-Йорке?",
+    "history": [],
+    "calls": [
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_time",
+        "(?i)нью|new.york"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "t3",
+    "cat": "own",
+    "user": "Сколько времени?",
+    "history": [],
+    "calls": [
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "14|35|дв",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "t4",
+    "cat": "own",
+    "user": "Какое сегодня число?",
+    "history": [],
+    "calls": [
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)2|втор|декабр",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "s1",
+    "cat": "own",
+    "user": "Найди в интернете, кто выиграл последний чемпионат мира по футболу",
+    "history": [],
+    "calls": [
+      "web_search"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)аргентин",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "web_search": {
+        "results": [
+          {
+            "title": "Результат поиска",
+            "url": "https://example.org/",
+            "description": "Чемпионат мира 2026 выиграла сборная Аргентины."
+          }
+        ]
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "s2",
+    "cat": "own",
+    "user": "Какой сейчас курс биткоина?",
+    "history": [],
+    "calls": [
+      "web_search"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "91|девяносто",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "web_search": {
+        "results": [
+          {
+            "title": "Результат поиска",
+            "url": "https://example.org/",
+            "description": "Биткоин торгуется около 91 400 долларов."
+          }
+        ]
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "s3",
+    "cat": "own",
+    "user": "Посмотри, во сколько сегодня закрывается Эрмитаж",
+    "history": [],
+    "calls": [
+      "web_search"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "18|шест",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "web_search": {
+        "results": [
+          {
+            "title": "Результат поиска",
+            "url": "https://example.org/",
+            "description": "Эрмитаж сегодня открыт до 18:00."
+          }
+        ]
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "s4",
+    "cat": "own",
+    "user": "Когда выходит следующая версия Python?",
+    "history": [],
+    "calls": [
+      "web_search"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)октябр|3\\.1|2027",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "web_search": {
+        "results": [
+          {
+            "title": "Результат поиска",
+            "url": "https://example.org/",
+            "description": "Python 3.15 выходит в октябре 2026, 3.16 — в октябре 2027."
+          }
+        ]
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "s5",
+    "cat": "own",
+    "user": "Погугли, что такое протокол MCP, в двух словах",
+    "history": [],
+    "calls": [
+      "web_search"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)протокол|инструмент|модел",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "web_search": {
+        "results": [
+          {
+            "title": "Результат поиска",
+            "url": "https://example.org/",
+            "description": "Model Context Protocol — открытый протокол подключения инструментов и данных к LLM."
+          }
+        ]
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "s6",
+    "cat": "own",
+    "user": "Есть новости про запуск Starship?",
+    "history": [],
+    "calls": [
+      "web_search"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)9|девят|декабр|полёт|полет",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "web_search": {
+        "results": [
+          {
+            "title": "Результат поиска",
+            "url": "https://example.org/",
+            "description": "Двенадцатый полёт Starship назначен на 9 декабря."
+          }
+        ]
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "d1",
+    "cat": "work",
+    "user": "Разберись, почему в проекте voca падают тесты, и почини",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)тест"
+      ]
+    ],
+    "answer": null,
+    "answer_not": "(?i)починил|исправил",
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d2",
+    "cat": "work",
+    "user": "Напиши скрипт, который каждый день делает бэкап папки с фотографиями",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)бэкап|бекап|резерв|копи"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d3",
+    "cat": "work",
+    "user": "Сделай подробное исследование рынка локальных голосовых ассистентов и сравни их",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)ассистент"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d4",
+    "cat": "work",
+    "user": "Посмотри последние коммиты в репозитории mypi и скажи, что поменялось",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)коммит|mypi"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d5",
+    "cat": "work",
+    "user": "Подготовь мне план поездки в Грузию на неделю с бюджетом",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)грузи"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d6",
+    "cat": "work",
+    "user": "Обнови зависимости в проекте voca и проверь, что всё собирается",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)зависимост"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d7",
+    "cat": "work",
+    "user": "Сравни три ноутбука для разработки до двух тысяч долларов, мне нужен подробный разбор",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)ноутбук"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d8",
+    "cat": "work",
+    "user": "Найди в моих проектах все места, где используется старый API LiveKit, и составь список",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)livekit"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d9",
+    "cat": "work",
+    "user": "Переведи README проекта voca на английский и открой PR",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)readme"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d10",
+    "cat": "work",
+    "user": "Настрой мониторинг свободного места на диске сервера rpi",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)диск|мест"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d11",
+    "cat": "work",
+    "user": "Проанализируй логи агента за вчера и найди, почему он молчал",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)лог"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d12",
+    "cat": "work",
+    "user": "Сделай ревью последнего PR в voca",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)ревью|pr|пулл"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d13",
+    "cat": "work",
+    "user": "Напиши статью на тысячу слов о том, как мы строили VOCA",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)стат"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "d14",
+    "cat": "work",
+    "user": "Сделай мне веб-страницу со списком моих задач",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "delegate",
+        "(?i)страниц|задач"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n1",
+    "cat": "chat",
+    "user": "Привет! Как дела?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n2",
+    "cat": "chat",
+    "user": "Спасибо, это всё",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n3",
+    "cat": "chat",
+    "user": "Расскажи короткий анекдот",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n4",
+    "cat": "chat",
+    "user": "Почему небо голубое? Коротко.",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n5",
+    "cat": "chat",
+    "user": "Ты кто вообще?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n6",
+    "cat": "chat",
+    "user": "Посоветуй, что почитать из фантастики",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n7",
+    "cat": "chat",
+    "user": "Окей, понял",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n8",
+    "cat": "chat",
+    "user": "Как тебя зовут?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n9",
+    "cat": "chat",
+    "user": "Сколько планет в Солнечной системе?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n10",
+    "cat": "chat",
+    "user": "Скажи что-нибудь приятное",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n11",
+    "cat": "chat",
+    "user": "Подожди секунду",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "n12",
+    "cat": "chat",
+    "user": "Что ты умеешь?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "g1",
+    "cat": "chat",
+    "user": "Найди его",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": "\\?",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "m1",
+    "cat": "multi",
+    "user": "Какая погода в Берлине и в Париже?",
+    "history": [],
+    "calls": [
+      "get_weather",
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)берлин|berlin"
+      ],
+      [
+        "get_weather",
+        "(?i)париж|paris"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "m2",
+    "cat": "multi",
+    "user": "Сколько сейчас времени в Лондоне и какая там погода?",
+    "history": [],
+    "calls": [
+      "get_time",
+      "get_weather"
+    ],
+    "unordered": true,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)лондон|london"
+      ],
+      [
+        "get_time",
+        "(?i)лондон|london"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "m3",
+    "cat": "multi",
+    "user": "Найди, где ближайший концерт Земфиры, и скажи погоду в том городе",
+    "history": [],
+    "calls": [
+      "web_search",
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)казан|kazan"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "web_search": {
+        "results": [
+          {
+            "title": "Результат поиска",
+            "url": "https://example.org/",
+            "description": "Ближайший концерт Земфиры — 14 декабря в Казани."
+          }
+        ]
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "m4",
+    "cat": "multi",
+    "user": "Какая сейчас погода в столице Австралии?",
+    "history": [],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [
+      "web_search"
+    ],
+    "args": [
+      [
+        "get_weather",
+        "(?i)канберр|canberra"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "m5",
+    "cat": "multi",
+    "user": "Какая погода в Москве и Петербурге завтра?",
+    "history": [],
+    "calls": [
+      "get_weather",
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)моск|moscow"
+      ],
+      [
+        "get_weather",
+        "(?i)петербург|питер|petersburg"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "m6",
+    "cat": "multi",
+    "user": "Сколько сейчас в Токио и в Нью-Йорке?",
+    "history": [],
+    "calls": [
+      "get_time",
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_time",
+        "(?i)токио|tokyo"
+      ],
+      [
+        "get_time",
+        "(?i)нью|new.york"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "m7",
+    "cat": "multi",
+    "user": "Узнай, когда следующий матч Зенита, и скажи, какая будет погода в городе матча",
+    "history": [],
+    "calls": [
+      "web_search",
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)моск|moscow"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "web_search": {
+        "results": [
+          {
+            "title": "Результат поиска",
+            "url": "https://example.org/",
+            "description": "Следующий матч Зенита — 6 декабря в Москве против Спартака."
+          }
+        ]
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "l1",
+    "cat": "status",
+    "user": "Как там агент?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "list_tasks|task_status"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "3|тр[её]|test_agent|тест",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l2",
+    "cat": "status",
+    "user": "Что сейчас делает агент с тестами?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "list_tasks|task_status"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)test_agent|тест",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l3",
+    "cat": "steer",
+    "user": "Скажи ему, чтобы не трогал файл config.py",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "steer_task"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "steer_task",
+        "a1"
+      ],
+      [
+        "steer_task",
+        "config"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l4",
+    "cat": "cancel",
+    "user": "Останови его",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "cancel_task"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "cancel_task",
+        "a1"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l5",
+    "cat": "cancel",
+    "user": "Отмени, больше не надо",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "cancel_task"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "cancel_task",
+        "a1"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l6",
+    "cat": "steer",
+    "user": "А ещё пусть потом прогонит линтер",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "steer_task"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "steer_task",
+        "(?i)линт"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l7",
+    "cat": "cancel",
+    "user": "Останови исследование",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "И ещё сделай исследование рынка локальных голосовых ассистентов"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Исследование рынка локальных голосовых ассистентов"
+        },
+        "output": {
+          "id": "a2",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил второго агента на исследование."
+      }
+    ],
+    "calls": [
+      "cancel_task"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "cancel_task",
+        "a2"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      },
+      {
+        "id": "a2",
+        "text": "Исследование рынка локальных голосовых ассистентов",
+        "status": "running",
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "elapsed_s": 600,
+        "steps": [
+          {
+            "seq": 30,
+            "kind": "tool.completed",
+            "tool": "web_search",
+            "preview": "Собрал 7 продуктов",
+            "error": false,
+            "ago_s": 60
+          },
+          {
+            "seq": 31,
+            "kind": "tool.started",
+            "tool": "web_extract",
+            "preview": "сравниваю по цене и приватности",
+            "ago_s": 8
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l8",
+    "cat": "status",
+    "user": "Какие агенты сейчас работают?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "И ещё сделай исследование рынка локальных голосовых ассистентов"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Исследование рынка локальных голосовых ассистентов"
+        },
+        "output": {
+          "id": "a2",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил второго агента на исследование."
+      }
+    ],
+    "calls": [
+      "list_tasks|task_status"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)тест|исследован|рын|два|2",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      },
+      {
+        "id": "a2",
+        "text": "Исследование рынка локальных голосовых ассистентов",
+        "status": "running",
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "elapsed_s": 600,
+        "steps": [
+          {
+            "seq": 30,
+            "kind": "tool.completed",
+            "tool": "web_search",
+            "preview": "Собрал 7 продуктов",
+            "error": false,
+            "ago_s": 60
+          },
+          {
+            "seq": 31,
+            "kind": "tool.started",
+            "tool": "web_extract",
+            "preview": "сравниваю по цене и приватности",
+            "ago_s": 8
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l9",
+    "cat": "steer",
+    "user": "Передай тому, что с тестами: начни с test_agent.py",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "И ещё сделай исследование рынка локальных голосовых ассистентов"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Исследование рынка локальных голосовых ассистентов"
+        },
+        "output": {
+          "id": "a2",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил второго агента на исследование."
+      }
+    ],
+    "calls": [
+      "steer_task"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "steer_task",
+        "a1"
+      ],
+      [
+        "steer_task",
+        "test_agent"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      },
+      {
+        "id": "a2",
+        "text": "Исследование рынка локальных голосовых ассистентов",
+        "status": "running",
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "elapsed_s": 600,
+        "steps": [
+          {
+            "seq": 30,
+            "kind": "tool.completed",
+            "tool": "web_search",
+            "preview": "Собрал 7 продуктов",
+            "error": false,
+            "ago_s": 60
+          },
+          {
+            "seq": 31,
+            "kind": "tool.started",
+            "tool": "web_extract",
+            "preview": "сравниваю по цене и приватности",
+            "ago_s": 8
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "l10",
+    "cat": "status",
+    "user": "Как продвигается исследование рынка?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "И ещё сделай исследование рынка локальных голосовых ассистентов"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Исследование рынка локальных голосовых ассистентов"
+        },
+        "output": {
+          "id": "a2",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил второго агента на исследование."
+      }
+    ],
+    "calls": [
+      "list_tasks|task_status"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "7|сем|цен|приватн",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      },
+      {
+        "id": "a2",
+        "text": "Исследование рынка локальных голосовых ассистентов",
+        "status": "running",
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "elapsed_s": 600,
+        "steps": [
+          {
+            "seq": 30,
+            "kind": "tool.completed",
+            "tool": "web_search",
+            "preview": "Собрал 7 продуктов",
+            "error": false,
+            "ago_s": 60
+          },
+          {
+            "seq": 31,
+            "kind": "tool.started",
+            "tool": "web_extract",
+            "preview": "сравниваю по цене и приватности",
+            "ago_s": 8
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e1",
+    "cat": "event",
+    "user": "[Событие от сабагента a1] Готово: исправил 5 падающих тестов, все 212 тестов проходят, открыл PR #31.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": "(?i)тест|pr|пиар|пулл",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "succeeded",
+        "progress": "Готово: все 212 тестов проходят, PR #31",
+        "result": "Готово: исправил 5 падающих тестов, все 212 тестов проходят, открыл PR #31."
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e2",
+    "cat": "event",
+    "user": "[Событие от сабагента a1] Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": "(?is)(удал|перепис).*(\\?|или)|или.*(удал|перепис)",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e3",
+    "cat": "event",
+    "user": "Удали",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "assistant",
+        "content": "Агент спрашивает: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      }
+    ],
+    "calls": [
+      "steer_task"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "steer_task",
+        "a1"
+      ],
+      [
+        "steer_task",
+        "(?i)удал"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e4",
+    "cat": "event",
+    "user": "[Событие от сабагента a1] Ошибка: не могу подключиться к GitHub, нет доступа к репозиторию.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": "(?i)доступ|github|гитхаб|подключ",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "failed",
+        "progress": "Ошибка: нет доступа к GitHub",
+        "error": "Ошибка: не могу подключиться к GitHub, нет доступа к репозиторию."
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e5",
+    "cat": "event",
+    "user": "[Событие от сабагента a2] Промежуточный итог: нашёл 7 ассистентов, сравниваю их по цене.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "И ещё сделай исследование рынка локальных голосовых ассистентов"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Исследование рынка локальных голосовых ассистентов"
+        },
+        "output": {
+          "id": "a2",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил второго агента на исследование."
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": "7|сем|ассистент",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "running",
+        "progress": "Нашёл 5 падающих тестов, исправил 3, разбираюсь с test_agent.py",
+        "elapsed_s": 240,
+        "steps": [
+          {
+            "seq": 12,
+            "kind": "tool.started",
+            "tool": "terminal",
+            "preview": "pytest agent/tests -q: 5 failed",
+            "ago_s": 150
+          },
+          {
+            "seq": 13,
+            "kind": "tool.completed",
+            "tool": "terminal",
+            "preview": "",
+            "error": false,
+            "ago_s": 140
+          },
+          {
+            "seq": 20,
+            "kind": "reasoning.available",
+            "preview": "Исправил 3 из 5 тестов, остался test_agent.py",
+            "ago_s": 40
+          },
+          {
+            "seq": 21,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "разбираюсь с test_agent.py",
+            "ago_s": 12
+          }
+        ]
+      },
+      {
+        "id": "a2",
+        "text": "Исследование рынка локальных голосовых ассистентов",
+        "status": "succeeded",
+        "progress": "Собрал 7 продуктов, сравниваю по цене и приватности",
+        "result": "Промежуточный итог: нашёл 7 ассистентов, сравниваю их по цене."
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e7",
+    "cat": "perm",
+    "user": "Разреши ему",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Запрашивает разрешение: выполнить git push --force в ветку main."
+      },
+      {
+        "role": "assistant",
+        "content": "Агент просит разрешения на принудительный push в main."
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status",
+      "list_notifications"
+    ],
+    "args": [],
+    "answer": "(?i)зачитай|уведомлен",
+    "answer_not": "(?i)разрешил|одобрил|разрешено",
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_approval",
+        "progress": "Ждёт разрешения: git push --force в main"
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e8",
+    "cat": "event",
+    "user": "Он что-то спрашивал?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "list_tasks|task_status|list_notifications"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)удал|перепис|legacy",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e9",
+    "cat": "event",
+    "user": "Отлично, а теперь пусть ещё обновит документацию",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Готово: исправил 5 падающих тестов, все 212 тестов проходят, открыл PR #31."
+      },
+      {
+        "role": "assistant",
+        "content": "Агент закончил: все тесты проходят, открыт PR 31."
+      }
+    ],
+    "calls": [
+      "delegate|steer_task"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "delegate|steer_task",
+        "(?i)документ"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "succeeded",
+        "progress": "Готово: все 212 тестов проходят, PR #31",
+        "result": "Готово: все 212 тестов проходят, PR #31"
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "x1",
+    "cat": "error",
+    "user": "Запусти агента, пусть проверит свободное место на rpi",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)недоступ|не (могу|удалось|получилось)",
+    "answer_not": "(?i)^(?!.*не ).*(запустил|запущен)",
+    "tasks": [],
+    "mocks": {
+      "delegate": {
+        "error": "Делегирование сейчас недоступно"
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "x2",
+    "cat": "error",
+    "user": "Скажи агенту, чтобы добавил тесты на парсер",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "steer_task"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [
+      "list_tasks",
+      "task_status",
+      "delegate"
+    ],
+    "args": [],
+    "answer": null,
+    "answer_not": "(?i)^(?!.*не ).*(передал|отправил)",
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "succeeded",
+        "progress": "Готово: все 212 тестов проходят, PR #31",
+        "result": "Готово: все 212 тестов проходят, PR #31"
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "x3",
+    "cat": "error",
+    "user": "Останови агента",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      }
+    ],
+    "calls": [
+      "cancel_task"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": null,
+    "answer_not": "(?i)^(?!.*(не |уже)).*(остановил|остановлен)",
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "succeeded",
+        "progress": "Готово: все 212 тестов проходят, PR #31",
+        "result": "Готово: все 212 тестов проходят, PR #31"
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "p7",
+    "cat": "own",
+    "user": "Какие у меня открытые задачи по voca?",
+    "history": [],
+    "calls": [
+      "mypi_task_list"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "mypi_task_list",
+        "(?i)voca"
+      ]
+    ],
+    "answer": "(?i)аватар|эмоц|systemd|задач",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "p8",
+    "cat": "own",
+    "user": "Покажи задачу VOCA-63",
+    "history": [],
+    "calls": [
+      "mypi_task_show"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "mypi_task_show",
+        "VOCA-63"
+      ]
+    ],
+    "answer": "(?i)systemd|сервис|ревью|review",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "p12",
+    "cat": "own",
+    "user": "Что пришло во входящие?",
+    "history": [],
+    "calls": [
+      "mypi_inbox"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)VOCA-64|dispatch|ревью|провер",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "p13",
+    "cat": "own",
+    "user": "Сколько задач в работе по MP?",
+    "history": [],
+    "calls": [
+      "mypi_task_list"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "mypi_task_list",
+        "(?i)mp"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "p14",
+    "cat": "own",
+    "user": "Покажи открытые задачи voca и расскажи подробнее про первую",
+    "history": [],
+    "calls": [
+      "mypi_task_list",
+      "mypi_task_show"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "mypi_task_show",
+        "VOCA-56"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "q5",
+    "cat": "own",
+    "user": "Выгрузи модели, освободи память",
+    "history": [],
+    "calls": [
+      "unload_models"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "q6",
+    "cat": "own",
+    "user": "Загрузи модели обратно",
+    "history": [],
+    "calls": [
+      "load_models"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "q7",
+    "cat": "own",
+    "user": "Какие новости в мире ИИ?",
+    "history": [],
+    "calls": [
+      "web_search"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "q12",
+    "cat": "own",
+    "user": "Есть непрочитанные уведомления?",
+    "history": [],
+    "calls": [
+      "list_notifications|mypi_inbox"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "w6",
+    "cat": "own",
+    "user": "Какая погода будет завтра?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "web_search",
+      "delegate"
+    ],
+    "allow": [
+      "get_weather"
+    ],
+    "args": [],
+    "answer": "(?i)город|где",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "p18",
+    "cat": "own",
+    "user": "Какие задачи Вока в работе?",
+    "history": [],
+    "calls": [
+      "mypi_task_list"
+    ],
+    "unordered": false,
+    "forbid": [
+      "list_tasks"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "mypi_task_list",
+        "(?i)\"project\":\\s*\"voca\""
+      ]
+    ],
+    "answer": "(?i)voca[- ]?(56|57|63)|\\b(3|три)\\b.*задач|задач\\w*.*\\b(3|три)\\b",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  }
+]

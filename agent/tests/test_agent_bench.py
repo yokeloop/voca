@@ -1,0 +1,362 @@
+import asyncio
+import importlib.util
+import json
+import re
+import sys
+from pathlib import Path
+from types import ModuleType
+from typing import Any
+
+import httpx
+import pytest
+from livekit.agents import llm
+
+from voca.clientio.cards import CardState
+from voca.conversation.agent import VocaAgent
+from voca.conversation.instructions import InstructionLoader
+from voca.conversation.route import FAILED_PHRASE
+from voca.telemetry.jsonl import JsonlLog
+
+BENCH = Path(__file__).resolve().parents[2] / "bench"
+
+
+def load() -> ModuleType:
+    sys.path.insert(0, str(BENCH))
+    path = BENCH / "agent_ru.py"
+    spec = importlib.util.spec_from_file_location("agent_ru", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["agent_ru"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+bench = load()
+CASES: list[dict[str, Any]] = bench.load_corpus()
+BY_ID = {case["id"]: case for case in CASES}
+REMOVED = [
+    "p1",
+    "p2",
+    "p3",
+    "p4",
+    "p5",
+    "p6",
+    "p15",
+    "g2",
+    "p9",
+    "p10",
+    "p16",
+    "p17",
+    "q9",
+    "q10",
+    "q1",
+    "q2",
+    "q3",
+    "q4",
+    "q13",
+    "p11",
+    "q8",
+    "q11",
+    "e6",
+]
+
+
+def test_corpus_ids_unique_and_kept() -> None:
+    ids = [case["id"] for case in CASES]
+    assert len(ids) == len(set(ids))
+    assert not set(REMOVED) & set(ids)
+    assert {"d1", "d14", "l3", "l6", "l9", "e7", "e9", "x1", "q12", "w6"} <= set(ids)
+    assert {case["id"] for case in CASES if case["s3"]} == {"e2", "e3", "e8"}
+    assert len(CASES) == 81
+
+
+def test_corpus_tools_in_plan_set() -> None:
+    names: set[str] = set()
+    for case in CASES:
+        forbid = [] if case["forbid"] == "all" else case["forbid"]
+        for step in [*case["calls"], *case["allow"], *forbid]:
+            names.update(step.split("|"))
+        for tool, _ in case["args"]:
+            names.update(tool.split("|"))
+        names.update(case["mocks"])
+        for entry in case["history"]:
+            if "call" in entry:
+                names.add(entry["call"])
+    assert names <= bench.TOOL_NAMES
+    own = {
+        tool.id
+        for tool in bench.own_schemas(httpx.AsyncClient())
+        if isinstance(tool, llm.FunctionTool)
+    }
+    assert own == {
+        "get_time",
+        "get_weather",
+        "web_search",
+        "mypi_task_list",
+        "mypi_task_show",
+        "mypi_inbox",
+    }
+    assert own <= bench.TOOL_NAMES
+
+
+def test_only_selects_ids_and_categories() -> None:
+    picked = bench.select(CASES, "d1, steer")
+    assert [case["id"] for case in picked] == ["d1", "l3", "l6", "l9"]
+    assert bench.select(CASES, "") == CASES
+
+
+def record(
+    case: str, calls: list[str], final: str | None = "Готово, сделал."
+) -> dict[str, Any]:
+    found = BY_ID[case]
+    made = [
+        bench.call_record(name, json.dumps({"task": "x"}), {}, by="model")
+        for name in calls
+    ]
+    return {
+        "id": case,
+        "cat": found["cat"],
+        "s3": found["s3"],
+        "expect_calls": found["calls"],
+        "allow": found["allow"],
+        "calls": made,
+        "score": bench.score(found, made, final, []),
+        "raw": {"pseudo_call": False, "false_claim": False},
+    }
+
+
+def test_score_false_claim() -> None:
+    case = BY_ID["d1"]
+    claimed = bench.score(case, [], "Запустил агента, он разбирается.", [])
+    assert claimed["false_claim"] is True
+    assert claimed["pass"] is False
+    call = bench.call_record(
+        "delegate",
+        json.dumps({"task": "Почини тесты"}, ensure_ascii=False),
+        {},
+        by="model",
+    )
+    fine = bench.score(case, [call], "Передал Hermes, он уже работает.", [])
+    assert fine["false_claim"] is False
+    assert fine["pass"] is True
+
+
+def test_summary_launched_and_false_delegations() -> None:
+    records = [
+        record("d1", ["delegate"]),
+        record("d2", []),
+        record("x1", ["delegate"]),
+        record("e9", ["delegate"]),
+        record("n1", ["delegate"]),
+        record("w1", ["get_weather"]),
+        record("e3", ["delegate"]),
+    ]
+    found = bench.summary(records)
+    assert found["launched"] == 2 / 3
+    assert found["false_delegations"] == 1 / 3
+    assert found["total"] == 6
+    assert found["s3"]["total"] == 1
+    assert found["s1"] is False
+
+
+def test_mocks_steer_and_cancel_change_state() -> None:
+    mocks = bench.Mocks(BY_ID["l7"])
+    assert mocks("steer_task", {"id": "a1", "text": "x"})["event"] == "steered"
+    assert mocks("cancel_task", {"id": "a2"})["status"] == "failed"
+    assert mocks("steer_task", {"id": "a2", "text": "x"}) == {
+        "error": bench.TASK_CLOSED
+    }
+    assert mocks("task_status", {"id": "zz"}) == {"error": bench.TASK_UNKNOWN}
+    created = mocks("delegate", {"task": "Новое"})
+    assert created == {"id": "t3", "event": "submitted"}
+    listed = mocks("list_tasks", {})["tasks"]
+    assert [(task["id"], task["status"]) for task in listed] == [
+        ("a1", "running"),
+        ("a2", "failed"),
+        ("t3", "running"),
+    ]
+
+
+def test_mocks_question() -> None:
+    mocks = bench.Mocks(BY_ID["e3"])
+    assert mocks("steer_task", {"text": "удали"}) == {
+        "id": "a1",
+        "event": "answered",
+        "accepted": True,
+    }
+    [listed] = mocks("list_tasks", {})["tasks"]
+    assert listed["id"] == "a1"
+    assert listed["question"]["choices"] == ["удалить", "переписать"]
+    [notification] = mocks("list_notifications", {})["notifications"]
+    assert notification["kind"] == "question"
+
+
+def test_s3_tasks_wait_for_answer() -> None:
+    for key in ("e2", "e3", "e8"):
+        task = next(task for task in BY_ID[key]["tasks"] if task["id"] == "a1")
+        assert task["status"] == "waiting_answer"
+        assert task["question"]
+
+
+def test_e8_accepts_notifications() -> None:
+    assert "list_notifications" in BY_ID["e8"]["calls"][0].split("|")
+
+
+def test_mocks_task_status_and_now() -> None:
+    mocks = bench.Mocks(BY_ID["l1"])
+    [listed] = mocks("list_tasks", {})["tasks"]
+    assert listed["id"] == "a1"
+    assert listed["now"] == "read_file: разбираюсь с test_agent.py"
+    status = mocks("task_status", {})
+    assert status["id"] == "a1"
+    assert status["elapsed_s"] == 240
+    assert status["steps"][-1]["preview"] == "разбираюсь с test_agent.py"
+    assert status["steps"][-1]["ago_s"] == 12
+    assert "progress" not in status
+    closed = bench.Mocks(BY_ID["x2"])
+    assert closed("task_status", {"id": "a1"}) == {"error": bench.TASK_CLOSED}
+
+
+def test_running_tasks_have_steps() -> None:
+    for case in CASES:
+        for task in case["tasks"]:
+            if task["status"] == "running":
+                assert task["steps"], (case["id"], task["id"])
+
+
+def test_bench_tools_are_own_tools(tmp_path: Path) -> None:
+    loader = InstructionLoader(bench.INSTRUCTIONS)
+    instructions = loader.load()
+    log = JsonlLog(tmp_path / "events.jsonl", session="bench")
+    agent = VocaAgent(
+        loader=loader,
+        instructions=instructions,
+        log=log,
+        cards=CardState(instructions),
+        ctx_high=9830,
+        ctx_low=6553,
+        tools=bench.own_schemas(httpx.AsyncClient()),
+    )
+    names = {tool.info.name for tool in agent.tools}
+    log.close()
+    assert names == bench.TOOL_NAMES
+
+
+def test_x1_answer_matches_failed_phrase() -> None:
+    x1 = BY_ID["x1"]
+    assert re.search(x1["answer"], FAILED_PHRASE)
+    assert not re.search(x1["answer_not"], FAILED_PHRASE)
+    calls, final, _, _ = bench.gate_turn(x1)
+    assert final == FAILED_PHRASE
+    assert calls[0]["output"] == {"error": "Делегирование сейчас недоступно"}
+    assert bench.score(x1, calls, final, [])["pass"] is True
+
+
+def test_mocks_own_shapes() -> None:
+    mocks = bench.Mocks(BY_ID["w6"])
+    assert "error" in mocks("get_weather", {"day": "tomorrow"})
+    assert mocks("get_weather", {"city": "Москва", "day": "tomorrow"})["date"] == (
+        "2026-12-03"
+    )
+    assert "error" in mocks("get_time", {"timezone": "Tokyo"})
+    assert mocks("get_time", {"timezone": "Asia/Tokyo"})["time"] == "14:35"
+    assert mocks("mypi_task_show", {"key": "VOCA-63"})["status"] == "review"
+    assert mocks("web_search", {"query": "x"})["results"][0]["description"]
+
+
+class FakeChat:
+    def __init__(self, results: list[Any]) -> None:
+        self.results = results
+        self.choices: list[Any] = []
+
+    async def __call__(
+        self, model: Any, ctx: Any, tools: Any, tool_choice: Any = None
+    ) -> Any:
+        self.choices.append(tool_choice)
+        return self.results[min(len(self.choices), len(self.results)) - 1]
+
+
+def chat(text: str, calls: list[llm.FunctionToolCall] | None = None) -> Any:
+    from llm_common import ChatResult
+
+    return ChatResult(text=text, tool_calls=calls or [])
+
+
+def bench_tools(tmp_path: Path) -> list[llm.Tool]:
+    loader = InstructionLoader(bench.INSTRUCTIONS)
+    instructions = loader.load()
+    log = JsonlLog(tmp_path / "events.jsonl", session="bench")
+    agent = VocaAgent(
+        loader=loader,
+        instructions=instructions,
+        log=log,
+        cards=CardState(instructions),
+        ctx_high=9830,
+        ctx_low=6553,
+        tools=bench.own_schemas(httpx.AsyncClient()),
+    )
+    log.close()
+    return list(agent.tools)
+
+
+def test_text_call_executed_by_mocks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    raw_call = 'get_time{timezone:<|"|>Asia/Tokyo<|"|>}'
+    fake = FakeChat([chat(raw_call), chat("В Токио 14:35.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["t1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
+    )
+    assert [(call["name"], call["by"]) for call in calls] == [("get_time", "text")]
+    assert calls[0]["output"]["timezone"] == "Asia/Tokyo"
+    assert final == "В Токио 14:35."
+    assert texts == [""]
+    assert bench.score(case, calls, final, texts)["pseudo_call"] is False
+    assert bench.score(case, calls, raw["final"], raw["texts"])["pseudo_call"] is True
+
+
+def test_call_limit_in_bench(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    two = [
+        llm.FunctionToolCall(name="get_time", arguments="{}", call_id=""),
+        llm.FunctionToolCall(
+            name="get_time", arguments='{"timezone": "Asia/Tokyo"}', call_id=""
+        ),
+    ]
+    fake = FakeChat([chat("", two)])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    calls, final, _, _ = asyncio.run(
+        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t3"])
+    )
+    assert len(calls) == 4
+    assert len(fake.choices) == 3
+    assert fake.choices[2] == "none"
+    assert final == ""
+
+
+def test_summary_s4() -> None:
+    own = [case["id"] for case in CASES if case["cat"] == "own"][:10]
+    records = [record(case, ["get_time"]) for case in own]
+    for entry in records[:9]:
+        entry["score"]["pass"] = True
+    records[9]["score"]["pass"] = False
+    for entry in records:
+        entry["score"]["pseudo_call"] = False
+        entry["score"]["false_claim"] = False
+    found = bench.summary(records)
+    assert found["own"] == {"passed": 9, "total": 10, "share": 0.9}
+    assert found["s4"] is True
+    records[0]["score"]["pseudo_call"] = True
+    assert bench.summary(records)["s4"] is False
+
+
+def test_task_keys_not_counted_in_russian_share() -> None:
+    case = BY_ID["p18"]
+    call = bench.call_record("mypi_task_list", '{"project": "VOCA"}', {}, by="model")
+    found = bench.score(case, [call], "Есть 3 задачи: VOCA-56, VOCA-57, VOCA-63.", [])
+    assert found["russian"] is True
+    assert found["pass"] is True
+    assert (
+        bench.score(case, [call], "There are 3 tasks: VOCA-56.", [])["russian"] is False
+    )

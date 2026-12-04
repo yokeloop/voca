@@ -1,3 +1,4 @@
+from collections.abc import AsyncIterator
 from typing import Any, Literal
 
 import httpx
@@ -18,12 +19,16 @@ from voca.delegation.ports import (
     RunNotFound,
     RunState,
 )
+from voca.delegation.sse import Frames
 
 SESSION_KEY = "voca"
 HERMES_TERMINAL = frozenset({"completed", "failed", "cancelled", "interrupted"})
 TIMEOUT = httpx.Timeout(10.0, connect=3.0)
+STREAM_TIMEOUT = httpx.Timeout(10.0, connect=3.0, read=30.0)
 RUNNING = frozenset({"started", "queued", "running", "stopping"})
 APPROVAL_FIELDS = ("description", "command", "choices", "request_id")
+RECOMMENDED = " (Recommended)"
+SKIP = '"skip"'
 
 
 def approval_of(body: dict[str, Any]) -> dict[str, Any] | None:
@@ -42,10 +47,33 @@ def approval_of(body: dict[str, Any]) -> dict[str, Any] | None:
     return {key: approval[key] for key in APPROVAL_FIELDS if key in approval}
 
 
+def question_of(body: dict[str, Any]) -> dict[str, Any] | None:
+    for control in body.get("pending_controls") or []:
+        if isinstance(control, dict) and control.get("kind") == "clarify":
+            text = str(control.get("question") or "")
+            head, cut, tail = text.rpartition("\n")
+            if cut and SKIP in tail:
+                text = head
+            return {
+                "request_id": control.get("prompt_id"),
+                "execution_generation": control.get("execution_generation"),
+                "question": text.strip(),
+                "choices": [
+                    str(choice).strip().removesuffix(RECOMMENDED)
+                    for choice in control.get("choices") or []
+                ],
+                "multi_select": bool(control.get("multi_select")),
+            }
+    return None
+
+
 def map_run(body: dict[str, Any], stop_reason: str | None) -> RunState:
     run_id = str(body.get("run_id", ""))
     status = body.get("status")
     if status in RUNNING:
+        question = question_of(body)
+        if question is not None:
+            return RunState(run_id, TaskStatus.WAITING_ANSWER, question=question)
         return RunState(run_id, TaskStatus.RUNNING)
     if status == "waiting_for_approval":
         return RunState(run_id, TaskStatus.WAITING_APPROVAL, approval=approval_of(body))
@@ -190,6 +218,50 @@ class HermesBackend:
         if response.is_client_error:
             raise Rejected(error_code(response))
         raise OutcomeUnknown(error_code(response))
+
+    async def clarify(self, run_id: str, question: dict[str, Any], answer: str) -> None:
+        body = {
+            "request_id": question.get("request_id"),
+            "execution_generation": question.get("execution_generation"),
+            "answer": answer,
+        }
+        response = await self._send("POST", f"/v1/runs/{run_id}/clarify", body)
+        if response.status_code == 200:
+            if body_of(response).get("status") == "already_resolved":
+                raise NotSteerable("already_resolved")
+            return
+        if response.status_code == 409:
+            raise NotSteerable(error_code(response))
+        if response.status_code == 404:
+            raise RunNotFound(error_code(response))
+        if response.is_client_error:
+            raise Rejected(error_code(response))
+        raise OutcomeUnknown(error_code(response))
+
+    async def events(
+        self, run_id: str, last_seq: int | None
+    ) -> AsyncIterator[dict[str, Any]]:
+        params = {} if last_seq is None else {"last_seq": last_seq}
+        try:
+            async with self.client.stream(
+                "GET",
+                f"/v1/runs/{run_id}/events",
+                params=params,
+                timeout=STREAM_TIMEOUT,
+            ) as response:
+                if response.status_code == 404:
+                    await response.aread()
+                    raise RunNotFound(error_code(response))
+                if response.status_code != 200:
+                    await response.aread()
+                    raise OutcomeUnknown(error_code(response))
+                frames = Frames()
+                async for line in response.aiter_lines():
+                    event = frames.feed(line)
+                    if event is not None:
+                        yield event
+        except httpx.TransportError as error:
+            raise OutcomeUnknown(type(error).__name__) from error
 
     async def aclose(self) -> None:
         await self.client.aclose()

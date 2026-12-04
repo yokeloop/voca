@@ -33,6 +33,7 @@ from voca.app.wiring import (
     make_decider,
     make_memory_model,
     make_summarizer,
+    make_tools,
 )
 from voca.clientio.actions import bind_actions
 from voca.clientio.cards import CardState
@@ -49,6 +50,7 @@ from voca.models.control import ModelControl
 from voca.session.model import ArchiveRow
 from voca.session.store import SessionRecorder, SessionStore, StoreError
 from voca.telemetry.jsonl import JsonlLog, TurnTracker
+from voca.tools.turn import Turns
 
 
 def relink(
@@ -112,7 +114,10 @@ async def entrypoint(ctx: JobContext) -> None:
             settings.hermes_url, settings.hermes_key.get_secret_value()
         )
         delegation = DelegationService(
-            tasks, backend, run_timeout=settings.delegation.run_timeout
+            tasks,
+            backend,
+            run_timeout=settings.delegation.run_timeout,
+            answer_timeout=settings.delegation.answer_timeout_s,
         )
     elif tasks is not None:
         logging.getLogger("voca.tasks").warning(
@@ -136,6 +141,12 @@ async def entrypoint(ctx: JobContext) -> None:
     memory_model = make_memory_model(settings)
     decider = make_decider(settings)
     models = ModelControl.from_settings(settings)
+    turns = Turns()
+    own = make_tools(settings, turns)
+    log.write(
+        "tools",
+        names=[tool.id for tool in own if isinstance(tool, llm.FunctionTool)],
+    )
     agent = VocaAgent(
         loader=loader,
         instructions=instructions,
@@ -162,7 +173,10 @@ async def entrypoint(ctx: JobContext) -> None:
         models=models,
         load_words=settings.models.words(),
         wake_word=settings.models.load_words[0],
+        route_threshold=settings.decision.route_threshold,
+        tools=own,
     )
+    turns.voice = agent.say_filler
     if delegation is not None:
         delegation.on_change = agent.on_task_change
         bind_actions(ctx.room, agent.approve_from_page, agent.cancel_from_page)
@@ -201,6 +215,13 @@ async def entrypoint(ctx: JobContext) -> None:
         save()
 
     agent.on_compacted = on_compacted
+
+    def on_archive(items: list[llm.ChatItem]) -> None:
+        for item in items:
+            recorder.add(item.model_dump(mode="json", exclude_none=True))
+        save()
+
+    agent.on_archive = on_archive
 
     def on_turn() -> None:
         save()

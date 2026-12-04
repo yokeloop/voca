@@ -19,7 +19,7 @@ from pydantic_settings import (
 )
 
 from voca.conversation.approval_stream import Thresholds
-from voca.conversation.verdict import KINDS, MOVES, READS, SorterPrompt
+from voca.conversation.verdict import KINDS, MOVES, READS, ROUTES, SorterPrompt
 
 WORD = re.compile(r"^\w+$")
 DAILY_AT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -130,6 +130,19 @@ class DecisionConfig(BaseModel):
         "exit": "просит закончить с запросами и вернуться к разговору",
         "other": "говорит о другом и не отвечает на запрос",
     }
+    sorter_route_instructions: str = (
+        "Голосовой ассистент умеет сам быстро: погода, время, короткий поиск, задачи "
+        "и входящие mypi, а также узнать статус уже запущенного поручения Hermes, "
+        "передать ему сообщение или остановить его. Долгую работу (код, "
+        "репозитории, файлы, серверы, логи, глубокое исследование, длинные тексты, "
+        "планы) он поручает Hermes. Что нужно сделать по фразе пользователя?"
+    )
+    sorter_route_criteria: dict[str, str] = {
+        "work": "поручить Hermes или агенту новую долгую работу, запустить агента",
+        "quick": "быстрое действие самому или вопрос об уже запущенном поручении",
+        "talk": "просто ответить словами",
+    }
+    route_threshold: float = Field(default=0.4, gt=0, le=1)
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.59, gt=0, le=1)
@@ -143,6 +156,10 @@ class DecisionConfig(BaseModel):
         if set(self.sorter_stream_criteria) != set(MOVES):
             raise ValueError(
                 "decision.sorter_stream_criteria: нужны " + ", ".join(MOVES)
+            )
+        if set(self.sorter_route_criteria) != set(ROUTES):
+            raise ValueError(
+                "decision.sorter_route_criteria: нужны " + ", ".join(ROUTES)
             )
         texts = {
             "url": self.url,
@@ -161,6 +178,11 @@ class DecisionConfig(BaseModel):
             **{
                 f"sorter_stream_criteria.{name}": text
                 for name, text in self.sorter_stream_criteria.items()
+            },
+            "sorter_route_instructions": self.sorter_route_instructions,
+            **{
+                f"sorter_route_criteria.{name}": text
+                for name, text in self.sorter_route_criteria.items()
             },
         }
         for name, text in texts.items():
@@ -184,6 +206,8 @@ class DecisionConfig(BaseModel):
             read_criteria=dict(self.sorter_read_criteria),
             stream_instructions=self.sorter_stream_instructions,
             stream_criteria=dict(self.sorter_stream_criteria),
+            route_instructions=self.sorter_route_instructions,
+            route_criteria=dict(self.sorter_route_criteria),
         )
 
     def thresholds(self) -> Thresholds:
@@ -275,6 +299,7 @@ class DelegationConfig(BaseModel):
     run_timeout: float = Field(default=900.0, gt=0)
     approval_timeout_s: float = Field(default=300.0, gt=0)
     approval_reminder_s: float = Field(default=60.0, ge=0)
+    answer_timeout_s: float = Field(default=300.0, gt=0)
 
     @field_validator("path")
     @classmethod
@@ -307,6 +332,22 @@ class ModelsConfig(BaseModel):
         return frozenset(word.lower().replace("ё", "е") for word in self.load_words)
 
 
+class ToolsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    weather_city: str = ""
+    firecrawl_key_file: Path | None = None
+    mypi_url: str = ""
+    mypi_token_file: Path | None = None
+    mypi_inbox_to: str = ""
+    timeout_s: float = Field(default=8.0, gt=0)
+
+    @field_validator("firecrawl_key_file", "mypi_token_file")
+    @classmethod
+    def expand_paths(cls, value: Path | None) -> Path | None:
+        return None if value is None else value.expanduser()
+
+
 class ConfigFile(TomlConfigSettingsSource):
     def __call__(self) -> dict[str, Any]:
         data = super().__call__()
@@ -320,6 +361,14 @@ class ConfigFile(TomlConfigSettingsSource):
                 f"{config_path()}: hermes_key в файле не читается — "
                 "ключ только в VOCA_HERMES_KEY"
             )
+        section = data.get("tools")
+        if isinstance(section, dict):
+            for name in ("firecrawl_key", "mypi_token"):
+                if name in section:
+                    raise ValueError(
+                        f"{config_path()}: tools.{name} в файле не читается — "
+                        f"только путь к файлу в tools.{name}_file"
+                    )
         return data
 
 
@@ -352,6 +401,7 @@ class Settings(BaseSettings):
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    tools: ToolsConfig | None = None
 
     @field_validator("instructions_dir")
     @classmethod

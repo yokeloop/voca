@@ -31,8 +31,10 @@ from voca.delegation.ports import (
     TaskRepository,
     Unavailable,
 )
+from voca.delegation.sse import step_of
 
 POLL_S = 2.0
+NO_ANSWER = "Пользователь не ответил."
 STOP_WINDOW_S = 30.0
 
 
@@ -43,6 +45,7 @@ class DelegationService:
         backend: DelegationBackend,
         *,
         run_timeout: float,
+        answer_timeout: float = 300.0,
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         on_change: Callable[[Task], None] | None = None,
@@ -50,6 +53,7 @@ class DelegationService:
         self.repo = repo
         self.backend = backend
         self.run_timeout = run_timeout
+        self.answer_timeout = answer_timeout
         self.clock = clock
         self.sleep = sleep
         self.on_change = on_change
@@ -70,22 +74,22 @@ class DelegationService:
             raise TaskNotFound(key)
         return task
 
-    async def delegate(self, key: str, text: str) -> Task:
+    async def delegate(self, key: str, text: str, input: str | None = None) -> Task:
         task, created = await self.repo.insert(
-            Task(key, text, TaskStatus.QUEUED, created_at=self.clock())
+            Task(key, text, TaskStatus.QUEUED, created_at=self.clock(), input=input)
         )
         if not created:
             return task
         if self.on_change is not None:
             self.on_change(task)
         try:
-            run_id = await self.backend.create_run(key, text)
+            run_id = await self.backend.create_run(key, input or text)
         except Rejected as error:
             await self._save(task.transition(TaskStatus.FAILED, error=UNAVAILABLE))
             raise Unavailable(error.reason) from error
         except OutcomeUnknown:
             try:
-                run_id = await self.backend.create_run(key, text)
+                run_id = await self.backend.create_run(key, input or text)
             except DelegationError as error:
                 await self._save(replace(task, error=UNAVAILABLE))
                 raise Unavailable(str(error)) from error
@@ -122,8 +126,39 @@ class DelegationService:
                     await self.backend.resolve_unknown(run_id, state.admission)
                 except DelegationError:
                     pass
+            if (
+                task.status == TaskStatus.WAITING_ANSWER
+                and task.question is not None
+                and self.clock() - float(task.question.get("asked_at", 0.0))
+                >= self.answer_timeout
+            ):
+                try:
+                    await self.backend.clarify(run_id, task.question, NO_ANSWER)
+                except DelegationError:
+                    pass
             if not task.is_open:
                 return task
+            await self.sleep(POLL_S)
+
+    async def follow(self, key: str) -> None:
+        steps = await self.repo.list_steps(key)
+        last_seq = steps[-1].seq if steps else None
+        while True:
+            task = await self.repo.get(key)
+            if task is None or not task.is_open or task.run_id is None:
+                return
+            try:
+                async for event in self.backend.events(task.run_id, last_seq):
+                    seq = event.get("seq")
+                    if isinstance(seq, int) and not isinstance(seq, bool):
+                        last_seq = seq
+                    step = step_of(event, self.clock())
+                    if step is not None:
+                        await self.repo.add_step(key, step)
+            except RunNotFound:
+                return
+            except DelegationError:
+                pass
             await self.sleep(POLL_S)
 
     def _cancel_lapsed(self, task: Task) -> bool:
@@ -140,20 +175,35 @@ class DelegationService:
             current = replace(current, delivered_at=self.clock())
         return await self._settle(current, state)
 
+    def _question(self, task: Task, state: RunState) -> dict[str, Any] | None:
+        if state.status != TaskStatus.WAITING_ANSWER or state.question is None:
+            return None
+        if task.question is not None and task.question.get(
+            "request_id"
+        ) == state.question.get("request_id"):
+            return task.question
+        return {**state.question, "asked_at": self.clock()}
+
     async def _settle(self, task: Task, state: RunState) -> Task:
         approval = (
             state.approval if state.status == TaskStatus.WAITING_APPROVAL else None
         )
-        if state.status == task.status and approval == task.approval:
+        question = self._question(task, state)
+        if (
+            state.status == task.status
+            and approval == task.approval
+            and question == task.question
+        ):
             return task
         if state.status == task.status:
-            return await self._save(replace(task, approval=approval))
+            return await self._save(replace(task, approval=approval, question=question))
         return await self._save(
             task.transition(
                 state.status,
                 result=state.result,
                 error=state.error,
                 approval=approval,
+                question=question,
             )
         )
 
@@ -184,7 +234,9 @@ class DelegationService:
 
     async def _relaunch_refused(self, task: Task) -> None:
         try:
-            run_id = await self.backend.create_run(task.tool_call_id, task.text)
+            run_id = await self.backend.create_run(
+                task.tool_call_id, task.input or task.text
+            )
         except Rejected:
             await self._save(task.transition(TaskStatus.FAILED, error=UNAVAILABLE))
             return
@@ -207,7 +259,9 @@ class DelegationService:
             )
             return False
         try:
-            run_id = await self.backend.create_run(task.tool_call_id, task.text)
+            run_id = await self.backend.create_run(
+                task.tool_call_id, task.input or task.text
+            )
         except Rejected:
             await self._save(task.transition(TaskStatus.FAILED, error=UNAVAILABLE))
             return False
@@ -225,7 +279,10 @@ class DelegationService:
                 await self._relaunch_refused(task)
             elif await self._launch(task):
                 watched.append(task.tool_call_id)
-        await asyncio.gather(*(self.watch(key) for key in watched))
+        await asyncio.gather(
+            *(self.watch(key) for key in watched),
+            *(self.follow(key) for key in watched),
+        )
         return await self.repo.list_undelivered()
 
     async def approve(
@@ -294,12 +351,17 @@ class DelegationService:
             return await self._settle(done, state)
         return await self._save(done.transition(TaskStatus.FAILED, error=CANCELLED))
 
-    async def steer(self, key: str, text: str) -> None:
+    async def steer(self, key: str, text: str) -> dict[str, Any] | None:
         task = await self._get(key)
+        if task.status == TaskStatus.WAITING_ANSWER and task.question is not None:
+            assert task.run_id is not None
+            await self.backend.clarify(task.run_id, task.question, text)
+            return task.question
         if task.status != TaskStatus.RUNNING:
             raise NotSteerable(key)
         assert task.run_id is not None
         await self.backend.steer(task.run_id, text)
+        return None
 
     async def mark_delivered(self, key: str) -> Task:
         task = await self._get(key)

@@ -92,7 +92,7 @@ def test_sort_read_posts_question() -> None:
         return httpx.Response(200, json=data)
 
     result = sort(httpx.MockTransport(handler), ask="read")
-    assert list(json.loads(seen[0].content)["questions"]) == ["kind", "read"]
+    assert list(json.loads(seen[0].content)["questions"]) == ["kind", "read", "route"]
     assert isinstance(result, Sorted)
     assert (result.read, result.read_confidence) == ("read", 0.7)
 

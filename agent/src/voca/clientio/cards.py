@@ -9,7 +9,7 @@ from livekit.agents.metrics import LLMMetrics, STTMetrics, TTSMetrics
 from livekit.agents.voice import ErrorEvent, MetricsCollectedEvent
 
 from voca.conversation.instructions import InstructionSet
-from voca.delegation.model import Task
+from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import TaskRepository
 
 TOPIC = "voca.cards"
@@ -36,6 +36,12 @@ def task_item(task: Task) -> dict[str, Any]:
             "request_id": a.get("request_id"),
         }
     )
+    q = task.question
+    question = (
+        {"question": q.get("question"), "choices": q.get("choices") or []}
+        if task.status == TaskStatus.WAITING_ANSWER and q is not None
+        else None
+    )
     return {
         "tool_call_id": task.tool_call_id,
         "status": task.status.value,
@@ -45,6 +51,7 @@ def task_item(task: Task) -> dict[str, Any]:
         "created_at": task.created_at,
         "delivered_at": task.delivered_at,
         "approval": approval,
+        "question": question,
     }
 
 

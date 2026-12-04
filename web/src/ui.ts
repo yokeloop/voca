@@ -151,6 +151,7 @@ const TASK_LABELS: Record<TaskCard["status"], string> = {
   queued: "в очереди",
   running: "выполняется",
   waiting_approval: "ждёт подтверждения",
+  waiting_answer: "ждёт ответа",
   unknown: "статус неизвестен",
   succeeded: "готово",
   failed: "не выполнено",
@@ -160,6 +161,7 @@ const OPEN = new Set<TaskCard["status"]>([
   "queued",
   "running",
   "waiting_approval",
+  "waiting_answer",
   "unknown",
 ]);
 
@@ -191,6 +193,12 @@ function fillTask(row: HTMLLIElement, card: TaskCard): void {
       paragraph(`Hermes просит: ${card.approval.description ?? ""}`),
       preformatted(card.approval.command ?? ""),
     );
+  }
+  if (card.status === "waiting_answer" && card.question !== null) {
+    parts.push(paragraph(`Hermes спрашивает: ${card.question.question}`));
+    if (card.question.choices.length > 0) {
+      parts.push(paragraph(`Варианты: ${card.question.choices.join(", ")}`));
+    }
   }
   const buttons: HTMLButtonElement[] = [];
   const action = (kind: TaskAction["kind"], label: string) => {

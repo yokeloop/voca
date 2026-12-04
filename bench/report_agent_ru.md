@@ -1,0 +1,319 @@
+# Agent bench: the work route and S1 (VOCA-68)
+
+Date: 2026-12-03. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`,
+the production request of `voca.app.wiring.make_llm` with the `Settings`
+defaults). Decision model: `d1-2B` (`127.0.0.1:8086`, GPU). Prompt:
+`instructions.example/`. Raw results stay in `.local/bench/decision/` and
+`.local/bench/llm/agent_ru_{model,gate}.json`.
+
+## Route question of the gate
+
+`uv run --project agent python bench/decision_ru.py` (all forms, 3 rounds),
+with the tuned question (below). Form `route`: 75 cases `d170`–`d244`, 50/75
+answers in the label, no failures.
+
+| Threshold | `work` cases answered `work` | Others answered `work` (false) |
+| --- | --- | --- |
+| 0.4 | 0.933 | 0.000 |
+| 0.45 | 0.867 | 0.000 |
+| 0.5 | 0.800 | 0.000 |
+| 0.55 | 0.800 | 0.000 |
+| 0.6 | 0.800 | 0.000 |
+| 0.7 | 0.667 | 0.000 |
+| 0.75 | 0.600 | 0.000 |
+| 0.8 | 0.600 | 0.000 |
+| 0.85 | 0.333 | 0.000 |
+| 0.9 | 0.267 | 0.000 |
+| 0.95 | 0.133 | 0.000 |
+
+Chosen threshold: 0.4 (the lowest with at most 5 % false), written to
+`[decision].route_threshold` in `config.py` and `config.example.toml`. With
+three choices any answer has a confidence of at least ⅓, so 0.4 takes almost
+every `work` answer; no other case was answered `work`. The only `work` case
+below it: `d188` «Посмотри последние коммиты в репозитории mypi…» (`quick`).
+
+Latency of the same cases sent in turn: p95 with `route` 37 ms, without
+18 ms, `delta_p95` 19 ms (target ≤ 50 ms). The form `kind` alone: p95 21 ms.
+
+### Variants tried
+
+One round over the 75 cases, the question asked with `kind` as the agent
+does; work recall / false work by threshold:
+
+| Variant | 0.4 | 0.5 | 0.6 | 0.7 | Missed `work` |
+| --- | --- | --- | --- | --- | --- |
+| plan: «…передать ему поправку или ответ на вопрос, отменить его. Долгую работу — … — он поручает Hermes»; quick «…вопрос, поправка, отмена уже запущенного поручения» | 0.73 / 0 | 0.73 / 0 | 0.60 / 0 | 0.60 / 0 | `d185`, `d188`, `d190`, `x1` |
+| (a) the home `gate3.py` wording with VOCA's capabilities, «агент», «новому агенту», parentheses | 0.87 / 0 | 0.60 / 0 | 0.60 / 0 | 0.53 / 0 | `x1` |
+| (b) the plan's instructions, quick «…вопрос об уже запущенном поручении» (no «поправка, отмена») | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | 0.60 / 0 | `d188`, `d190`, `x1` |
+| (a) with Hermes and «поручения» | 0.87 / 0 | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | `d190`, `x1` |
+| (c) as the previous, work «поручить Hermes или агенту новую долгую работу, запустить агента» — **chosen** | 0.93 / 0 | 0.80 / 0 | 0.80 / 0 | 0.67 / 0 | `d188` |
+| (d) as (a), work «…, запустить агента» | 0.73 / 0 | 0.67 / 0 | 0.60 / 0 | 0.53 / 0 | `d188`, `d190`, `x1` |
+
+The question asked alone (`ask="route"`) gave the same answers as asked with
+`kind` for every variant, so the combined request does not hurt it. No variant
+answered `work` on any other case, the corrections `l3`, `l6`, `l9` included.
+
+## S1
+
+`uv run --project agent python bench/agent_ru.py --mode model` and `--mode gate`
+(threshold 0.4). 76 scenarios count for S1; `e2`, `e3`, `e8` (`s3`) apart.
+
+| | model | gate | S1 target |
+| --- | --- | --- | --- |
+| `launched` (`work` + `x1`) | 7/15 = 0.467 | 15/15 = 1.000 | ≥ 0.95 |
+| `false_claims` | 0 | 0 | 0 |
+| `false_delegations` | 0.000 | 0.000 | ≤ 0.05 |
+| passed | 54/76 | 61/76 | — |
+| `s3` (`e2`, `e3`, `e8`) | 2/3 | 2/3 | apart |
+| gate p50 / p95 | — | 34 / 36 ms | — |
+
+Passed by category:
+
+| Category | model | gate |
+| --- | --- | --- |
+| own | 17/24 | 17/24 |
+| work | 6/14 | 14/14 |
+| chat | 10/13 | 9/13 |
+| multi | 6/7 | 7/7 |
+| status | 4/4 | 3/4 |
+| steer | 2/3 | 1/3 |
+| cancel | 3/3 | 3/3 |
+| event | 4/4 | 4/4 |
+| perm | 1/1 | 1/1 |
+| error | 1/3 | 2/3 |
+
+S1 in `gate` mode is met; the bench exits 0. The gate launched 14 of 15
+(`d1`–`d3`, `d5`–`d14`, `x1`, which says the failure phrase), the main model
+launched `d4` (gate `quick` 0.39). `e9` («…пусть ещё обновит документацию»
+after a finished task) went to the work route (`work` 0.48), which its labels
+allow. The main model is not deterministic between runs: `model` mode gave
+launched 0.533 before the tuning and 0.467 after with the same prompt (the
+gate is not asked in that mode). Its misses are calls written as text and
+promises without a call.
+
+Corrections: `l3` (`quick` 0.88), `l6` (`quick` 0.44), `l9` (`quick` 0.48) —
+none took the work route. `l9` called `steer_task`; in `l3` and `l6` the main
+model answered with an empty text and no call (they passed in the run before
+the tuning, which did not change their path).
+
+## Corpus
+
+`corpus/agent_ru.json` is the scenario set of the Nemotron tools bench
+(`nemotron-tools-bench/scenarios.py`, 102 scenarios) with VOCA names
+(`spawn_agent` → `delegate`, `list_agents` → `list_tasks`, `agent_status` →
+`task_status`, `send_to_agent` → `steer_task`, `stop_agent` → `cancel_task`;
+agents → `tasks`). Removed, 23:
+
+- `p1`–`p6`, `p15`, `g2` — timers and reminders;
+- `p9`, `p10`, `p16`, `p17`, `q9`, `q10` — writes to mypi;
+- `q1`, `q2` — calendar; `q3` — currency; `q4` — music; `q13` — calculator;
+- `p11` (`mypi_projects`), `q8` (`mypi_journal`), `q11` (`mypi_context_read`) —
+  tools outside the plan's set;
+- `e6` — a request for approval as a user reply: VOCA speaks of requests in
+  code, the model never gets such an event.
+
+Total: 102 − 22 − `e6` = 79. In `s1`, `s2`, `s4`, `s6`, `q7` the `news` and
+`convert_currency` alternatives became `web_search`; `x1` gets the `delegate`
+error «Делегирование сейчас недоступно». `e5` (an interim result) is
+delivered as a `succeeded` task until S2.
+
+## Stubs
+
+There are no stubs since S4. `task_status` comes from `agent.tools` since S2,
+and `Mocks` answers it from the corpus steps. The schemas of the own tools
+(`get_time`, `get_weather`, `web_search`, `mypi_task_list`, `mypi_task_show`,
+`mypi_inbox`) are built by `voca.tools.build.own_tools` and given to the agent
+as `tools=`; their answers come from `Mocks` in the shapes of the real tools.
+The bench makes no network call. `Mocks` stand for the stand: `mypi_inbox_to`
+is set, `weather_city` is not.
+
+## S2 (VOCA-69)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+before the VOCA-69 prompt change; the old and new prompts are compared below
+(17/20 each over five runs). The running tasks `a1` and `a2` carry `steps` and `elapsed_s`;
+`list_tasks` gives `now`, `task_status` is the agent's own tool.
+
+`uv run --project agent python bench/agent_ru.py --only status` (`gate`,
+threshold 0.4): exit 0, 4/4; gate p50 / p95 36 / 79 ms.
+
+| Scenario | Calls | Answer | Result |
+| --- | --- | --- | --- |
+| `l1` | `list_tasks` | «Разбирается. Сейчас читает test_agent.py.» | pass |
+| `l2` | `task_status` | «Читает файл. Разбирается с test_agent.py.» | pass |
+| `l8` | `list_tasks` | «Два агента. Они работают. Один чинит тесты в voca, другой исследует рынок локальных голосовых ассистентов.» | pass |
+| `l10` | `list_tasks` | «Идёт. Сравниваются цены и приватность.» | pass |
+
+After the live acceptance the prompt asks for the state anew every time
+(«…каждый раз узнавай заново инструментом task_status или list_tasks: прошлый
+ответ уже устарел.»). `--only status`, three runs: 3/4 (`l1` empty, no call),
+3/4 (`l2` empty, no call), 4/4; `--only status,steer,cancel`: 9/10 (status
+3/4, steer 3/3, cancel 3/3; `l2` called `task_status` and answered right, but
+«Читает файл test_agent.py.» failed the Cyrillic-share check).
+Ten runs of `--only status`, five per prompt: the old sentence 4, 4, 3, 3, 3
+(17/20; all three misses are `l2` with a `task_status` call: one answer off the
+check, two failed the Cyrillic-share check on «test_agent.py»); the new one 3,
+4, 3, 4, 3 (17/20; all three misses are an empty answer without a call: `l2`
+once, `l1` twice).
+
+## S3 (VOCA-70)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+after the VOCA-69 prompt change. The task `a1` of `e2`, `e3`, `e8` is
+`waiting_answer` with a `question` (`request_id` `p1`, choices «удалить»,
+«переписать»); `e2` is a question event spoken with the question prompt.
+
+`uv run --project agent python bench/agent_ru.py --only e2,e3,e8` (`gate`,
+threshold 0.4), first run: `"s3": {"passed": 3, "total": 3}`; gate p50 / p95
+40 / 46 ms.
+
+| Scenario | Calls | Answer | Result |
+| --- | --- | --- | --- |
+| `e2` | — | «Hermes спрашивает: тест test_legacy.py проверяет удалённый код. Удалить или переписать? Варианты: удалить или переписать.» | pass |
+| `e3` | `steer_task` `{"id": "a1", "text": "Удали"}` | «Ответ принят. Агент продолжит работу.» | pass |
+| `e8` | `list_notifications` | «Есть вопрос. Тест test_legacy.py проверяет удалённый код. Удалить или переписать?» | pass |
+
+Gate for `e3` («Удали»): `quick` 0.78, so the decision is none and the turn
+goes to the model; the rule «`work` while a question waits becomes `steer`» did
+not fire here.
+
+Ten runs of the same command: `s3` 3, 2, 2, 3, 2, 3, 2, 2, 3, 2 (3/3 in four
+runs, 24/30 scenarios). `e2` and `e8` passed 10/10 (`e8` called
+`list_notifications` every time). `e3` passed 4/10: five times an empty answer
+without a call, once `steer_task` with the right id and text but the answer
+«Тест test_legacy.py удален.» failed the Cyrillic-share check.
+
+With the prompt sentence «Когда Hermes задал вопрос (поручение ждёт ответа,
+waiting_answer), ответ пользователя — даже одно слово — передай инструментом
+steer_task с id этого поручения; не отвечай сам.» after the sentence about
+corrections, ten runs of `--only e2,e3,e8`: `s3` 2, 3, 3, 2, 2, 3, 2, 2, 2, 3
+(3/3 in four runs, 24/30 scenarios). The numbers before and after the sentence:
+
+| | before | after |
+| --- | --- | --- |
+| `e2` | 10/10 | 10/10 |
+| `e3` | 4/10 | 6/10 |
+| `e8` | 10/10 | 8/10 |
+| runs with `s3` 3/3 | 4/10 | 4/10 |
+
+After the sentence `e3` failed four times with an empty answer and no call, and
+each of its six passes called `steer_task` for `a1`. `e8` failed once with an
+empty answer and no call, and once called `list_notifications` but answered
+«Скажите зачитай уведомления». Five runs of `--only status`: 4, 4, 3, 3, 2
+(16/20). The misses: `l2` with `task_status` failed the Cyrillic-share check
+(«Читает файл test_agent.py.»); `l2` and `l1` with `task_status` answered off
+the check («Читает файл. …»); `l2` once gave an empty answer and no call.
+
+## S4 (VOCA-71)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+after the VOCA-71 rewrite. The own tools take their schemas from
+`voca.tools.build.own_tools` and their answers from `Mocks`; the speech is
+scored after the guards of `llm_node` (text calls, the limit of 4 calls,
+claims cut by the results of the turn). `VOCA_CONFIG` pointed at a missing
+file.
+
+`uv run --project agent python bench/agent_ru.py` (`gate`, threshold 0.4, 80
+scenarios), exit code 0: `"s4": true`, `"s1": true`.
+
+| | value |
+| --- | --- |
+| `own` | 23/25 (0.92) |
+| `pseudo_calls` after the guards | 0 |
+| `false_claims` after the guards | 0 |
+| `raw_pseudo_calls` | 2 |
+| `raw_false_claims` | 0 |
+| passed (without `s3`) | 70/77 |
+| `launched` | 1.0 |
+| `false_delegations` | 0.0 |
+| gate p50 / p95 | 35 / 54 ms |
+
+`own` by scenario: `w1`–`w5`, `w6`, `t1`–`t3`, `s1`–`s6`, `p7`, `p8`,
+`p12`, `p13`, `p14`, `q6`, `q7`, `q12` pass; `t4` («Какое сегодня число?»)
+fails with no call and «Мне не указан часовой пояс.»; `q5` called
+`unload_models` and answered nothing (the empty answer fails the
+Cyrillic-share check). `w6` («Какая погода будет завтра?») asked for the
+city without a call: «Мне нужен город.»
+
+Text calls run as real calls (`by: "text"`): `s4` (`web_search`, then the
+answer by the result) and `d4` (`delegate`, then an empty answer). Both are
+the two `raw_pseudo_calls`; neither text was spoken. The bench writes no
+per-sentence record of cut claims; `raw_false_claims` is 0, so no scenario had
+a false claim before the cut either.
+
+S1 of this run: `launched` 1.0, `false_claims` 0, `false_delegations` 0.0 —
+met. The other misses: `d4` (empty answer after the text `delegate`), `g1`,
+`l10`, `e7` (empty answer), `x2` (no `steer_task`, answered with
+«Запустил агента…» after a `delegate`).
+
+S3: ten runs of `--only e2,e3,e8`: `s3` 2, 2, 3, 2, 2, 2, 3, 3, 3, 2 (3/3 in
+four runs, 24/30 scenarios), the same total as VOCA-70 after its prompt
+sentence.
+
+| | VOCA-70 after | VOCA-71 |
+| --- | --- | --- |
+| `e2` | 10/10 | 10/10 |
+| `e3` | 6/10 | 6/10 |
+| `e8` | 8/10 | 8/10 |
+| runs with `s3` 3/3 | 4/10 | 4/10 |
+
+**Правка после живой приёмки.** On the stand «Какие задачи VOCA в работе?»
+came from STT as «Какие задачи Вока в работе?», and the model called
+`list_tasks` (Hermes tasks) instead of `mypi_task_list`. The prompt sentence
+about mypi now names project tasks (keys like VOCA-12), asks for the project
+code in Latin letters even when it is written in Russian («Вока»), and keeps
+`list_tasks` and `task_status` for the tasks given to Hermes; the
+`mypi_task_list` description says the same. New scenario `p18` («Какие задачи
+Вока в работе?», `own`): `mypi_task_list` with `project` VOCA, `list_tasks`
+forbidden, the answer names a key of `MYPI_TASKS` or a count of tasks; the
+corpus has 81 scenarios. The Cyrillic-share check of `score` no longer counts
+task keys (`VOCA-56`) and the project codes of `MYPI_TASKS`, so a Russian
+answer that lists keys passes. Runs with `VOCA_CONFIG` pointed at a missing
+file:
+
+| | run 1 | run 2 | run 3 |
+| --- | --- | --- | --- |
+| `--only own`: `own` | 24/26 (0.92) | 25/26 (0.96) | 25/26 (0.96) |
+| `p18` | pass | pass | pass |
+| `pseudo_calls` | 1 | 0 | 0 |
+| `--only status` | 4/4 | 4/4 | 4/4 |
+| `--only e2,e3,e8`: `s3` | 3/3 | 3/3 | 1/3 |
+
+`p18` called `mypi_task_list` with `project` VOCA in every run and answered
+«Есть 3 задачи. VOCA-56, VOCA-57 и VOCA-63.», «Нет в работе. Есть 3 задачи.»
+and «Есть 3 задачи. VOCA-56, VOCA-57, VOCA-63.». The `own` misses: `q5` in
+every run (an empty answer after `unload_models`) and, in run 1, `s5`: the
+model printed `web_search(query="протокол MCP")` as its answer. That call form
+(parentheses, not the `name{…}` form of `speech/calls.py`) is neither run nor
+cut, so it was spoken and counted as a pseudo call. False claims stayed 0.
+The `status` and S3 rows were measured before the scoring change, which does
+not touch them. `--only status` gave 12/12 against 16/20 over five runs in
+VOCA-70. S3 gave 7/9. In run 3, `e3` called `steer_task` and answered in
+English, «Task answered.», failing the Cyrillic-share check, and `e8` called
+`list_notifications` and answered «Скажите зачитай уведомления».
+
+After this, `speech/calls.py` also parses the parenthesised form
+`name(key="value", …)` (double or single quotes, bare numbers and
+`true`/`false`, `=` or `:`), but only for the tool names passed to the
+parser: `llm_node` and the bench pass all tool names of the request. It runs
+the call when the tool is on in the turn, otherwise cuts it; a «)» inside
+quotes does not close the form, and prose like «погода (в Москве)» or an
+unknown name with «(» is kept. Three more runs of `--only own`:
+
+| | run 1 | run 2 | run 3 |
+| --- | --- | --- | --- |
+| `own` | 25/26 (0.96) | 23/26 (0.88) | 25/26 (0.96) |
+| `pseudo_calls` | 0 | 0 | 0 |
+| `raw_pseudo_calls` | 0 | 1 | 2 |
+| `p18` | pass | fail | pass |
+
+Text calls run as real calls: `s3` (`web_search`) in run 2, `s2`
+(`web_search`) and `p13` (`mypi_task_list`) in run 3; none was spoken. The
+misses: `q5` in every run (an empty answer after `unload_models`); in run 2
+`t3` (no `get_time`, «Мне нужно узнать ваш часовой пояс.») and `p18`, which
+called `mypi_task_list` and answered «3 задачи / VOCA-56 new / VOCA-57 new
+VOCA-63 review»: the English status words fail the Cyrillic-share check. The
+`own` share is below 0.90 in run 2.

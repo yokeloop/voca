@@ -1,14 +1,15 @@
 import asyncio
+import itertools
 import json
 import shutil
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal, cast
 
 import pytest
-from livekit.agents import RunContext, ToolError, llm, stt
+from livekit.agents import RunContext, StopResponse, ToolError, llm, stt
 from livekit.agents.voice import AgentSession
 from livekit.agents.voice.agent_activity import ActivityClosedError
 from livekit.agents.voice.events import (
@@ -23,6 +24,7 @@ from voca.conversation import agent as agent_module
 from voca.conversation.agent import (
     EVENT_PROMPT,
     EVENT_SILENCE_S,
+    QUESTION_PROMPT,
     SPEECH_LIMIT,
     UNHEARD_RETRY_S,
     VocaAgent,
@@ -30,17 +32,28 @@ from voca.conversation.agent import (
     events_prompt,
     last_message_at,
     notification_view,
+    question_prompt,
     records,
     result_outcome,
+    unanswered,
 )
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
+from voca.conversation.route import ANSWER_PHRASE, FAILED_PHRASE, PHRASES
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
-from voca.delegation.ports import OutcomeUnknown, Rejected, RunState
+from voca.delegation.ports import (
+    NotSteerable,
+    OutcomeUnknown,
+    Rejected,
+    RunNotFound,
+    RunState,
+    Step,
+)
 from voca.delegation.service import DelegationService
+from voca.delegation.sse import STEPS_KEPT
 from voca.session.store import SessionRecorder, SessionStore
 from voca.telemetry.jsonl import JsonlLog
 
@@ -52,6 +65,7 @@ class FakeRepo:
     def __init__(self) -> None:
         self.tasks: dict[str, Task] = {}
         self.events: dict[tuple[str, str, str], Event] = {}
+        self.steps: dict[str, dict[int, Step]] = {}
 
     async def insert(self, task: Task) -> tuple[Task, bool]:
         if task.tool_call_id in self.tasks:
@@ -114,6 +128,16 @@ class FakeRepo:
                 event, state=EventState.CLOSED, closed_reason=reason, updated_at=at
             )
 
+    async def add_step(self, key: str, step: Step) -> None:
+        steps = self.steps.setdefault(key, {})
+        steps.setdefault(step.seq, step)
+        for seq in sorted(steps)[:-STEPS_KEPT]:
+            del steps[seq]
+
+    async def list_steps(self, key: str) -> list[Step]:
+        steps = self.steps.get(key, {})
+        return [steps[seq] for seq in sorted(steps)]
+
 
 def take(queue: list[Any]) -> Any:
     item = queue.pop(0) if len(queue) > 1 else queue[0]
@@ -133,6 +157,10 @@ class FakeBackend:
         self.resolved: list[tuple[str, dict[str, Any]]] = []
         self.steers: list[tuple[str, str]] = []
         self.steer_error: Exception | None = None
+        self.clarified: list[tuple[str, str, str]] = []
+        self.clarify_error: Exception | None = None
+        self.streams: dict[str, list[Any]] = {}
+        self.follows: list[tuple[str, int | None]] = []
 
     async def create_run(self, key: str, text: str) -> str:
         self.posts.append((key, text))
@@ -161,6 +189,24 @@ class FakeBackend:
         self.steers.append((run_id, text))
         if self.steer_error is not None:
             raise self.steer_error
+
+    async def clarify(self, run_id: str, question: dict[str, Any], answer: str) -> None:
+        self.clarified.append((run_id, question["request_id"], answer))
+        if self.clarify_error is not None:
+            raise self.clarify_error
+
+    async def events(
+        self, run_id: str, last_seq: int | None
+    ) -> AsyncIterator[dict[str, Any]]:
+        self.follows.append((run_id, last_seq))
+        streams = self.streams.get(run_id)
+        if not streams:
+            raise RunNotFound(run_id)
+        stream = streams.pop(0)
+        if isinstance(stream, Exception):
+            raise stream
+        for event in stream:
+            yield event
 
     async def aclose(self) -> None:
         pass
@@ -382,6 +428,8 @@ class Stand:
         summarizer: Summarizer | None = None,
         chat_ctx: llm.ChatContext | None = None,
         action_silence_s: float = 0.5,
+        sorter: "RouteSorter | None" = None,
+        route_threshold: float | None = None,
     ) -> None:
         directory = tmp_path / "instructions"
         shutil.copytree(EXAMPLE, directory, dirs_exist_ok=True)
@@ -406,6 +454,9 @@ class Stand:
             chat_ctx=chat_ctx,
             action_silence_s=action_silence_s,
             approval_reminder_s=0,
+            sorter=sorter,
+            sorter_prompt=DecisionConfig().sorter_prompt(),
+            route_threshold=route_threshold,
         )
         self.service.on_change = self.agent.on_task_change
         self.history = asyncio.Event()
@@ -438,6 +489,24 @@ def finished(key: str, result: str = "Ответ.", created_at: float = 1.0) -> 
     return Task(key, "t", TaskStatus.SUCCEEDED, created_at=created_at, result=result)
 
 
+def asking(key: str, request_id: str = "p1", created_at: float = 1.0) -> Task:
+    return Task(
+        key,
+        f"Поручение {key}",
+        TaskStatus.WAITING_ANSWER,
+        created_at=created_at,
+        run_id=f"run_{key}",
+        question={
+            "request_id": request_id,
+            "execution_generation": 1,
+            "question": "Какой цвет выбрать: красный или синий?",
+            "choices": ["красный", "синий"],
+            "multi_select": False,
+            "asked_at": created_at,
+        },
+    )
+
+
 def test_delegate_returns_at_once(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
@@ -458,6 +527,50 @@ def test_delegate_returns_at_once(tmp_path: Path) -> None:
         assert session.calls == [
             ("Поручил Hermes: «сделай». Сообщу результат.", True, False)
         ]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_delegate_starts_follow(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        stand.start(FakeSession())
+        stand.open()
+        await asyncio.wait_for(stand.agent.delegate(ctx("call-1"), "сделай"), 1)
+        await until(lambda: ("run_1", None) in stand.backend.follows)
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_steps_silent(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        stand.backend.streams["run_1"] = [
+            [
+                {
+                    "event": "tool.started",
+                    "seq": 0,
+                    "tool": "read_file",
+                    "preview": "секретный_файл.txt",
+                }
+            ]
+        ]
+        stand.start(FakeSession())
+        stand.open()
+        await asyncio.wait_for(stand.agent.delegate(ctx("call-1"), "сделай"), 1)
+        await until(lambda: bool(stand.repo.steps.get("call-1")))
+        await settle()
+        [step] = await stand.repo.list_steps("call-1")
+        assert step.preview == "секретный_файл.txt"
+        assert "секретный_файл" not in stand.events.read_text(encoding="utf-8")
+        assert [row["status"] for row in stand.rows("call-1")] == ["queued", "running"]
+        assert stand.agent.queue.empty()
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -1590,5 +1703,739 @@ def test_request_joins_waiting_reply(tmp_path: Path) -> None:
         assert spoken[0] == ("say", "Hermes просит разрешения.")
         assert spoken[1][0] == "reply"
         await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+class RouteSorter:
+    def __init__(self, script: dict[str, Sorted | DecisionFailure]) -> None:
+        self.script = script
+        self.seen: list[tuple[str, Ask]] = []
+
+    async def sort(
+        self, state: dict[str, str], ask: Ask = "plain"
+    ) -> Sorted | DecisionFailure:
+        text = state["фраза пользователя"]
+        self.seen.append((text, ask))
+        return self.script.get(text, DecisionFailure("connection", 300))
+
+
+WORK_TEXT = "Разбери последние коммиты voca и напиши, что сломано."
+WORK = Sorted("reply", 0.9, 30, route="work", route_confidence=0.8)
+
+
+ROUTED = Sorted(None, 0.0, 30, route="work", route_confidence=0.8)
+
+
+def route_stand(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    script: dict[str, Sorted | DecisionFailure],
+    *,
+    action_silence_s: float = 0.0,
+) -> tuple[Stand, RouteSorter, FakeSession, list[llm.ChatItem]]:
+    sorter = RouteSorter(script)
+    stand = Stand(
+        tmp_path,
+        action_silence_s=action_silence_s,
+        sorter=sorter,
+        route_threshold=0.6,
+    )
+    session = FakeSession()
+    monkeypatch.setattr(VocaAgent, "session", property(lambda _: session))
+    archived: list[llm.ChatItem] = []
+    stand.agent.on_archive = archived.extend
+    return stand, sorter, session, archived
+
+
+def said(text: str, started: float = 100.0, stopped: float = 102.0) -> llm.ChatMessage:
+    return llm.ChatMessage(
+        role="user",
+        content=[text],
+        metrics={"started_speaking_at": started, "stopped_speaking_at": stopped},
+    )
+
+
+async def route_turn(agent: VocaAgent, message: llm.ChatMessage) -> bool:
+    try:
+        await agent.on_user_turn_completed(agent.chat_ctx.copy(), message)
+    except StopResponse:
+        return True
+    return False
+
+
+def routed_rows(stand: Stand) -> list[dict[str, object]]:
+    found = [
+        json.loads(line)
+        for line in stand.events.read_text(encoding="utf-8").splitlines()
+    ]
+    return [row for row in found if row["kind"] == "routed"]
+
+
+def test_route_work_delegates_without_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, _, session, archived = route_stand(
+            tmp_path, monkeypatch, {WORK_TEXT: WORK}
+        )
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        create_run = stand.backend.create_run
+
+        async def launched(key: str, text: str) -> str:
+            run_id = await create_run(key, text)
+            session.events.append(("run", run_id))
+            return run_id
+
+        monkeypatch.setattr(stand.backend, "create_run", launched)
+        ctx_before = llm.ChatContext.empty()
+        ctx_before.add_message(role="user", content="Привет")
+        ctx_before.add_message(role="assistant", content="Здравствуйте.")
+        await stand.agent.update_chat_ctx(ctx_before)
+        stand.put(Task("old", "Собери отчёт", TaskStatus.WAITING_APPROVAL, 1.0))
+        message = said(WORK_TEXT)
+        assert await route_turn(stand.agent, message)
+        [key] = [key for key in stand.repo.tasks if key != "old"]
+        assert key.startswith("route_")
+        task = stand.repo.tasks[key]
+        assert task.text == WORK_TEXT
+        assert task.run_id == "run_1"
+        sent = stand.backend.posts[0][1]
+        assert task.input == sent
+        assert sent.split("\n") == [
+            WORK_TEXT,
+            "",
+            "Контекст разговора:",
+            "Пользователь: Привет",
+            "VOCA: Здравствуйте.",
+            "",
+            "Открытые поручения:",
+            "- old — Собери отчёт — waiting_approval",
+        ]
+        assert session.events[0] == ("run", "run_1")
+        assert session.events[1][0] == "say"
+        assert session.events[1][1] in PHRASES
+        assert session.calls[0][1:] == (True, False)
+        items = stand.agent.chat_ctx.items
+        assert items[-3] is message
+        call, output = items[-2], items[-1]
+        assert call.type == "function_call" and output.type == "function_call_output"
+        assert (call.id, call.call_id, call.name) == (key, key, "delegate")
+        assert json.loads(call.arguments) == {"task": WORK_TEXT}
+        assert (output.id, output.call_id) == (f"{key}_output", key)
+        assert json.loads(output.output) == {"id": key, "event": "submitted"}
+        assert not output.is_error
+        assert message.created_at < call.created_at < output.created_at
+        assert archived == [message, call, output]
+        [row] = routed_rows(stand)
+        assert (row["action"], row["id"], row["text"], row["route_confidence"]) == (
+            "delegated",
+            key,
+            WORK_TEXT,
+            0.8,
+        )
+        assert stand.agent.route_said == session.events[1][1]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_route_work_starts_follow(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, _, _, _ = route_stand(tmp_path, monkeypatch, {WORK_TEXT: WORK})
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        assert await route_turn(stand.agent, said(WORK_TEXT))
+        await until(lambda: ("run_1", None) in stand.backend.follows)
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_route_unavailable_says_failed_phrase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, _, session, archived = route_stand(
+            tmp_path, monkeypatch, {WORK_TEXT: WORK}
+        )
+        stand.backend.created = [Rejected("429 rate_limit_exceeded")]
+        assert await route_turn(stand.agent, said(WORK_TEXT))
+        [key] = list(stand.repo.tasks)
+        assert stand.repo.tasks[key].delivered_at is not None
+        assert session.calls == [(FAILED_PHRASE, True, False)]
+        output = stand.agent.chat_ctx.items[-1]
+        assert output.type == "function_call_output"
+        assert output.is_error
+        assert json.loads(output.output) == {
+            "id": key,
+            "error": "Делегирование сейчас недоступно",
+        }
+        assert len(archived) == 3
+        assert [(row["action"], row["id"]) for row in routed_rows(stand)] == [
+            ("failed", key)
+        ]
+        assert stand.agent.in_tool == set()
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        Sorted("reply", 0.9, 30, route="work", route_confidence=0.5),
+        Sorted("reply", 0.9, 30, route="quick", route_confidence=0.9),
+        Sorted("reply", 0.9, 30),
+    ],
+)
+def test_route_below_threshold_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, result: Sorted
+) -> None:
+    async def main() -> None:
+        stand, _, session, archived = route_stand(
+            tmp_path, monkeypatch, {WORK_TEXT: result}
+        )
+        assert not await route_turn(stand.agent, said(WORK_TEXT))
+        assert stand.repo.tasks == {}
+        assert session.calls == []
+        assert archived == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_route_without_delegation_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, sorter, session, _ = route_stand(
+            tmp_path, monkeypatch, {WORK_TEXT: WORK}
+        )
+        stand.agent.delegation = None
+        assert not await route_turn(stand.agent, said(WORK_TEXT))
+        assert sorter.seen == [(WORK_TEXT, "plain")]
+        assert stand.repo.tasks == {}
+        assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_route_sorter_failure_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, _, session, _ = route_stand(tmp_path, monkeypatch, {})
+        assert not await route_turn(stand.agent, said(WORK_TEXT))
+        assert stand.repo.tasks == {}
+        assert session.calls == []
+        assert not stand.events.exists() or routed_rows(stand) == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_route_from_screen_cached(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, sorter, _, _ = route_stand(tmp_path, monkeypatch, {WORK_TEXT: WORK})
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+
+        async def source() -> Any:
+            yield stt.SpeechEvent(
+                type=stt.SpeechEventType.FINAL_TRANSCRIPT,
+                alternatives=[stt.SpeechData(language="ru", text=WORK_TEXT)],
+            )
+
+        async for _ in stand.agent._screen(source(), lambda: True):
+            pass
+        assert await route_turn(stand.agent, said(WORK_TEXT))
+        assert sorter.seen == [(WORK_TEXT, "plain")]
+        assert [task.text for task in stand.repo.tasks.values()] == [WORK_TEXT]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def fragment(text: str) -> llm.ChatContext:
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(role="assistant", content="Здравствуйте.")
+    ctx.add_message(
+        role="user",
+        content=text,
+        metrics={"started_speaking_at": 98.0, "stopped_speaking_at": 100.0},
+    )
+    return ctx
+
+
+def test_glued_reply_asks_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    glued = "Разбери последние коммиты voca и напиши, что сломано."
+    head, tail = "Разбери последние коммиты voca", "и напиши, что сломано."
+
+    async def main() -> None:
+        stand, sorter, _, _ = route_stand(tmp_path, monkeypatch, {glued: ROUTED})
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        await stand.agent.update_chat_ctx(fragment(head))
+        assert await route_turn(stand.agent, said(tail, 101.0, 103.0))
+        assert sorter.seen == [(glued, "route")]
+        [task] = stand.repo.tasks.values()
+        assert task.text == glued
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_route_correction_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "А ещё пусть потом прогонит линтер."
+
+    async def main() -> None:
+        stand, _, session, _ = route_stand(
+            tmp_path,
+            monkeypatch,
+            {text: Sorted("reply", 0.9, 30, route="work", route_confidence=0.9)},
+        )
+        stand.put(Task("a1", "Почини тесты", TaskStatus.RUNNING, 1.0, run_id="r"))
+        assert not await route_turn(stand.agent, said(text))
+        assert list(stand.repo.tasks) == ["a1"]
+        assert session.calls == []
+        [row] = routed_rows(stand)
+        assert (row["action"], row["id"], row["text"], row["route_confidence"]) == (
+            "steer",
+            None,
+            text,
+            0.9,
+        )
+
+    asyncio.run(main())
+
+
+def test_route_deferred_then_glued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    head, tail = "Разбери последние коммиты voca", "и напиши, что сломано."
+    glued = f"{head} {tail}"
+
+    async def main() -> None:
+        stand, sorter, session, archived = route_stand(
+            tmp_path,
+            monkeypatch,
+            {head: WORK, glued: ROUTED},
+            action_silence_s=0.01,
+        )
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        user_state(stand.agent, "listening", "speaking")
+        first = said(head, 98.0, 100.0)
+        assert await route_turn(stand.agent, first)
+        assert stand.repo.tasks == {}
+        assert session.calls == []
+        assert archived == []
+        assert stand.agent.chat_ctx.items[-1] is first
+        assert [(row["action"], row["id"]) for row in routed_rows(stand)] == [
+            ("deferred", None)
+        ]
+        user_state(stand.agent, "speaking", "listening")
+        second = said(tail, 101.0, 103.0)
+        assert await route_turn(stand.agent, second)
+        assert sorter.seen == [(head, "plain"), (glued, "route")]
+        [task] = stand.repo.tasks.values()
+        assert task.text == glued
+        assert first not in stand.agent.chat_ctx.items
+        assert stand.agent.chat_ctx.items[-3] is second
+        assert second.text_content == glued
+        assert [row["action"] for row in routed_rows(stand)] == [
+            "deferred",
+            "delegated",
+        ]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_routed_reply_not_glued(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    after = "Спасибо."
+
+    async def main() -> None:
+        stand, _, _, _ = route_stand(
+            tmp_path,
+            monkeypatch,
+            {WORK_TEXT: WORK, after: Sorted("reply", 0.9, 30, route="talk")},
+        )
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        assert await route_turn(stand.agent, said(WORK_TEXT, 98.0, 100.0))
+        message = said(after, 100.5, 101.0)
+        assert not await route_turn(stand.agent, message)
+        assert message.content == [after]
+        rows = [
+            json.loads(line)
+            for line in stand.events.read_text(encoding="utf-8").splitlines()
+        ]
+        assert [row for row in rows if row["kind"] == "glue"] == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_routed_reply_not_unanswered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, _, _, _ = route_stand(tmp_path, monkeypatch, {WORK_TEXT: WORK})
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        assert await route_turn(stand.agent, said(WORK_TEXT))
+        assert unanswered(stand.agent.chat_ctx) == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_route_phrase_not_repeated(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = "Собери отчёт по логам сервера за неделю."
+
+    async def main() -> None:
+        stand, _, session, _ = route_stand(
+            tmp_path, monkeypatch, {WORK_TEXT: WORK, other: WORK}
+        )
+        stand.backend.created = ["run_1", "run_2"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        stand.backend.runs["run_2"] = [RunState("run_2", TaskStatus.RUNNING)]
+        for _ in range(5):
+            assert await route_turn(stand.agent, said(WORK_TEXT))
+            assert await route_turn(stand.agent, said(other))
+        phrases = [call[0] for call in session.calls]
+        assert len(phrases) == 10
+        assert all(phrase in PHRASES for phrase in phrases)
+        assert all(a != b for a, b in itertools.pairwise(phrases))
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+async def ask(stand: Stand, task: Task, at: float = NOW) -> Event:
+    await stand.repo.save(task, at, arrival(task, at))
+    stand.put(task)
+    return next(
+        event
+        for event in stand.repo.events.values()
+        if event.tool_call_id == task.tool_call_id
+        and event.request_id == (task.question or {}).get("request_id")
+    )
+
+
+def test_question_spoken_once(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        task = asking("a")
+        event = await ask(stand, task)
+        session = FakeSession(agent=stand.agent)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert session.replies[0][0] == question_prompt(
+            notification_view(event, task, NOW)
+        )
+        assert session.replies[0][1] == "none"
+        assert stand.repo.events[("a", "question", "p1")].state == EventState.ARRIVED
+        assert stand.repo.tasks["a"].delivered_at is None
+        assert stand.agent.chat_ctx.get_by_id("delivery_a") is None
+        stand.agent.on_task_change(task)
+        await stand.agent.enqueue_undelivered()
+        await settle()
+        assert len(session.replies) == 1
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_reopened_question_spoken_again(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        task = asking("a")
+        event = await ask(stand, task)
+        key = ("a", "question", "p1")
+        session = FakeSession()
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        away = stand.put(replace(task, status=TaskStatus.UNKNOWN, question=None))
+        stand.repo.events[key] = replace(
+            event, state=EventState.CLOSED, closed_reason="resolved"
+        )
+        stand.agent.on_task_change(away)
+        await settle()
+        stand.put(task)
+        stand.repo.events[key] = event
+        stand.agent.on_task_change(task)
+        await until(lambda: len(session.replies) == 2)
+        await settle()
+        assert len(session.replies) == 2
+        assert session.replies[1][0] == session.replies[0][0]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_questions_spoken_in_order(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        second = asking("b", created_at=2.0)
+        await ask(stand, second, at=NOW)
+        first = asking("a")
+        await ask(stand, first, at=NOW - 1)
+        session = FakeSession()
+        stand.start(session)
+        stand.agent.on_task_change(second)
+        stand.agent.on_task_change(first)
+        stand.open()
+        await until(lambda: len(session.replies) == 2)
+        await settle()
+        assert len(session.replies) == 2
+        assert all(reply.startswith(QUESTION_PROMPT) for reply, _, _ in session.replies)
+        assert '"task": "a"' in session.replies[0][0]
+        assert '"task": "b"' in session.replies[1][0]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_question_after_result(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        task = asking("a")
+        await ask(stand, task)
+        session = FakeSession()
+        stand.start(session)
+        stand.agent.enqueue(stand.put(finished("r")))
+        stand.agent.on_task_change(task)
+        await settle()
+        stand.open()
+        await until(lambda: len(session.replies) == 2)
+        await settle()
+        assert session.replies[0][0].startswith(EVENT_PROMPT)
+        assert session.replies[1][0].startswith(QUESTION_PROMPT)
+        assert stand.repo.tasks["r"].delivered_at is not None
+        assert stand.repo.tasks["a"].delivered_at is None
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_interrupted_question_repeated(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        task = asking("a")
+        await ask(stand, task)
+        session = FakeSession(interrupts=[True, False])
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 2)
+        await settle()
+        assert len(session.replies) == 2
+        assert all(reply.startswith(QUESTION_PROMPT) for reply, _, _ in session.replies)
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_answered_question_skipped(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        task = asking("a")
+        await ask(stand, task)
+        await stand.agent.steer_task("синий")
+        session = FakeSession()
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await settle()
+        assert session.replies == []
+        assert stand.backend.clarified == [("run_a", "p1", "синий")]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_changed_question_skipped(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        await ask(stand, asking("a"))
+        changed = asking("a", request_id="p2")
+        event = await ask(stand, changed)
+        session = FakeSession()
+        stand.start(session)
+        stand.agent.on_task_change(changed)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert [reply for reply, _, _ in session.replies] == [
+            question_prompt(notification_view(event, changed, NOW))
+        ]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_route_work_while_answering_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Перепиши его под новый код."
+
+    async def main() -> None:
+        stand, _, session, _ = route_stand(
+            tmp_path,
+            monkeypatch,
+            {text: Sorted("reply", 0.9, 30, route="work", route_confidence=0.9)},
+        )
+        stand.put(asking("a1"))
+        assert not await route_turn(stand.agent, said(text))
+        assert list(stand.repo.tasks) == ["a1"]
+        assert session.calls == []
+        [row] = routed_rows(stand)
+        assert (row["action"], row["id"], row["text"], row["route_confidence"]) == (
+            "steer",
+            None,
+            text,
+            0.9,
+        )
+
+    asyncio.run(main())
+
+
+def answer_stand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Stand, FakeSession, list[tuple[str, str]], list[llm.ChatItem]]:
+    stand = Stand(tmp_path)
+    session = FakeSession()
+    monkeypatch.setattr(VocaAgent, "session", property(lambda _: session))
+    archived: list[llm.ChatItem] = []
+    stand.agent.on_archive = archived.extend
+    steered: list[tuple[str, str]] = []
+    steer = stand.service.steer
+
+    async def recording(key: str, text: str) -> dict[str, Any] | None:
+        steered.append((key, text))
+        return await steer(key, text)
+
+    monkeypatch.setattr(stand.service, "steer", recording)
+    return stand, session, steered, archived
+
+
+def test_short_choice_answer_goes_to_clarify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered, archived = answer_stand(tmp_path, monkeypatch)
+        stand.put(asking("a1"))
+        message = said("Синий.")
+        assert await route_turn(stand.agent, message)
+        assert steered == [("a1", "Синий.")]
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий.")]
+        assert session.calls == [(ANSWER_PHRASE, True, False)]
+        assert session.replies == []
+        assert "p1" in stand.agent.replied_questions
+        [row] = routed_rows(stand)
+        assert (row["action"], row["id"], row["text"]) == ("answered", "a1", "Синий.")
+        calls = [
+            item for item in stand.agent.chat_ctx.items if item.type == "function_call"
+        ]
+        assert [call.name for call in calls] == ["steer_task"]
+        user, call, output = archived
+        assert user is message
+        assert isinstance(call, llm.FunctionCall)
+        assert isinstance(output, llm.FunctionCallOutput)
+        assert call.name == output.name == "steer_task"
+        assert call.call_id == output.call_id
+        assert json.loads(call.arguments) == {"text": "Синий.", "id": "a1"}
+        assert json.loads(output.output) == {
+            "id": "a1",
+            "event": "answered",
+            "accepted": True,
+        }
+        ids = {item.id for item in stand.agent.chat_ctx.items}
+        assert message.id in ids
+        assert output.id in ids
+
+    asyncio.run(main())
+
+
+def test_unmatched_answer_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch)
+        stand.put(asking("a1"))
+        assert not await route_turn(stand.agent, said("Как дела?"))
+        assert steered == []
+        assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_answer_with_two_waiting_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch)
+        stand.put(asking("a1"))
+        stand.put(asking("b1", created_at=2.0))
+        assert not await route_turn(stand.agent, said("Синий"))
+        assert steered == []
+        assert stand.backend.clarified == []
+        assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_failed_answer_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered, archived = answer_stand(tmp_path, monkeypatch)
+        stand.put(asking("a1"))
+        stand.backend.clarify_error = NotSteerable("409")
+        assert not await route_turn(stand.agent, said("Синий"))
+        assert steered == [("a1", "Синий")]
+        assert session.calls == []
+        assert archived == []
+        assert routed_rows(stand) == []
+
+    asyncio.run(main())
+
+
+def test_answered_turn_skips_route_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, sorter, session, _ = route_stand(
+            tmp_path,
+            monkeypatch,
+            {"Синий": Sorted("reply", 0.9, 30, route="work", route_confidence=0.9)},
+        )
+        stand.put(asking("a1"))
+        assert await route_turn(stand.agent, said("Синий"))
+        assert all(ask != "route" for _, ask in sorter.seen)
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий")]
+        assert session.calls == [(ANSWER_PHRASE, True, False)]
+        assert [row["action"] for row in routed_rows(stand)] == ["answered"]
 
     asyncio.run(main())
