@@ -77,7 +77,7 @@ Scripts:
   `question`; `Mocks` answers `steer_task` for them with `answered` and shows
   the question in `list_tasks`, `task_status` and `list_notifications`. The corpus
   `corpus/agent_ru.json` is the scenario set of the Nemotron tools bench with
-  VOCA names (80 scenarios). `--mode model` runs every scenario through the
+  VOCA names (81 scenarios). `--mode model` runs every scenario through the
   main model (up to six calls, `forcing` as in `llm_node`); `--mode gate` (the
   default) first asks the decision model (`VOCA_DECISION__URL`) with the
   agent's body and gives a `work` decision (`route.decide`, threshold
