@@ -259,3 +259,32 @@ sentence.
 | `e3` | 6/10 | 6/10 |
 | `e8` | 8/10 | 8/10 |
 | runs with `s3` 3/3 | 4/10 | 4/10 |
+
+**Правка после живой приёмки.** On the stand «Какие задачи VOCA в работе?»
+came from STT as «Какие задачи Вока в работе?», and the model called
+`list_tasks` (Hermes tasks) instead of `mypi_task_list`. The prompt sentence
+about mypi now names project tasks (keys like VOCA-12), asks for the project
+code in Latin letters even when it is written in Russian («Вока»), and keeps
+`list_tasks` and `task_status` for the tasks given to Hermes; the
+`mypi_task_list` description says the same. New scenario `p18` («Какие задачи
+Вока в работе?», `own`): `mypi_task_list` with `project` VOCA, `list_tasks`
+forbidden, the answer names a key of `MYPI_TASKS`; the corpus has 81 scenarios.
+Runs with `VOCA_CONFIG` pointed at a missing file:
+
+| | run 1 | run 2 | run 3 |
+| --- | --- | --- | --- |
+| `--only own`: `own` | 23/26 (0.88) | 23/26 (0.88) | 24/26 (0.92) |
+| `p18` | fail | pass | fail |
+| `--only status` | 4/4 | 4/4 | 4/4 |
+| `--only e2,e3,e8`: `s3` | 3/3 | 3/3 | 1/3 |
+
+`p18` called `mypi_task_list` with `project` VOCA (no `list_tasks`) in all
+three runs. Run 1 failed on the answer «3 задачи VOCA есть.» (no key); run 3
+named all three keys («Есть 3 задачи. VOCA-56, VOCA-57, VOCA-63.») and failed
+the Cyrillic-share check. The other `own` misses: `q5` in every run (an empty
+answer after `unload_models`), `p8` (run 1), `w3` and `t4` (run 2). The `own`
+share is below 0.90 in runs 1 and 2; pseudo calls and false claims stayed 0.
+`--only status` gave 12/12 against 16/20 over five runs in VOCA-70. S3 gave
+7/9; in run 3 `e3` called `steer_task` and answered «Task answered.» (the
+Cyrillic-share check), and `e8` called `list_notifications` and answered
+«Скажите зачитай уведомления».

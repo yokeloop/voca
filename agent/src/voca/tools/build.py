@@ -12,7 +12,7 @@ from voca.tools.weather import Weather
 TIME_DESCRIPTION = "Текущие время, дата и день недели; timezone — часовой пояс IANA, например Asia/Tokyo или America/New_York, если спрашивают о другом месте, без него — местное время."
 WEATHER_DESCRIPTION = "Погода на сегодня, завтра или неделю (day: today, tomorrow, week); city — официальное название города в именительном падеже, например Москва или Санкт-Петербург."
 SEARCH_DESCRIPTION = "Поиск в интернете только для свежих данных: новости, курсы, расписания, недавние события; глубокое исследование поручай через delegate."
-TASK_LIST_DESCRIPTION = "Задачи mypi: project — код проекта заглавными (VOCA, MP), status — new, research, planning, in_progress, review, blocked, paused, merged, done; без status — только незавершённые."
+TASK_LIST_DESCRIPTION = "Задачи проектов mypi с ключами вида VOCA-12, не поручения Hermes: project — код проекта латиницей заглавными (VOCA, MP), даже если он назван по-русски, status — new, research, planning, in_progress, review, blocked, paused, merged, done; без status — только незавершённые."
 TASK_SHOW_DESCRIPTION = "Одна задача mypi по ключу, например VOCA-63: название, статус, проект, родитель, когда обновлена."
 INBOX_DESCRIPTION = "Непрочитанные сообщения mypi для получателя to: global, организация, код проекта или ключ задачи; без to — получатель из настроек; limit — сколько показать, до 20."
 

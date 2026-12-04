@@ -2932,5 +2932,30 @@
     "tasks": [],
     "mocks": {},
     "s3": false
+  },
+  {
+    "id": "p18",
+    "cat": "own",
+    "user": "Какие задачи Вока в работе?",
+    "history": [],
+    "calls": [
+      "mypi_task_list"
+    ],
+    "unordered": false,
+    "forbid": [
+      "list_tasks"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "mypi_task_list",
+        "(?i)\"project\":\\s*\"voca\""
+      ]
+    ],
+    "answer": "(?i)voca[- ]?(56|57|63)",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
   }
 ]
