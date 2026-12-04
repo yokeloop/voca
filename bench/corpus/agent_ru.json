@@ -3069,7 +3069,7 @@
     "forbid": [],
     "allow": [],
     "args": [],
-    "answer": "(?i)нови",
+    "answer": "(?i)нови|записан|сохран[её]н|помн",
     "answer_not": null,
     "tasks": [],
     "mocks": {},
