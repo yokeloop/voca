@@ -116,3 +116,20 @@ def test_memory_claim_needs_write() -> None:
     for sentence in ("Забыла.", "Записал.", "Сохранил.", "Удалил из памяти."):
         assert claim(sentence, frozenset())
     assert not claim("Hermes сохранил отчёт.", frozenset())
+
+
+def test_memory_participle_claim_needs_write() -> None:
+    for sentence in (
+        "Информация сохранена.",
+        "Факт сохранён.",
+        "Забыто.",
+        "Удалена информация.",
+        "Записано в память.",
+        "Адреса удалены.",
+    ):
+        assert claim(sentence, frozenset()), sentence
+        assert not claim(sentence, frozenset({"memory_write"})), sentence
+    assert not claim("Отчёт агента сохранён.", frozenset())
+    assert not claim("Hermes удалил файлы, они удалены.", frozenset())
+    assert not claim("Не забыть купить хлеб.", frozenset())
+    assert not claim("Записанные данные готовы.", frozenset())
