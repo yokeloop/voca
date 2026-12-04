@@ -1,8 +1,12 @@
+import logging
 from pathlib import Path
 
 import httpx
+import pytest
 from livekit.agents import llm
 
+from voca.app.wiring import make_tools
+from voca.config import Settings, ToolsConfig
 from voca.tools.build import own_tools, read_secret
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
@@ -62,3 +66,56 @@ def test_read_secret(tmp_path: Path) -> None:
     empty = tmp_path / "empty"
     empty.write_text("\n", encoding="utf-8")
     assert read_secret(empty) is None
+
+
+def test_make_tools_without_section() -> None:
+    assert names(make_tools(Settings(), Turns())) == ["get_time"]
+
+
+def test_make_tools_section_enables_weather() -> None:
+    settings = Settings(tools=ToolsConfig())
+    assert names(make_tools(settings, Turns())) == ["get_time", "get_weather"]
+
+
+def test_make_tools_all(tmp_path: Path) -> None:
+    key = tmp_path / "key"
+    key.write_text("k-secret\n", encoding="utf-8")
+    token = tmp_path / "token"
+    token.write_text("t-secret\n", encoding="utf-8")
+    settings = Settings(
+        tools=ToolsConfig(
+            firecrawl_key_file=key,
+            mypi_url="http://mypi.example:8737/",
+            mypi_token_file=token,
+        )
+    )
+    assert names(make_tools(settings, Turns())) == ALL
+
+
+def test_make_tools_missing_key_file(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    token = tmp_path / "token"
+    token.write_text("t-secret\n", encoding="utf-8")
+    missing = tmp_path / "missing-key"
+    settings = Settings(
+        tools=ToolsConfig(
+            firecrawl_key_file=missing,
+            mypi_url="http://mypi.example:8737",
+            mypi_token_file=token,
+        )
+    )
+    with caplog.at_level(logging.WARNING, logger="voca.tools"):
+        found = names(make_tools(settings, Turns()))
+    assert "web_search" not in found
+    assert "mypi_inbox" in found
+    assert str(missing) in caplog.text
+    assert "t-secret" not in caplog.text
+
+
+def test_make_tools_mypi_needs_both(caplog: pytest.LogCaptureFixture) -> None:
+    settings = Settings(tools=ToolsConfig(mypi_url="http://mypi.example:8737"))
+    with caplog.at_level(logging.WARNING, logger="voca.tools"):
+        found = names(make_tools(settings, Turns()))
+    assert not any(name.startswith("mypi_") for name in found)
+    assert "mypi_url and mypi_token_file are both needed" in caplog.text
