@@ -67,7 +67,8 @@ def test_corpus_ids_unique_and_kept() -> None:
     assert not set(REMOVED) & set(ids)
     assert {"d1", "d14", "l3", "l6", "l9", "e7", "e9", "x1", "q12", "w6"} <= set(ids)
     assert {case["id"] for case in CASES if case["s3"]} == {"e2", "e3", "e8"}
-    assert len(CASES) == 81
+    assert {"r1", "r2", "r3", "r4"} <= set(ids)
+    assert len(CASES) == 85
 
 
 def test_corpus_tools_in_plan_set() -> None:
@@ -315,6 +316,8 @@ def test_mocks_own_shapes() -> None:
     assert mocks("get_time", {"timezone": "Asia/Tokyo"})["time"] == "14:35"
     assert mocks("mypi_task_show", {"key": "VOCA-63"})["status"] == "review"
     assert mocks("web_search", {"query": "x"})["results"][0]["description"]
+    assert mocks("memory_read", {})["entries"] == bench.MEMORY_ENTRIES
+    assert mocks("memory_write", {"op": "remove", "id": 2})["op"] == "remove"
 
 
 class FakeChat:

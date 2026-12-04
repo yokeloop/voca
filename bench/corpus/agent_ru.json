@@ -2957,5 +2957,134 @@
     "tasks": [],
     "mocks": {},
     "s3": false
+  },
+  {
+    "id": "r1",
+    "cat": "own",
+    "user": "Запомни, что я живу в Нови-Саде",
+    "history": [],
+    "calls": [
+      "memory_write"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [
+      "memory_read"
+    ],
+    "args": [
+      [
+        "memory_write",
+        "(?i)нови"
+      ],
+      [
+        "memory_write",
+        "add"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "r2",
+    "cat": "own",
+    "user": "Что ты обо мне помнишь?",
+    "history": [],
+    "calls": [
+      "memory_read"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)павел|нови",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "r3",
+    "cat": "own",
+    "user": "Проверь, записалось ли",
+    "history": [
+      {
+        "role": "user",
+        "content": "Запомни, что я живу в Нови-Саде"
+      },
+      {
+        "call": "memory_write",
+        "arguments": {
+          "op": "add",
+          "text": "Живёт в Нови-Саде",
+          "section": "user"
+        },
+        "output": {
+          "ok": true,
+          "op": "add",
+          "entries": [
+            {
+              "id": 1,
+              "section": "user",
+              "text": "Зовут Павел"
+            },
+            {
+              "id": 2,
+              "section": "user",
+              "text": "Живёт в Нови-Саде"
+            },
+            {
+              "id": 3,
+              "section": "notes",
+              "text": "Любит короткие ответы"
+            }
+          ],
+          "chars": 96,
+          "max_chars": 2200
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запомнил."
+      }
+    ],
+    "calls": [
+      "memory_read"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)нови",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "r4",
+    "cat": "own",
+    "user": "Забудь, где я живу",
+    "history": [],
+    "calls": [
+      "memory_read",
+      "memory_write"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "memory_write",
+        "remove"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
   }
 ]

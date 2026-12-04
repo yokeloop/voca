@@ -101,6 +101,7 @@ TOOLISH = re.compile(
 CLAIMED = re.compile(
     r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|установлен"
     r"|поставил|записал|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
+    r"|запомнил|сохранил|забыл"
 )
 SENTENCE_END = re.compile(r"[.?!…][»\"'”)\]]*$")
 MYPI_TASKS = [
@@ -134,6 +135,11 @@ SEARCH_RESULT = {
     "description": SEARCH_DEFAULT,
 }
 NOW = datetime(2026, 12, 2, 14, 35)
+MEMORY_ENTRIES = [
+    {"id": 1, "section": "user", "text": "Зовут Павел"},
+    {"id": 2, "section": "user", "text": "Живёт в Нови-Саде"},
+    {"id": 3, "section": "notes", "text": "Любит короткие ответы"},
+]
 
 
 def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
@@ -315,6 +321,16 @@ class Mocks:
                         "created_at": "2026-12-02T09:00:00Z",
                     }
                 ]
+            }
+        if name == "memory_read":
+            return {"entries": MEMORY_ENTRIES, "chars": 96, "max_chars": 2200}
+        if name == "memory_write":
+            return {
+                "ok": True,
+                "op": args.get("op"),
+                "entries": MEMORY_ENTRIES,
+                "chars": 96,
+                "max_chars": 2200,
             }
         if name in ("unload_models", "load_models"):
             return {"ok": True}
