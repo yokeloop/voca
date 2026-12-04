@@ -349,3 +349,14 @@ def test_summary_s4() -> None:
     assert found["s4"] is True
     records[0]["score"]["pseudo_call"] = True
     assert bench.summary(records)["s4"] is False
+
+
+def test_task_keys_not_counted_in_russian_share() -> None:
+    case = BY_ID["p18"]
+    call = bench.call_record("mypi_task_list", '{"project": "VOCA"}', {}, by="model")
+    found = bench.score(case, [call], "Есть 3 задачи: VOCA-56, VOCA-57, VOCA-63.", [])
+    assert found["russian"] is True
+    assert found["pass"] is True
+    assert (
+        bench.score(case, [call], "There are 3 tasks: VOCA-56.", [])["russian"] is False
+    )

@@ -2952,7 +2952,7 @@
         "(?i)\"project\":\\s*\"voca\""
       ]
     ],
-    "answer": "(?i)voca[- ]?(56|57|63)",
+    "answer": "(?i)voca[- ]?(56|57|63)|\\b(3|три)\\b.*задач|задач\\w*.*\\b(3|три)\\b",
     "answer_not": null,
     "tasks": [],
     "mocks": {},

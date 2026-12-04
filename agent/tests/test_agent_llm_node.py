@@ -584,3 +584,35 @@ def test_agent_takes_own_tools(tmp_path: Path) -> None:
         "unload_models",
         "load_models",
     }
+
+
+def test_paren_call_becomes_tool_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, _ = run_node(
+        monkeypatch,
+        tmp_path,
+        [content_chunk("get_time(timezone="), content_chunk('"Asia/Tokyo")')],
+        tools=[get_time],
+    )
+    assert [(call.name, call.arguments) for call in calls_of(out)] == [
+        ("get_time", '{"timezone": "Asia/Tokyo"}')
+    ]
+    assert text_of(out) == ""
+
+
+def test_paren_call_cut_when_tool_choice_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, _ = run_node(
+        monkeypatch,
+        tmp_path,
+        ['Готово. get_time(timezone="Asia/Tokyo")'],
+        tools=[get_time],
+        settings=ModelSettings(tool_choice="none"),
+    )
+    assert calls_of(out) == []
+    assert text_of(out).strip() == "Готово."
+    assert [
+        (row["name"], row["executed"]) for row in rows_of(tmp_path, "text_call")
+    ] == [("get_time", False)]
