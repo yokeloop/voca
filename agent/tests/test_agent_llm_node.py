@@ -6,12 +6,12 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from livekit.agents import RunContext, ToolError, llm
+from livekit.agents import RunContext, ToolError, function_tool, llm
 from livekit.agents.utils import is_given
 from livekit.agents.voice import Agent, ModelSettings
 
 from voca.clientio.cards import CardState
-from voca.conversation.agent import VocaAgent
+from voca.conversation.agent import VocaAgent, turn_state
 from voca.conversation.instructions import InstructionLoader
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.service import DelegationService
@@ -21,7 +21,9 @@ EXAMPLE = Path(__file__).resolve().parents[2] / "instructions.example"
 USAGE = llm.CompletionUsage(completion_tokens=3, prompt_tokens=900, total_tokens=903)
 
 
-def make_agent(tmp_path: Path, *, delegation: Any = None) -> VocaAgent:
+def make_agent(
+    tmp_path: Path, *, delegation: Any = None, tools: list[llm.Tool] | None = None
+) -> VocaAgent:
     loader = InstructionLoader(EXAMPLE)
     instructions = loader.load()
     return VocaAgent(
@@ -32,6 +34,7 @@ def make_agent(tmp_path: Path, *, delegation: Any = None) -> VocaAgent:
         ctx_high=9830,
         ctx_low=6553,
         delegation=cast(DelegationService | None, delegation),
+        tools=tools,
     )
 
 
@@ -332,3 +335,252 @@ def test_question_about_hermes_not_forced(
     assert names == all_tools(tmp_path)
     assert not is_given(choice)
     assert forced_rows(rows) == []
+
+
+async def _get_time(timezone: str | None = None) -> str:
+    return "{}"
+
+
+async def _get_weather(city: str | None = None) -> str:
+    return "{}"
+
+
+get_time = function_tool(_get_time, name="get_time")
+get_weather = function_tool(_get_weather, name="get_weather")
+
+
+def run_node(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    items: list[llm.ChatChunk | str],
+    ctx: llm.ChatContext | None = None,
+    tools: list[llm.Tool] | None = None,
+    settings: ModelSettings | None = None,
+) -> tuple[list[llm.ChatChunk | str], list[ModelSettings]]:
+    seen: list[ModelSettings] = []
+
+    async def fake(
+        agent: Agent, chat_ctx: Any, tools: Any, model_settings: Any
+    ) -> AsyncIterator[llm.ChatChunk | str]:
+        seen.append(model_settings)
+        for item in items:
+            yield item
+
+    monkeypatch.setattr(Agent.default, "llm_node", fake)
+    agent = make_agent(tmp_path)
+
+    async def main() -> list[llm.ChatChunk | str]:
+        node = agent.llm_node(
+            ctx or user_ctx("Привет"), tools or [], settings or ModelSettings()
+        )
+        assert isinstance(node, AsyncIterable)
+        return [item async for item in node]
+
+    out = asyncio.run(main())
+    agent.log.close()
+    return out, seen
+
+
+def calls_of(items: list[Any]) -> list[llm.FunctionToolCall]:
+    return [
+        call
+        for item in items
+        if isinstance(item, llm.ChatChunk) and item.delta is not None
+        for call in item.delta.tool_calls
+    ]
+
+
+def rows_of(tmp_path: Path, kind: str) -> list[dict[str, Any]]:
+    events = tmp_path / "events.jsonl"
+    if not events.exists():
+        return []
+    rows = [json.loads(line) for line in events.read_text().splitlines()]
+    return [row for row in rows if row["kind"] == kind]
+
+
+def add_pair(
+    ctx: llm.ChatContext, call_id: str, name: str, *, is_error: bool = False
+) -> None:
+    ctx.items.append(llm.FunctionCall(call_id=call_id, name=name, arguments="{}"))
+    ctx.items.append(
+        llm.FunctionCallOutput(
+            call_id=call_id, name=name, output="{}", is_error=is_error
+        )
+    )
+
+
+TOKYO = 'get_time{timezone:<|"|>Asia/Tokyo<|"|>}'
+
+
+def test_text_call_becomes_tool_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, _ = run_node(monkeypatch, tmp_path, [content_chunk(TOKYO)], tools=[get_time])
+    calls = calls_of(out)
+    assert [(call.name, call.arguments) for call in calls] == [
+        ("get_time", '{"timezone": "Asia/Tokyo"}')
+    ]
+    assert calls[0].call_id.startswith("text_")
+    assert text_of(out) == ""
+    assert [
+        (row["name"], row["executed"]) for row in rows_of(tmp_path, "text_call")
+    ] == [("get_time", True)]
+
+
+def test_text_call_split_across_chunks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    parts = ["Секунду. get_ti", 'me{timezone:<|"|>Asia/', 'Tokyo<|"|>}']
+    out, _ = run_node(
+        monkeypatch, tmp_path, [content_chunk(part) for part in parts], tools=[get_time]
+    )
+    assert text_of(out).strip() == "Секунду."
+    assert len(calls_of(out)) == 1
+
+
+def test_text_call_unknown_tool_cut(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, _ = run_node(
+        monkeypatch, tmp_path, [content_chunk("set_timer{minutes:5}")], tools=[get_time]
+    )
+    assert calls_of(out) == []
+    assert text_of(out) == ""
+    assert [
+        (row["name"], row["executed"]) for row in rows_of(tmp_path, "text_call")
+    ] == [("set_timer", False)]
+
+
+def test_text_call_cut_when_tool_choice_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, _ = run_node(
+        monkeypatch,
+        tmp_path,
+        ["get_time{}"],
+        tools=[get_time],
+        settings=ModelSettings(tool_choice="none"),
+    )
+    assert calls_of(out) == []
+    assert text_of(out) == ""
+
+
+def test_limit_sets_tool_choice_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx = user_ctx("Который час?")
+    for n in range(1, 5):
+        add_pair(ctx, f"c{n}", "get_time")
+    out, seen = run_node(
+        monkeypatch, tmp_path, [content_chunk("get_time{}")], ctx, [get_time]
+    )
+    assert seen[0].tool_choice == "none"
+    assert [row["calls"] for row in rows_of(tmp_path, "tool_limit")] == [4]
+    assert calls_of(out) == []
+    assert text_of(out) == ""
+
+
+def test_limit_trims_native_calls(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx = user_ctx("Погода и время?")
+    for n in range(1, 4):
+        add_pair(ctx, f"c{n}", "get_time")
+    chunk = llm.ChatChunk(
+        id="c",
+        delta=llm.ChoiceDelta(
+            role="assistant",
+            tool_calls=[
+                llm.FunctionToolCall(name="get_time", arguments="{}", call_id="n1"),
+                llm.FunctionToolCall(name="get_weather", arguments="{}", call_id="n2"),
+            ],
+        ),
+    )
+    out, seen = run_node(monkeypatch, tmp_path, [chunk], ctx, [get_time, get_weather])
+    assert not is_given(seen[0].tool_choice)
+    assert [call.call_id for call in calls_of(out)] == ["n1"]
+    assert [row["dropped"] for row in rows_of(tmp_path, "tool_limit")] == [
+        ["get_weather"]
+    ]
+
+
+def test_facts_not_counted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    ctx = user_ctx("Что с поручениями?")
+    for call_id in ("voca_a", "delivery_b", "voca_c", "delivery_d"):
+        add_pair(ctx, call_id, "delegate")
+    _, seen = run_node(monkeypatch, tmp_path, ["Хорошо."], ctx, [get_time])
+    assert not is_given(seen[0].tool_choice)
+    assert rows_of(tmp_path, "tool_limit") == []
+
+
+def test_delegation_claim_cut_without_delegate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, _ = run_node(
+        monkeypatch, tmp_path, [content_chunk("Передал Hermes. Сообщу результат.")]
+    )
+    assert text_of(out) == "Сообщу результат."
+    assert [row["text"] for row in rows_of(tmp_path, "claim_cut")] == [
+        "Передал Hermes."
+    ]
+
+
+def test_delegation_claim_kept_after_delegate(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx = user_ctx("Поручи Hermes разобрать логи.")
+    add_pair(ctx, "c1", "delegate")
+    text = "Передал Hermes. Сообщу результат."
+    out, _ = run_node(monkeypatch, tmp_path, [content_chunk(text)], ctx)
+    assert text_of(out) == text
+
+
+def test_failed_delegate_does_not_confirm(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx = user_ctx("Поручи Hermes разобрать логи.")
+    add_pair(ctx, "c1", "delegate", is_error=True)
+    out, _ = run_node(monkeypatch, tmp_path, [content_chunk("Передал Hermes.")], ctx)
+    assert text_of(out) == ""
+
+
+def test_delivery_does_not_confirm(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx = user_ctx("Что там?")
+    add_pair(ctx, "delivery_a", "delegate")
+    text = "Поручил Hermes. Hermes передал отчёт."
+    out, _ = run_node(monkeypatch, tmp_path, [content_chunk(text)], ctx)
+    assert text_of(out) == "Hermes передал отчёт."
+
+
+def test_turn_state() -> None:
+    ctx = user_ctx("Старая реплика")
+    add_pair(ctx, "c0", "delegate")
+    ctx.add_message(role="user", content="Который час?")
+    add_pair(ctx, "c1", "get_time")
+    add_pair(ctx, "voca_x", "cancel_task")
+    add_pair(ctx, "delivery_y", "delegate")
+    add_pair(ctx, "answer_z", "steer_task")
+    add_pair(ctx, "route_w", "delegate")
+    state = turn_state(ctx)
+    assert state.calls == 1
+    assert state.confirmed == {"get_time", "cancel_task", "steer_task", "delegate"}
+    ctx.items = ctx.items[:-2]
+    assert turn_state(ctx).confirmed == {"get_time", "cancel_task", "steer_task"}
+
+
+def test_agent_takes_own_tools(tmp_path: Path) -> None:
+    agent = make_agent(tmp_path, tools=[get_time])
+    names = {tool.id for tool in agent.tools if isinstance(tool, llm.FunctionTool)}
+    assert names == {
+        "get_time",
+        "delegate",
+        "list_tasks",
+        "task_status",
+        "list_notifications",
+        "cancel_task",
+        "steer_task",
+        "unload_models",
+        "load_models",
+    }
