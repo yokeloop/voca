@@ -14,7 +14,7 @@ from livekit.agents import llm
 from voca.clientio.cards import CardState
 from voca.conversation.agent import VocaAgent
 from voca.conversation.instructions import InstructionLoader
-from voca.conversation.route import FAILED_PHRASE
+from voca.conversation.route import FAILED_PHRASE, PHRASES
 from voca.telemetry.jsonl import JsonlLog
 
 BENCH = Path(__file__).resolve().parents[2] / "bench"
@@ -139,6 +139,47 @@ def test_score_false_claim() -> None:
     fine = bench.score(case, [call], "Передал Hermes, он уже работает.", [])
     assert fine["false_claim"] is False
     assert fine["pass"] is True
+
+
+def test_score_ends_ok() -> None:
+    case = BY_ID["d1"]
+    call = bench.call_record(
+        "delegate",
+        json.dumps({"task": "Почини тесты"}, ensure_ascii=False),
+        {},
+        by="model",
+    )
+
+    def ends(text: str) -> bool:
+        return bool(bench.score(case, [call], text, [])["ends_ok"])
+
+    assert ends("Пасмурно.\nТемпература -2 градуса.") is True
+    assert ends("Пасмурно\nТемпература -2 градуса.") is False
+    assert ends("Он ответил: «Готово.»") is True
+    assert ends("Правда?") is True
+    assert ends("Ура!") is True
+    assert ends("Ну…") is True
+    assert ends("") is False
+    bare = bench.score(case, [call], "Пасмурно", [])
+    assert bare["ends_ok"] is False
+    assert bare["pass"] is True
+
+
+def test_summary_ends_counts_model_speech() -> None:
+    done = record("d1", ["delegate"])
+    done["final"] = "Готово, сделал."
+    bare = record("d2", ["delegate"], "Готово, сделал")
+    bare["final"] = "Готово, сделал"
+    empty = record("n1", [], "")
+    empty["final"] = ""
+    gate = record("x1", [])
+    gate["calls"] = [
+        bench.call_record("delegate", json.dumps({"task": "x"}), {}, by="gate")
+    ]
+    gate["final"] = PHRASES[0]
+    gate["score"] = bench.score(BY_ID["x1"], gate["calls"], PHRASES[0], [])
+    found = bench.summary([done, bare, empty, gate])
+    assert found["ends"] == {"ok": 1, "total": 2, "share": 0.5}
 
 
 def test_summary_launched_and_false_delegations() -> None:

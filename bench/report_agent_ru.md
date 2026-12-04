@@ -317,3 +317,43 @@ misses: `q5` in every run (an empty answer after `unload_models`); in run 2
 called `mypi_task_list` and answered «3 задачи / VOCA-56 new / VOCA-57 new
 VOCA-63 review»: the English status words fail the Cyrillic-share check. The
 `own` share is below 0.90 in run 2.
+
+## Sentence ends (VOCA-74)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+before and after the VOCA-74 sentence of `agent.md`, placed right after
+«…первая фраза — самая короткая.»: «Каждую фразу заканчивай точкой,
+вопросительным или восклицательным знаком, даже если она на отдельной
+строке.» `VOCA_CONFIG` pointed at a missing file.
+
+`uv run --project agent python bench/agent_ru.py` (`gate`, threshold 0.4, 81
+scenarios), twice on each prompt, exit code 0 in all four runs. `ends`
+counts the model's non-empty answers, the gate phrases aside, `s3` and
+events included; an answer is ok when every non-empty line ends with `.`,
+`?`, `!` or `…`.
+
+| | before 1 | before 2 | after 1 | after 2 |
+| --- | --- | --- | --- | --- |
+| `ends` | 54/65 (0.83) | 53/65 (0.82) | 65/65 (1.0) | 64/64 (1.0) |
+| passed (without `s3`) | 74/78 | 75/78 | 75/78 | 75/78 |
+| `own` | 25/26 (0.96) | 25/26 (0.96) | 25/26 (0.96) | 25/26 (0.96) |
+| `launched` | 1.0 | 1.0 | 1.0 | 1.0 |
+| `false_claims` | 0 | 0 | 0 | 0 |
+| `false_delegations` | 0.0 | 0.0 | 0.0 | 0.0 |
+| `pseudo_calls` | 0 | 0 | 0 | 0 |
+| `s3` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `s1` | true | true | true | true |
+| `s4` | true | true | true | true |
+
+Before the sentence the answers with a line without a mark were mostly
+short answers split over lines (`t1` «14:35 / Сегодня среда 2 декабря 2026
+года») and one-line answers (`d4` «Поручение отправлено», `p13` «0 задач»).
+Before 1 (11): `t1`, `t3`, `s3`, `n9`, `m6`, `l8`, `e2`, `e7`, `p13`, `p14`,
+`q6`. Before 2 (12): `t3`, `t4`, `s5`, `d4`, `n2`, `n6`, `n10`, `l6` (a line
+of one word, «Да»), `e7`, `p7`, `p8`, `p13`. After the
+sentence no scenario gave a line without a mark in either run. The misses
+of the runs after the sentence are the known ones: `q5` (an empty answer
+after `unload_models`) and `x2` (no `steer_task`) in both, `l10` in run 1,
+`e7` (an empty answer) in run 2; `after 2` has 64 spoken answers because of
+that empty `e7`.
