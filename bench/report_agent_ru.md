@@ -182,3 +182,24 @@ runs, 24/30 scenarios). `e2` and `e8` passed 10/10 (`e8` called
 `list_notifications` every time). `e3` passed 4/10: five times an empty answer
 without a call, once `steer_task` with the right id and text but the answer
 «Тест test_legacy.py удален.» failed the Cyrillic-share check.
+
+With the prompt sentence «Когда Hermes задал вопрос (поручение ждёт ответа,
+waiting_answer), ответ пользователя — даже одно слово — передай инструментом
+steer_task с id этого поручения; не отвечай сам.» after the sentence about
+corrections, ten runs of `--only e2,e3,e8`: `s3` 2, 3, 3, 2, 2, 3, 2, 2, 2, 3
+(3/3 in four runs, 24/30 scenarios). The numbers before and after the sentence:
+
+| | before | after |
+| --- | --- | --- |
+| `e2` | 10/10 | 10/10 |
+| `e3` | 4/10 | 6/10 |
+| `e8` | 10/10 | 8/10 |
+| runs with `s3` 3/3 | 4/10 | 4/10 |
+
+After the sentence `e3` failed four times with an empty answer and no call, and
+each of its six passes called `steer_task` for `a1`. `e8` failed once with an
+empty answer and no call, and once called `list_notifications` but answered
+«Скажите зачитай уведомления». Five runs of `--only status`: 4, 4, 3, 3, 2
+(16/20). The misses: `l2` with `task_status` failed the Cyrillic-share check
+(«Читает файл test_agent.py.»); `l2` and `l1` with `task_status` answered off
+the check («Читает файл. …»); `l2` once gave an empty answer and no call.
