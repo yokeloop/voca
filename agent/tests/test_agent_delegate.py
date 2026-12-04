@@ -35,7 +35,6 @@ from voca.conversation.agent import (
     question_prompt,
     records,
     result_outcome,
-    unanswered,
 )
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
@@ -2058,20 +2057,6 @@ def test_routed_reply_not_glued(
             for line in stand.events.read_text(encoding="utf-8").splitlines()
         ]
         assert [row for row in rows if row["kind"] == "glue"] == []
-        await stand.agent.stop_delegation()
-
-    asyncio.run(main())
-
-
-def test_routed_reply_not_unanswered(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    async def main() -> None:
-        stand, _, _, _ = route_stand(tmp_path, monkeypatch, {WORK_TEXT: WORK})
-        stand.backend.created = ["run_1"]
-        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
-        assert await route_turn(stand.agent, said(WORK_TEXT))
-        assert unanswered(stand.agent.chat_ctx) == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

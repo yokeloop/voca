@@ -9,7 +9,7 @@ from typing import Any, Literal, Self, cast
 
 import pytest
 from livekit.agents import RunContext, StopResponse, llm
-from livekit.agents.voice import Agent, AgentSession, ModelSettings
+from livekit.agents.voice import AgentSession
 from livekit.agents.voice.events import UserStateChangedEvent
 
 from voca.clientio.cards import CardState
@@ -819,42 +819,53 @@ def test_read_request_opens_stream(
     asyncio.run(main())
 
 
-class ReadingSorter(FakeSorter):
-    async def sort(
-        self, state: dict[str, str], ask: Ask = "plain"
-    ) -> Sorted | DecisionFailure:
-        self.seen.append(state)
-        self.asks.append(ask)
-        return READ if ask == "read" else Sorted("reply", 0.9, 10)
+READ_WORK = Sorted(
+    "reply",
+    0.9,
+    10,
+    read="read",
+    read_confidence=0.9,
+    route="work",
+    route_confidence=0.9,
+)
+READ_LOW_WORK = replace(READ_WORK, route_confidence=0.3)
+WORK_TEXT = "Поручи Hermes найти отчёт за ноябрь."
 
 
-def test_explicit_request_skips_read_and_forces_delegate(
+def test_read_with_work_route_goes_to_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: dict[str, Any] = {}
-
-    async def fake(
-        agent: Agent, chat_ctx: Any, tools: Any, model_settings: Any
-    ) -> AsyncIterator[str]:
-        seen["tools"] = [tool.id for tool in tools]
-        yield ""
-
-    monkeypatch.setattr(Agent.default, "llm_node", fake)
-
     async def main() -> None:
-        sorter = ReadingSorter()
+        sorter = FakeSorter({WORK_TEXT: READ_WORK})
         stand = Stand(tmp_path, sorter=sorter)
+        stand.agent.route_threshold = 0.4
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
         attach(monkeypatch, stand)
         await request(stand, waiting("a", PACKAGE))
-        await turn(stand, "Поручи Hermes найти отчёт за ноябрь.", answer=None)
+        await stopped(stand, WORK_TEXT)
         assert stand.agent.stream is None
-        assert sorter.asks == ["plain"]
-        node = stand.agent.llm_node(
-            stand.agent.chat_ctx.copy(), stand.agent.tools, ModelSettings()
-        )
-        async for _ in node:
-            pass
-        assert seen["tools"] == ["delegate"]
+        assert sorter.asks == ["read"]
+        assert [row["action"] for row in stand.all_rows("routed")] == ["delegated"]
+        assert stand.all_rows("approval_stream") == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_read_with_low_work_opens_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = FakeSorter({WORK_TEXT: READ_LOW_WORK})
+        stand = Stand(tmp_path, sorter=sorter)
+        stand.agent.route_threshold = 0.4
+        attach(monkeypatch, stand)
+        await request(stand, waiting("a", PACKAGE))
+        await stopped(stand, WORK_TEXT)
+        assert stand.agent.stream is not None
+        assert stand.all_rows("approval_stream")[0]["action"] == "open"
+        assert stand.all_rows("routed") == []
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

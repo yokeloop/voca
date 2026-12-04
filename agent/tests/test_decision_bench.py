@@ -62,19 +62,21 @@ def test_stream_score_applies_guard() -> None:
 
 def test_read_score() -> None:
     other = {"allowed": ["other"], "phrase": "Зачитай уведомления."}
-    wrong = bench.score("read", other, {"kind": ("reply", 0.9), "read": ("read", 0.7)})
+    answers = {"kind": ("reply", 0.9), "read": ("read", 0.7), "route": ("quick", 0.8)}
+    wrong = bench.score("read", other, answers)
     assert (wrong["passed"], wrong["false_read"]) == (False, True)
     right = bench.score(
         "read",
         {"allowed": ["read"], "phrase": "Зачитай уведомления."},
-        {"kind": ("reply", 0.9), "read": ("read", 0.7)},
+        answers,
     )
     assert (right["passed"], right["false_read"]) == (True, False)
 
 
-def test_read_score_skips_explicit_request() -> None:
+def test_read_score_skips_work_route() -> None:
     item = {"allowed": ["other"], "phrase": "Поручи Hermes найти отчёт за ноябрь."}
-    found = bench.score("read", item, {"kind": ("reply", 0.9), "read": ("read", 0.77)})
+    answers = {"kind": ("reply", 0.9), "read": ("read", 0.77), "route": ("work", 0.9)}
+    found = bench.score("read", item, answers)
     assert (found["picked"], found["move"], found["passed"]) == ("other", "read", True)
     assert found["false_read"] is False
 
@@ -98,7 +100,7 @@ def test_kind_noise_kept_by_rule_is_reply() -> None:
 
 def test_forms_send_agent_questions() -> None:
     assert list(bench.questions_of("kind")) == ["kind"]
-    assert list(bench.questions_of("read")) == ["kind", "read"]
+    assert list(bench.questions_of("read")) == ["kind", "read", "route"]
     assert list(bench.questions_of("route")) == ["kind", "route"]
     assert list(bench.questions_of("stream")) == ["stream"]
     assert list(CORPUS["forms"]) == ["danger"]

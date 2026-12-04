@@ -24,7 +24,7 @@ from llm_common import (
 from voca.app.wiring import make_llm as make_agent_llm
 from voca.clientio.cards import CardState
 from voca.config import Settings
-from voca.conversation.agent import VocaAgent, forcing
+from voca.conversation.agent import VocaAgent
 from voca.conversation.instructions import InstructionLoader
 from voca.telemetry.jsonl import JsonlLog
 
@@ -235,22 +235,13 @@ async def tool_case(
     ctx.add_message(role="system", content=agent.instructions)
     ctx.items.extend(history_items(item["history"]))
     ctx.add_message(role="user", content=item["user"])
-
-    async def idle() -> bool:
-        return False
-
-    forced = await forcing(ctx, agent.tools, idle)
-    if forced is not None:
-        result = await run_chat(model, ctx, forced.tools, tool_choice="required")
-    else:
-        result = await run_chat(model, ctx, agent.tools)
+    result = await run_chat(model, ctx, agent.tools)
     ok = tool_ok(item, result)
     return {
         "id": item["id"],
         "user": item["user"],
         "expect": item["expect"],
         "status": "PASS" if ok else "FAIL",
-        "forced": forced.tool if forced else None,
         "calls": [
             {"name": call.name, "arguments": call.arguments}
             for call in result.tool_calls

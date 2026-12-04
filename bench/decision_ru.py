@@ -13,7 +13,6 @@ from typing import Any
 import httpx
 
 from voca.config import DecisionConfig
-from voca.conversation import explicit
 from voca.conversation.approval_stream import Waiting, guard, reading_text
 from voca.conversation.verdict import Ask, Sorted, drop, sorter_body, sorter_state
 from voca.delegation.danger import Danger
@@ -84,7 +83,7 @@ def reading_of(request: dict[str, Any]) -> str:
 
 
 def questions_of(name: str) -> Questions:
-    route = name == "route"
+    route = name in ("route", "read")
     questions: Questions = sorter_body(SORTER, {}, "", ASKS[name], route=route)[
         "questions"
     ]
@@ -248,8 +247,10 @@ def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
     move = label
     if name == "stream":
         label = guard(item["phrase"], label)
-    if name == "read" and label == "read" and explicit.request([item["phrase"]]):
-        label = "other"
+    if name == "read" and label == "read":
+        route, sure = answers["route"]
+        if route == "work" and sure >= DECISION.route_threshold:
+            label = "other"
     if (
         name == "kind"
         and label == "noise"

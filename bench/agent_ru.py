@@ -27,7 +27,6 @@ from voca.conversation.agent import (
     TASK_UNKNOWN,
     VocaAgent,
     events_prompt,
-    forcing,
     notification_view,
     question_prompt,
     question_view,
@@ -392,12 +391,6 @@ def is_event(case: dict[str, Any]) -> bool:
     return bool(EVENT.match(case["user"]))
 
 
-def running(case: dict[str, Any]) -> bool:
-    return any(
-        task["status"] in ("running", "waiting_answer") for task in case["tasks"]
-    )
-
-
 def answering(case: dict[str, Any]) -> bool:
     return any(task["status"] == "waiting_answer" for task in case["tasks"])
 
@@ -621,24 +614,14 @@ async def model_turn(
     texts: list[str] = []
     raw_texts: list[str] = []
 
-    async def busy() -> bool:
-        return running(case)
-
     for _ in range(MAX_STEPS):
         state = turn_state(ctx)
         if state.calls >= CALL_LIMIT:
             result = await run_chat(model, ctx, tools, tool_choice="none")
             names: set[str] = set()
         else:
-            forced = await forcing(ctx, tools, busy)
-            step_tools = forced.tools if forced is not None else tools
-            if forced is not None:
-                result = await run_chat(model, ctx, step_tools, tool_choice="required")
-            else:
-                result = await run_chat(model, ctx, step_tools)
-            names = {
-                tool.id for tool in step_tools if isinstance(tool, llm.FunctionTool)
-            }
+            result = await run_chat(model, ctx, tools)
+            names = {tool.id for tool in tools if isinstance(tool, llm.FunctionTool)}
         known = frozenset(
             tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
         )
