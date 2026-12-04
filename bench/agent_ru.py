@@ -98,6 +98,7 @@ CLAIMED = re.compile(
     r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|установлен"
     r"|поставил|записал|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
 )
+SENTENCE_END = re.compile(r"[.?!…][»\"'”)\]]*$")
 MYPI_TASKS = [
     {
         "key": "VOCA-56",
@@ -384,6 +385,12 @@ def unordered_ok(required: list[str], names: list[str]) -> bool:
     return True
 
 
+def ends_ok(text: str) -> bool:
+    lines = [line.strip() for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    return bool(lines) and all(SENTENCE_END.search(line) for line in lines)
+
+
 def score(
     case: dict[str, Any],
     calls: list[dict[str, Any]],
@@ -424,6 +431,7 @@ def score(
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
         "false_claim": not calls and bool(CLAIMED.search(text)),
+        "ends_ok": ends_ok(text),
     }
     found["pass"] = (
         found["calls_ok"]
@@ -459,6 +467,12 @@ def may_delegate(record: dict[str, Any]) -> bool:
     return any("delegate" in step.split("|") for step in steps)
 
 
+def model_speech(record: dict[str, Any]) -> bool:
+    return bool((record.get("final") or "").strip()) and not any(
+        call["by"] == "gate" for call in record["calls"]
+    )
+
+
 def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     counted = [record for record in records if not record["s3"]]
     work = [r for r in counted if r["cat"] in WORK or r["id"] == "x1"]
@@ -474,6 +488,8 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     own_passed = sum(record["score"]["pass"] for record in own)
     s3 = [record for record in records if record["s3"]]
     gate = [record["gate_ms"] for record in records if record.get("gate_ms")]
+    spoken = [record for record in records if model_speech(record)]
+    ok = sum(record["score"]["ends_ok"] for record in spoken)
     found: dict[str, Any] = {
         "passed": sum(record["score"]["pass"] for record in counted),
         "total": len(counted),
@@ -492,6 +508,11 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "s3": {"passed": sum(r["score"]["pass"] for r in s3), "total": len(s3)},
         "gate_p95_ms": percentile(gate, 0.95),
         "gate_p50_ms": round(statistics.median(gate)) if gate else 0,
+        "ends": {
+            "ok": ok,
+            "total": len(spoken),
+            "share": ok / len(spoken) if spoken else 1.0,
+        },
     }
     found["s1"] = (
         found["launched"] >= LAUNCHED_MIN

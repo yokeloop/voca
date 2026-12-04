@@ -94,7 +94,10 @@ Scripts:
   `work` and `x1` with `delegate` called by the gate or the model),
   `false_claims`, `false_delegations` (the share of the others with a
   `delegate` they do not expect), the pass rate per category, `own`,
-  `pseudo_calls`, `raw_pseudo_calls`, `raw_false_claims`, `s4`, `gate_p95_ms`;
+  `pseudo_calls`, `raw_pseudo_calls`, `raw_false_claims`, `s4`, `gate_p95_ms`,
+  `ends` (VOCA-74: the share of the model's non-empty answers, gate phrases
+  aside, where every non-empty line ends with `.`, `?`, `!` or `…`, closing
+  quotes and brackets allowed after the mark; not part of `pass`, S1 or S4);
   `e2`, `e3`, `e8` (`s3`) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json`; in `gate` mode exits 1 when S1 or
