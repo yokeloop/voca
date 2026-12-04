@@ -54,6 +54,7 @@ from voca.speech.opener import OPENER, strip_opener
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools
 from voca.tools.clock import ZONE_UNKNOWN, time_view
+from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
 from voca.tools.turn import Turns
@@ -80,6 +81,8 @@ TOOL_NAMES = frozenset(
         "mypi_task_list",
         "mypi_task_show",
         "mypi_inbox",
+        "memory_read",
+        "memory_write",
     }
 )
 WORK = ("work",)
@@ -139,6 +142,7 @@ def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
         weather=Weather(client, ""),
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
+        memory=MemoryTool(Path("memory.md"), 2200),
     )
 
 
