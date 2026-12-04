@@ -59,4 +59,7 @@ class Turns:
             self.cache[key] = error.message
             raise
         self.cache[key] = result
+        if name == "memory_write":
+            for stale in [k for k in self.cache if k[0] == "memory_read"]:
+                del self.cache[stale]
         return json.dumps(result, ensure_ascii=False)

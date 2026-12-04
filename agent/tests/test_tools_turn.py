@@ -116,3 +116,28 @@ def test_filler_without_voice() -> None:
     assert json.loads(run(turns, "h1", "get_time", "time", {}, Counter())) == {
         "time": "14:35"
     }
+
+
+def test_memory_write_drops_read_cache() -> None:
+    turns = Turns()
+    reader = Counter({"entries": []})
+    run(turns, "h1", "memory_read", "memory", {}, reader)
+    run(turns, "h1", "memory_write", "memory_write", {"op": "add"}, Counter())
+    second = run(turns, "h1", "memory_read", "memory", {}, reader)
+    assert reader.calls == 2
+    assert "repeated" not in json.loads(second)
+
+
+def test_failed_memory_write_keeps_read_cache() -> None:
+    turns = Turns()
+    reader = Counter({"entries": []})
+
+    async def failing() -> dict[str, Any]:
+        raise ToolError("full")
+
+    run(turns, "h1", "memory_read", "memory", {}, reader)
+    with pytest.raises(ToolError, match="full"):
+        run(turns, "h1", "memory_write", "memory_write", {"op": "add"}, failing)
+    second = run(turns, "h1", "memory_read", "memory", {}, reader)
+    assert reader.calls == 1
+    assert json.loads(second)["repeated"] is True
