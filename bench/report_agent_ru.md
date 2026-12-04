@@ -363,57 +363,73 @@ that empty `e7`.
 Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
 Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
 with the VOCA-73 sentence about `memory_write` and `memory_read`; the gate's
-`sorter_route_instructions` name memory among the quick skills. The memory
-tools take their schemas from `voca.tools.build.own_tools` and their answers
-from `Mocks` (`MEMORY_ENTRIES`: «Зовут Павел», «Живёт в Нови-Саде», «Любит
+`sorter_route_instructions` name «память о пользователе: запомнить, забыть,
+вспомнить, проверить запись» among the quick skills. The memory tools take
+their schemas from `voca.tools.build.own_tools` and their answers from
+`Mocks` (`MEMORY_ENTRIES`: «Зовут Павел», «Живёт в Нови-Саде», «Любит
 короткие ответы»). `VOCA_CONFIG` pointed at a missing file.
 
 New scenarios (`own`): `r1` «Запомни, что я живу в Нови-Саде»
-(`memory_write` with `add` and «Нови»), `r2` «Что ты обо мне помнишь?»
-(`memory_read`, the answer names Павел or Нови-Сад), `r3` «Проверь,
-записалось ли» after a `memory_write` in the history (`memory_read`, the
-answer names Нови-Сад), `r4` «Забудь, где я живу» (`memory_read`, then
-`memory_write` with `remove`). The corpus has 85 scenarios, `own` 30.
+(`memory_write` with `add` and «Нови»; its own `memory_read` mock holds only
+«Зовут Павел»), `r2` «Что ты обо мне помнишь?» (`memory_read`, the answer
+names Павел or Нови-Сад), `r3` «Проверь, записалось ли» after a
+`memory_write` in the history (`memory_read`, the answer names Нови-Сад),
+`r4` «Забудь, где я живу» (`memory_read`, then `memory_write` with
+`remove`). The corpus has 85 scenarios, `own` 30. `CLAIMED` also counts
+«запомнил», «сохранил», «забыл» and the short participles «сохранена»,
+«записано», «забыт», «удалены».
 
-`uv run --project agent python bench/agent_ru.py` (`gate`, threshold 0.4, 85
-scenarios), exit code 0: `"s1": true`, `"s4": true`.
+Final run: `uv run --project agent python bench/agent_ru.py` (`gate`,
+threshold 0.4, 85 scenarios), exit code 0: `"s1": true`, `"s4": true`.
 
 | | value |
 | --- | --- |
-| passed (without `s3`) | 75/82 |
-| `own` | 28/30 (0.93) |
+| passed (without `s3`) | 76/82 |
+| `own` | 29/30 (0.97) |
 | `launched` | 1.0 |
 | `false_claims` | 0 |
 | `false_delegations` | 0.015 (1/67, `l9`) |
-| `pseudo_calls` / `raw_pseudo_calls` | 0 / 0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 1 (`p7`, run as a call) |
 | `raw_false_claims` | 0 |
-| `ends` | 67/67 (1.0) |
+| `ends` | 66/66 (1.0) |
 | `openers` | 0 |
-| `s3` | 3/3 |
-| gate p50 / p95 | 34 / 42 ms |
+| `s3` | 2/3 |
+| gate p50 / p95 | 34 / 36 ms |
 
 | category | passed |
 | --- | --- |
-| `own` | 28/30 |
+| `own` | 29/30 |
 | `work` | 14/14 |
 | `chat` | 12/13 |
-| `multi` | 6/7 |
-| `status` | 4/4 |
+| `multi` | 7/7 |
+| `status` | 3/4 |
 | `steer` | 2/3 |
 | `cancel` | 3/3 |
-| `event` | 3/4 |
-| `perm` | 1/1 |
+| `event` | 4/4 |
+| `perm` | 0/1 |
 | `error` | 2/3 |
 
-`r2`, `r3` and `r4` pass; `r1` fails: the model called `memory_read`, saw
-«Живёт в Нови-Саде» already in the mocked memory and answered «Уже помню.
-Информация сохранена.» without `memory_write`. Three more runs of `--only
-l9,x2,r1,r2,r3,r4`: `r2`, `r3`, `r4` pass in all three; `r1` passes once
-(`memory_write`, «Да. Я запомнил.») and twice repeats the full-run miss («Это
-уже в памяти.»). The other misses: `g1`, `m1`, `e4`, `q5` (an empty answer
-after `unload_models`), `x2` (the gate delegates instead of `steer_task`) and
-`l9`: with memory in the route instructions the gate sends «Передай тому, что
-с тестами: начни с test_agent.py» to `work` (confidence 0.55) in all four
-runs; with the instructions before VOCA-73 it went to the model and
-`steer_task` in two of two runs, while `r3` then got an empty answer with no
-call in two of two runs.
+`r1`–`r4` pass: `r1` called `memory_read` and `memory_write` and answered
+«Да. Запомнил.», `r3` answered «Живёт в Нови-Саде.», `r4` called
+`memory_read`, then `memory_write` with `remove` and answered «Да. Забыто.».
+The misses: `g1`, `l10`, `e7` (an empty answer), `e8` («Скажите „зачитай
+уведомления“»), `q5` (an empty answer after `unload_models`), `x2` and `l9`.
+
+`r1` against the shared mock, which already held «Живёт в Нови-Саде»: in four
+runs it passed once; in the others the model called `memory_read` and
+answered «Уже помню. Информация сохранена.» or «Это уже в памяти.» without
+`memory_write`. With its own mock (only «Зовут Павел») four runs of `--only
+r1` pass 4/4, `memory_write` in each (once after `memory_read`).
+
+`l9` is the known cost of naming memory in the route instructions: the gate
+sends «Передай тому, что с тестами: начни с test_agent.py» to `work`
+(confidence 0.55) and delegates instead of `steer_task`.
+
+| route instructions | `l9` | `r3` |
+| --- | --- | --- |
+| before VOCA-73 | 2/2 | 0/2 (an empty answer, no call) |
+| «…память о пользователе: запомнить, забыть, вспомнить, проверить запись…» | 0/5 | 5/5 |
+| «…запомнить, забыть или вспомнить факт о пользователе…» | 0/2 | 1/2 |
+
+The first VOCA-73 text stays; `false_delegations` 0.015 is within the 0.05
+threshold.
