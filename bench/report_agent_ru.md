@@ -346,11 +346,12 @@ events included; an answer is ok when every non-empty line ends with `.`,
 | `s1` | true | true | true | true |
 | `s4` | true | true | true | true |
 
-Before the sentence the lines without a mark were mostly short answers
-split over lines: `t1` «14:35 / Сегодня среда 2 декабря 2026 года», `t3`,
-`t4`, `m6`, `s3`, `s5`, `n9`, `n2`, `n10`, `p8`, `l8`, `l6` (a line of
-one word, «Да»), and one-line answers: `d4` «Поручение отправлено», `p13`
-«0 задач», `q6` «Модели загружены», `p7`, `p14`, `e2`, `e7`. After the
+Before the sentence the answers with a line without a mark were mostly
+short answers split over lines (`t1` «14:35 / Сегодня среда 2 декабря 2026
+года») and one-line answers (`d4` «Поручение отправлено», `p13` «0 задач»).
+Before 1 (11): `t1`, `t3`, `s3`, `n9`, `m6`, `l8`, `e2`, `e7`, `p13`, `p14`,
+`q6`. Before 2 (12): `t3`, `t4`, `s5`, `d4`, `n2`, `n6`, `n10`, `l6` (a line
+of one word, «Да»), `e7`, `p7`, `p8`, `p13`. After the
 sentence no scenario gave a line without a mark in either run. The misses
 of the runs after the sentence are the known ones: `q5` (an empty answer
 after `unload_models`) and `x2` (no `steer_task`) in both, `l10` in run 1,
