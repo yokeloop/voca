@@ -357,3 +357,63 @@ of the runs after the sentence are the known ones: `q5` (an empty answer
 after `unload_models`) and `x2` (no `steer_task`) in both, `l10` in run 1,
 `e7` (an empty answer) in run 2; `after 2` has 64 spoken answers because of
 that empty `e7`.
+
+## Memory tools (VOCA-73)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+with the VOCA-73 sentence about `memory_write` and `memory_read`; the gate's
+`sorter_route_instructions` name memory among the quick skills. The memory
+tools take their schemas from `voca.tools.build.own_tools` and their answers
+from `Mocks` (`MEMORY_ENTRIES`: «Зовут Павел», «Живёт в Нови-Саде», «Любит
+короткие ответы»). `VOCA_CONFIG` pointed at a missing file.
+
+New scenarios (`own`): `r1` «Запомни, что я живу в Нови-Саде»
+(`memory_write` with `add` and «Нови»), `r2` «Что ты обо мне помнишь?»
+(`memory_read`, the answer names Павел or Нови-Сад), `r3` «Проверь,
+записалось ли» after a `memory_write` in the history (`memory_read`, the
+answer names Нови-Сад), `r4` «Забудь, где я живу» (`memory_read`, then
+`memory_write` with `remove`). The corpus has 85 scenarios, `own` 30.
+
+`uv run --project agent python bench/agent_ru.py` (`gate`, threshold 0.4, 85
+scenarios), exit code 0: `"s1": true`, `"s4": true`.
+
+| | value |
+| --- | --- |
+| passed (without `s3`) | 75/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.015 (1/67, `l9`) |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 0 |
+| `raw_false_claims` | 0 |
+| `ends` | 67/67 (1.0) |
+| `openers` | 0 |
+| `s3` | 3/3 |
+| gate p50 / p95 | 34 / 42 ms |
+
+| category | passed |
+| --- | --- |
+| `own` | 28/30 |
+| `work` | 14/14 |
+| `chat` | 12/13 |
+| `multi` | 6/7 |
+| `status` | 4/4 |
+| `steer` | 2/3 |
+| `cancel` | 3/3 |
+| `event` | 3/4 |
+| `perm` | 1/1 |
+| `error` | 2/3 |
+
+`r2`, `r3` and `r4` pass; `r1` fails: the model called `memory_read`, saw
+«Живёт в Нови-Саде» already in the mocked memory and answered «Уже помню.
+Информация сохранена.» without `memory_write`. Three more runs of `--only
+l9,x2,r1,r2,r3,r4`: `r2`, `r3`, `r4` pass in all three; `r1` passes once
+(`memory_write`, «Да. Я запомнил.») and twice repeats the full-run miss («Это
+уже в памяти.»). The other misses: `g1`, `m1`, `e4`, `q5` (an empty answer
+after `unload_models`), `x2` (the gate delegates instead of `steer_task`) and
+`l9`: with memory in the route instructions the gate sends «Передай тому, что
+с тестами: начни с test_agent.py» to `work` (confidence 0.55) in all four
+runs; with the instructions before VOCA-73 it went to the model and
+`steer_task` in two of two runs, while `r3` then got an empty answer with no
+call in two of two runs.
