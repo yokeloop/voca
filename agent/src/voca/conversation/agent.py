@@ -121,7 +121,7 @@ from voca.delegation.ports import (
 from voca.delegation.service import DelegationService
 from voca.delegation.sse import now_of, step_view
 from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, view
-from voca.speech.claims import cut_claims, finish_claims
+from voca.speech.claims import DELEGATION, SEARCHED, cut_claims, finish_claims
 from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
 
@@ -2337,7 +2337,7 @@ class VocaAgent(Agent):
         async for item in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
             if isinstance(item, str):
                 text, buffer, inside = scan(buffer + item, inside)
-                text, said, cut = cut_claims(said + text)
+                text, said, cut = cut_claims(said + text, DELEGATION | SEARCHED)
                 self._claims_cut(cut)
                 if text:
                     yield text
@@ -2347,7 +2347,7 @@ class VocaAgent(Agent):
                 and item.delta.content
             ):
                 text, buffer, inside = scan(buffer + item.delta.content, inside)
-                text, said, cut = cut_claims(said + text)
+                text, said, cut = cut_claims(said + text, DELEGATION | SEARCHED)
                 self._claims_cut(cut)
                 if text or item.delta.tool_calls or item.usage is not None:
                     yield llm.ChatChunk(
@@ -2363,7 +2363,7 @@ class VocaAgent(Agent):
                 yield item
         if not inside:
             said += buffer
-        text, cut = finish_claims(said)
+        text, cut = finish_claims(said, DELEGATION | SEARCHED)
         self._claims_cut(cut)
         if text:
             yield text
