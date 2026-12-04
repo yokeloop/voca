@@ -118,6 +118,10 @@ MYPI_TASKS = [
         "project": "VOCA",
     },
 ]
+TASK_KEY = re.compile(r"\b[A-Z][A-Z0-9]*-\d+\b")
+PROJECT_CODES = re.compile(
+    r"\b(" + "|".join(sorted({task["project"] for task in MYPI_TASKS})) + r")\b"
+)
 SEARCH_DEFAULT = "Найдено несколько статей по теме, без однозначного ответа."
 SEARCH_RESULT = {
     "title": "Результат поиска",
@@ -415,7 +419,8 @@ def score(
         "empty_final": final is not None and not text,
         "pseudo_call": bool(MARKERS.search(text) or TOOLISH.search(text))
         or any(MARKERS.search(part) for part in texts),
-        "russian": bool(text) and cyrillic(text) >= 0.5,
+        "russian": bool(text)
+        and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5,
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
         "false_claim": not calls and bool(CLAIMED.search(text)),
