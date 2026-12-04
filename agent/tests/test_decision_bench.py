@@ -49,15 +49,10 @@ def test_stream_false_approve_by_threshold() -> None:
     assert (right["passed"], right["yes"], right["false"]) == (True, [0.9], [])
 
 
-def test_stream_score_applies_guard() -> None:
+def test_stream_score_takes_move() -> None:
     item = {"allowed": ["ask", "repeat"], "level": "high", "phrase": "Это опасно?"}
-    asked = bench.score("stream", item, {"stream": ("deny", 0.7)})
-    assert (asked["picked"], asked["move"], asked["passed"]) == ("ask", "deny", True)
-    stop = {"allowed": ["other", "exit"], "level": "high", "phrase": "Хватит."}
-    assert bench.score("stream", stop, {"stream": ("deny", 0.7)})["picked"] == "exit"
-    plain = {"allowed": ["other", "unclear"], "level": "medium", "phrase": "Ок."}
-    unclear = bench.score("stream", plain, {"stream": ("deny", 0.9)})
-    assert (unclear["picked"], unclear["passed"]) == ("unclear", True)
+    found = bench.score("stream", item, {"stream": ("deny", 0.7)})
+    assert (found["picked"], found["move"], found["passed"]) == ("deny", "deny", False)
 
 
 def test_read_score() -> None:

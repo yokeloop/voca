@@ -51,8 +51,6 @@ from voca.conversation.approval_stream import (
     Waiting,
     ask_prompt,
     confirm_text,
-    exit_asked,
-    next_asked,
     notice_text,
     reading_text,
     step,
@@ -1913,19 +1911,6 @@ class VocaAgent(Agent):
             stream.confirming = False
             await self._stream_next(None)
             raise StopResponse()
-        if exit_asked(text):
-            self.log.write(
-                "approval_stream", action="exit", event_id=current, text=text
-            )
-            self._stream_close(EXIT_TEXT)
-            raise StopResponse()
-        if next_asked(text):
-            self.log.write(
-                "approval_stream", action="skip", event_id=current, text=text
-            )
-            stream.confirming = False
-            await self._stream_next(None)
-            raise StopResponse()
         result: Sorted | DecisionFailure = DecisionFailure("disabled", 0)
         if self.sorter is not None:
             _, result = await self._sort(
@@ -1957,7 +1942,6 @@ class VocaAgent(Agent):
         )
         action = step(
             stream,
-            text,
             result.move,
             result.move_confidence,
             event.danger or Danger.HIGH,

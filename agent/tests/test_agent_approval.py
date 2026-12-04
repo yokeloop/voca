@@ -1064,39 +1064,39 @@ def test_ask_failure_says_so(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     asyncio.run(main())
 
 
-def test_exit_word_closes_without_sorter(
+def test_exit_move_closes_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        sorter = FakeSorter({READ_TEXT: READ})
+        sorter = FakeSorter({READ_TEXT: READ, "Давай вернёмся.": sorted_("exit")})
         stand = Stand(tmp_path, sorter=sorter)
         session = attach(monkeypatch, stand)
         await request(stand, waiting("a", PACKAGE))
         await stopped(stand, READ_TEXT)
-        sorter.seen.clear()
         await stopped(stand, "Давай вернёмся.")
-        assert sorter.seen == []
+        assert sorter.asks[-1] == "stream"
         assert spoken(session)[-1] == EXIT_TEXT
         assert stand.agent.stream is None
         assert stand.backend.approved == []
+        rows = stand.all_rows("approval_stream")
+        assert [row["action"] for row in rows[-2:]] == ["exit", "close"]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
 
-def test_next_word_skips_without_sorter(
+def test_next_move_skips_request(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        sorter = FakeSorter({READ_TEXT: READ})
+        sorter = FakeSorter({READ_TEXT: READ, "Следующий.": sorted_("next")})
         stand = Stand(tmp_path, sorter=sorter)
         session = attach(monkeypatch, stand)
         await request(stand, waiting("a", PACKAGE))
         await request(stand, waiting("b", created_at=2.0))
         await stopped(stand, READ_TEXT)
-        sorter.seen.clear()
         await stopped(stand, "Следующий.")
-        assert sorter.seen == []
+        assert sorter.asks[-1] == "stream"
         assert spoken(session)[-1] == f"Запрос 2 из 2. {ROOT_READING}"
         assert stand.all_rows("approval_stream")[-1]["action"] == "skip"
         await stand.agent.stop_delegation()
@@ -1333,7 +1333,8 @@ def test_results_wait_for_stream(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        stand = Stand(tmp_path, sorter=FakeSorter({READ_TEXT: READ}))
+        sorter = FakeSorter({READ_TEXT: READ, "Хватит.": sorted_("exit")})
+        stand = Stand(tmp_path, sorter=sorter)
         session = attach(monkeypatch, stand)
         await request(stand, waiting("a", PACKAGE))
         await stopped(stand, READ_TEXT)
