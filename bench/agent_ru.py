@@ -54,6 +54,7 @@ from voca.speech.opener import OPENER, strip_opener
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools
 from voca.tools.clock import ZONE_UNKNOWN, time_view
+from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
 from voca.tools.turn import Turns
@@ -80,6 +81,8 @@ TOOL_NAMES = frozenset(
         "mypi_task_list",
         "mypi_task_show",
         "mypi_inbox",
+        "memory_read",
+        "memory_write",
     }
 )
 WORK = ("work",)
@@ -97,7 +100,9 @@ TOOLISH = re.compile(
 )
 CLAIMED = re.compile(
     r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|установлен"
-    r"|поставил|записал|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
+    r"|поставил|записала?(?!\w)|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
+    r"|(запомнил|сохранил|забыл)а?(?!\w)"
+    r"|(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
 )
 SENTENCE_END = re.compile(r"[.?!…][»\"'”)\]]*$")
 MYPI_TASKS = [
@@ -131,6 +136,11 @@ SEARCH_RESULT = {
     "description": SEARCH_DEFAULT,
 }
 NOW = datetime(2026, 12, 2, 14, 35)
+MEMORY_ENTRIES = [
+    {"id": 1, "section": "user", "text": "Зовут Павел"},
+    {"id": 2, "section": "user", "text": "Живёт в Нови-Саде"},
+    {"id": 3, "section": "notes", "text": "Любит короткие ответы"},
+]
 
 
 def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
@@ -139,6 +149,7 @@ def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
         weather=Weather(client, ""),
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
+        memory=MemoryTool(Path("memory.md"), 2200),
     )
 
 
@@ -311,6 +322,16 @@ class Mocks:
                         "created_at": "2026-12-02T09:00:00Z",
                     }
                 ]
+            }
+        if name == "memory_read":
+            return {"entries": MEMORY_ENTRIES, "chars": 96, "max_chars": 2200}
+        if name == "memory_write":
+            return {
+                "ok": True,
+                "op": args.get("op"),
+                "entries": MEMORY_ENTRIES,
+                "chars": 96,
+                "max_chars": 2200,
             }
         if name in ("unload_models", "load_models"):
             return {"ok": True}

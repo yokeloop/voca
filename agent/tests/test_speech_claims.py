@@ -101,3 +101,53 @@ def test_search_claim() -> None:
 def test_status_speech_kept() -> None:
     for line in ("Агент сейчас читает файлы.", "Поручение ещё идёт."):
         assert run([line]) == (line, [])
+
+
+def test_memory_claim_needs_memory_tool() -> None:
+    assert run(["Готово. Запомнил."]) == ("Готово. ", ["Запомнил."])
+    for tool in ("memory_write", "memory_read"):
+        assert run(["Готово. Запомнил."], frozenset({tool})) == (
+            "Готово. Запомнил.",
+            [],
+        )
+    assert run(["Готово. Запомнил."], frozenset({"get_time"})) == (
+        "Готово. ",
+        ["Запомнил."],
+    )
+    for sentence in ("Забыла.", "Записал.", "Сохранила.", "Удалил из памяти."):
+        assert claim(sentence, frozenset()), sentence
+    assert not claim("Hermes сохранил отчёт.", frozenset())
+
+
+def test_memory_participle_claim_needs_memory() -> None:
+    for sentence in (
+        "Сохранено в памяти.",
+        "Факт сохранён в память.",
+        "Из памяти забыто.",
+        "В памяти удалена запись.",
+        "Записано в память.",
+    ):
+        assert claim(sentence, frozenset()), sentence
+        assert not claim(sentence, frozenset({"memory_write"})), sentence
+        assert not claim(sentence, frozenset({"memory_read"})), sentence
+    assert not claim("Отчёт агента сохранён в памяти.", frozenset())
+    assert not claim("Не забыть купить хлеб.", frozenset())
+    assert not claim("Записанные данные готовы.", frozenset())
+
+
+def test_true_and_foreign_sentences_kept() -> None:
+    for sentence in (
+        "Да, записалось: живёт в Нови-Саде.",
+        "Да, сохранено, вы живёте в Нови-Саде.",
+        "Вы забыли указать город.",
+        "Задача удалена из списка.",
+        "Освободил память.",
+        "Модели выгружены, память освобождена.",
+    ):
+        assert not claim(sentence, frozenset()), sentence
+    assert run(
+        ["Да. Сохранено в памяти: живёт в Нови-Саде."], frozenset({"memory_read"})
+    ) == (
+        "Да. Сохранено в памяти: живёт в Нови-Саде.",
+        [],
+    )

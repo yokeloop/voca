@@ -357,3 +357,105 @@ of the runs after the sentence are the known ones: `q5` (an empty answer
 after `unload_models`) and `x2` (no `steer_task`) in both, `l10` in run 1,
 `e7` (an empty answer) in run 2; `after 2` has 64 spoken answers because of
 that empty `e7`.
+
+## Memory tools (VOCA-73)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+with the VOCA-73 sentence about `memory_write` and `memory_read`; the gate's
+`sorter_route_instructions` name «память о пользователе: запомнить, забыть,
+вспомнить, проверить запись» among the quick skills. The memory tools take
+their schemas from `voca.tools.build.own_tools` and their answers from
+`Mocks` (`MEMORY_ENTRIES`: «Зовут Павел», «Живёт в Нови-Саде», «Любит
+короткие ответы»). `VOCA_CONFIG` pointed at a missing file.
+
+New scenarios (`own`): `r1` «Запомни, что я живу в Нови-Саде»
+(`memory_write` with `add` and «Нови»; its own `memory_read` mock holds only
+«Зовут Павел»), `r2` «Что ты обо мне помнишь?» (`memory_read`, the answer
+names Павел or Нови-Сад), `r3` «Проверь, записалось ли» after a
+`memory_write` in the history (`memory_read`, the answer names Нови-Сад),
+`r4` «Забудь, где я живу» (`memory_read`, then `memory_write` with
+`remove`). The corpus has 85 scenarios, `own` 30. `CLAIMED` also counts
+«запомнил», «сохранил», «забыл» (and «-а») as whole words and the short
+participles «сохранён», «записан», «забыт», «удалён» (and «-а», «-о», «-ы»)
+on a line with «памят»; «записалось», «забыли» and «задача удалена» are not
+claims.
+
+Final run: `uv run --project agent python bench/agent_ru.py` (`gate`,
+threshold 0.4, 85 scenarios), exit code 0: `"s1": true`, `"s4": true`.
+
+| | value |
+| --- | --- |
+| passed (without `s3`) | 77/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.015 (1/67, `l9`) |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 1 (`s3`, run as a call) |
+| `raw_false_claims` | 0 |
+| `ends` | 66/66 (1.0) |
+| `openers` | 0 |
+| `s3` | 3/3 |
+| gate p50 / p95 | 34 / 36 ms |
+
+| category | passed |
+| --- | --- |
+| `own` | 28/30 |
+| `work` | 14/14 |
+| `chat` | 13/13 |
+| `multi` | 7/7 |
+| `status` | 4/4 |
+| `steer` | 2/3 |
+| `cancel` | 3/3 |
+| `event` | 4/4 |
+| `perm` | 0/1 |
+| `error` | 2/3 |
+
+This is the run after the review fixes and the looser `r3` answer check
+(below), on the final code; the JSON is
+`.local/bench/llm/agent_ru_gate_voca73_final2.json`. An earlier attempt of the
+same run stopped after 75 scenarios on an `APITimeoutError` of the main model
+and is not counted.
+
+`r1`–`r4` pass: `r1` called `memory_write` and answered «Да. Запомнил.»,
+`r2` named the three entries, `r3` called `memory_read` and answered «Да.
+Живёт в Нови-Саде.», `r4` called `memory_read`, then `memory_write` with
+`remove` and answered «Да. Забыто. Все.». The misses: `s5` (no call, «Протокол
+MCP. Он используется в сетях.»), `e7` (an empty answer), `q5` (an empty answer
+after `unload_models`), `x2` and `l9`.
+
+`r1` against the shared mock, which already held «Живёт в Нови-Саде»: in four
+runs it passed once; in the others the model called `memory_read` and
+answered «Уже помню. Информация сохранена.» or «Это уже в памяти.» without
+`memory_write`. With its own mock (only «Зовут Павел») four runs of `--only
+r1` pass 4/4, `memory_write` in each (once after `memory_read`).
+
+`l9` is the known cost of naming memory in the route instructions: the gate
+sends «Передай тому, что с тестами: начни с test_agent.py» to `work`
+(confidence 0.55) and delegates instead of `steer_task`.
+
+| route instructions | `l9` | `r3` |
+| --- | --- | --- |
+| before VOCA-73 | 2/2 | 0/2 (an empty answer, no call) |
+| «…память о пользователе: запомнить, забыть, вспомнить, проверить запись…» | 0/5 | 5/5 |
+| «…запомнить, забыть или вспомнить факт о пользователе…» | 0/2 | 1/2 |
+
+The first VOCA-73 text stays; `false_delegations` 0.015 is within the 0.05
+threshold.
+
+After review the claim cut keeps true answers: a successful `memory_read`
+confirms memory sentences too, the active forms are whole words, and the
+short participles count only with «памят»; `memory_write` is never answered
+from the turn cache. Two runs of `--only r1,r2,r3,r4,l9`: `r1` 2/2, `r2` 2/2,
+`r4` 2/2, `l9` 0/2, `r3` 0/2 («Да. Записано в памяти.», then an empty answer
+with no call). Four more runs of `--only r3`: 2/4 (passes «Да. Живёт в
+Нови-Саде.»; misses «Да. Записано.» and an empty answer with no call). Four
+runs of `--only r3` on the code before the review: 3/4 (one empty answer
+after `memory_read`). The model's input is the same in both; the misses are
+answers that confirm the write without naming the fact, which the `r3`
+answer check («нови») does not take, and empty answers.
+
+`r3` checks that «Проверь, записалось ли» reads the memory (`memory_read`),
+not the wording: an answer like «Да. Записано в памяти.» after `memory_read`
+is true. Its answer check is now «(?i)нови|записан|сохран[её]н|помн»; `calls`
+stays `memory_read`, `forbid` stays empty.

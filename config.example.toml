@@ -145,7 +145,7 @@ threshold_medium = 0.5
 threshold_high = 0.59
 # The route question, asked with every plain and read sort: does the reply give Hermes new long work;
 # the criteria are [decision.sorter_route_criteria].
-sorter_route_instructions = "Голосовой ассистент умеет сам быстро: погода, время, короткий поиск, задачи и входящие mypi, а также узнать статус уже запущенного поручения Hermes, передать ему сообщение или остановить его. Долгую работу (код, репозитории, файлы, серверы, логи, глубокое исследование, длинные тексты, планы) он поручает Hermes. Что нужно сделать по фразе пользователя?"
+sorter_route_instructions = "Голосовой ассистент умеет сам быстро: погода, время, короткий поиск, задачи и входящие mypi, память о пользователе: запомнить, забыть, вспомнить, проверить запись, а также узнать статус уже запущенного поручения Hermes, передать ему сообщение или остановить его. Долгую работу (код, репозитории, файлы, серверы, логи, глубокое исследование, длинные тексты, планы) он поручает Hermes. Что нужно сделать по фразе пользователя?"
 # The confidence of a work answer needed to give the reply to Hermes without the main model.
 route_threshold = 0.4
 
