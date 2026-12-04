@@ -294,3 +294,26 @@ not touch them. `--only status` gave 12/12 against 16/20 over five runs in
 VOCA-70. S3 gave 7/9. In run 3, `e3` called `steer_task` and answered in
 English, «Task answered.», failing the Cyrillic-share check, and `e8` called
 `list_notifications` and answered «Скажите зачитай уведомления».
+
+After this, `speech/calls.py` also parses the parenthesised form
+`name(key="value", …)` (double or single quotes, bare numbers and
+`true`/`false`, `=` or `:`), but only for the tool names passed to the
+parser: `llm_node` and the bench pass all tool names of the request. It runs
+the call when the tool is on in the turn, otherwise cuts it; a «)» inside
+quotes does not close the form, and prose like «погода (в Москве)» or an
+unknown name with «(» is kept. Three more runs of `--only own`:
+
+| | run 1 | run 2 | run 3 |
+| --- | --- | --- | --- |
+| `own` | 25/26 (0.96) | 23/26 (0.88) | 25/26 (0.96) |
+| `pseudo_calls` | 0 | 0 | 0 |
+| `raw_pseudo_calls` | 0 | 1 | 2 |
+| `p18` | pass | fail | pass |
+
+Text calls run as real calls: `s3` (`web_search`) in run 2, `s2`
+(`web_search`) and `p13` (`mypi_task_list`) in run 3; none was spoken. The
+misses: `q5` in every run (an empty answer after `unload_models`); in run 2
+`t3` (no `get_time`, «Мне нужно узнать ваш часовой пояс.») and `p18`, which
+called `mypi_task_list` and answered «3 задачи / VOCA-56 new / VOCA-57 new
+VOCA-63 review»: the English status words fail the Cyrillic-share check. The
+`own` share is below 0.90 in run 2.
