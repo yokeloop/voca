@@ -472,6 +472,7 @@ class VocaAgent(Agent):
         load_words: frozenset[str] = frozenset(),
         wake_word: str = "загрузи",
         route_threshold: float | None = None,
+        answer_threshold: float | None = None,
         tools: list[llm.Tool] | None = None,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
@@ -550,6 +551,7 @@ class VocaAgent(Agent):
         self.wake_word = wake_word
         self.code_said: tuple[str, float] | None = None
         self.route_threshold = route_threshold
+        self.answer_threshold = answer_threshold
         self.on_archive: OnArchive | None = None
         self.route_said: str | None = None
 
@@ -1387,6 +1389,9 @@ class VocaAgent(Agent):
             if result.route is not None:
                 answers["route"] = result.route
                 answers["route_confidence"] = result.route_confidence
+            if result.answer is not None:
+                answers["answer"] = result.answer
+                answers["answer_confidence"] = result.answer_confidence
             self.log.write(
                 "sorter",
                 branch=branch,
@@ -1627,6 +1632,21 @@ class VocaAgent(Agent):
         task = waiting[0]
         choices = [str(choice) for choice in waiting[0].question.get("choices") or []]
         if answer_choice(text, choices) is None:
+            return
+        if self.sorter is None or self.answer_threshold is None:
+            return
+        _, result = await self._sort(
+            text,
+            "hook",
+            speaking=False,
+            ask="answer",
+            agent_last=str(waiting[0].question.get("question") or ""),
+        )
+        if (
+            not isinstance(result, Sorted)
+            or result.answer != "answer"
+            or result.answer_confidence < self.answer_threshold
+        ):
             return
         key = short_id(task.tool_call_id)
         try:

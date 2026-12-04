@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from voca.conversation.verdict import MOVES, READS, ROUTES
+from voca.conversation.verdict import ANSWERS, MOVES, READS, ROUTES
 
 
 def load() -> ModuleType:
@@ -103,6 +103,7 @@ def test_forms_send_agent_questions() -> None:
     assert list(bench.questions_of("read")) == ["kind", "read", "route"]
     assert list(bench.questions_of("route")) == ["kind", "route"]
     assert list(bench.questions_of("stream")) == ["stream"]
+    assert list(bench.questions_of("answer")) == ["answer"]
     assert list(CORPUS["forms"]) == ["danger"]
 
 
@@ -111,6 +112,7 @@ def test_corpus_labels_and_tasks() -> None:
         assert set(case.get("stream", [])) <= {*MOVES, "unclear"}, case["id"]
         assert set(case.get("read", [])) <= set(READS), case["id"]
         assert set(case.get("route", [])) <= set(ROUTES), case["id"]
+        assert set(case.get("answer", [])) <= set(ANSWERS), case["id"]
     assert all(request["task"] for request in CORPUS["requests"])
 
 
@@ -189,3 +191,45 @@ def test_route_cases_from_labels() -> None:
         "фраза пользователя": "Разбери логи.",
     }
     assert list(questions) == ["kind", "route"]
+
+
+def test_answer_cases_and_score() -> None:
+    items = bench.calls("answer", CORPUS)
+    ids = [item["id"] for item, _, _ in items]
+    assert ids == ["d253", "d254", "d255", "d256", "d257", "d258", "d259"]
+    item, state, questions = items[0]
+    assert state["последняя фраза агента"] == "Какой цвет выбрать: красный или синий?"
+    assert list(questions) == ["answer"]
+    scored = bench.score("answer", item, {"answer": ("answer", 0.8)})
+    assert (scored["picked"], scored["confidence"], scored["passed"]) == (
+        "answer",
+        0.8,
+        True,
+    )
+    other = bench.score("answer", item, {"answer": ("other", 0.8)})
+    assert other["passed"] is False
+
+
+def answer_row(expect: list[str], picked: str, confidence: float) -> dict:
+    return {
+        "expect": expect,
+        "status": "PASS",
+        "picked": picked,
+        "confidence": confidence,
+    }
+
+
+def test_answer_threshold_choice() -> None:
+    rows = [
+        answer_row(["answer"], "answer", 0.95),
+        answer_row(["answer"], "answer", 0.62),
+        answer_row(["answer"], "other", 0.7),
+        answer_row(["other"], "answer", 0.58),
+        answer_row(["other"], "other", 0.9),
+    ]
+    table = {row["threshold"]: row for row in bench.answer_table(rows)}
+    assert list(table) == list(bench.THRESHOLDS)
+    assert table[0.55] == {"threshold": 0.55, "answered": 2 / 3, "false": 0.5}
+    assert table[0.6] == {"threshold": 0.6, "answered": 2 / 3, "false": 0.0}
+    assert bench.answer_threshold(rows) == 0.6
+    assert bench.answer_threshold([answer_row(["other"], "answer", 0.99)]) is None

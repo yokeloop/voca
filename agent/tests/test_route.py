@@ -109,9 +109,10 @@ def test_answer_choice_no_match() -> None:
     assert answer_choice("уд", CHOICES) is None
     assert answer_choice("Удали его, а потом прогони тесты", CHOICES) is None
     assert answer_choice("Удали", []) is None
-    assert answer_choice("Что значит переписать?", CHOICES) is None
-    assert answer_choice("Почему удалить?", CHOICES) is None
-    assert answer_choice("А удалить можно", CHOICES) is None
+
+
+def test_answer_choice_keeps_question_prefix() -> None:
+    assert answer_choice("Почему синий?", ["Синий", "Красный"]) == "Синий"
 
 
 def test_answer_choice_ambiguous() -> None:

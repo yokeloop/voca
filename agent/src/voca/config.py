@@ -19,7 +19,14 @@ from pydantic_settings import (
 )
 
 from voca.conversation.approval_stream import Thresholds
-from voca.conversation.verdict import KINDS, MOVES, READS, ROUTES, SorterPrompt
+from voca.conversation.verdict import (
+    ANSWERS,
+    KINDS,
+    MOVES,
+    READS,
+    ROUTES,
+    SorterPrompt,
+)
 
 WORD = re.compile(r"^\w+$")
 DAILY_AT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -144,6 +151,18 @@ class DecisionConfig(BaseModel):
         "talk": "просто ответить словами",
     }
     route_threshold: float = Field(default=0.4, gt=0, le=1)
+    sorter_answer_instructions: str = (
+        "Hermes задал пользователю вопрос с вариантами ответа; последняя фраза "
+        "агента — этот вопрос. Что делает пользователь этой фразой?"
+    )
+    sorter_answer_criteria: dict[str, str] = {
+        "answer": "отвечает на вопрос Hermes: называет или выбирает вариант, даже "
+        "одним словом и с вопросительной интонацией: «второй», «давай первый», "
+        "«первый?»",
+        "other": "спрашивает о вариантах, переспрашивает или говорит о другом: «а "
+        "чем они отличаются?», «почему этот?», «какой из них лучше?»",
+    }
+    answer_threshold: float = Field(default=0.5, gt=0, le=1)
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.59, gt=0, le=1)
@@ -161,6 +180,10 @@ class DecisionConfig(BaseModel):
         if set(self.sorter_route_criteria) != set(ROUTES):
             raise ValueError(
                 "decision.sorter_route_criteria: нужны " + ", ".join(ROUTES)
+            )
+        if set(self.sorter_answer_criteria) != set(ANSWERS):
+            raise ValueError(
+                "decision.sorter_answer_criteria: нужны " + ", ".join(ANSWERS)
             )
         texts = {
             "url": self.url,
@@ -184,6 +207,11 @@ class DecisionConfig(BaseModel):
             **{
                 f"sorter_route_criteria.{name}": text
                 for name, text in self.sorter_route_criteria.items()
+            },
+            "sorter_answer_instructions": self.sorter_answer_instructions,
+            **{
+                f"sorter_answer_criteria.{name}": text
+                for name, text in self.sorter_answer_criteria.items()
             },
         }
         for name, text in texts.items():
@@ -209,6 +237,8 @@ class DecisionConfig(BaseModel):
             stream_criteria=dict(self.sorter_stream_criteria),
             route_instructions=self.sorter_route_instructions,
             route_criteria=dict(self.sorter_route_criteria),
+            answer_instructions=self.sorter_answer_instructions,
+            answer_criteria=dict(self.sorter_answer_criteria),
         )
 
     def thresholds(self) -> Thresholds:

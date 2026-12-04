@@ -174,6 +174,7 @@ async def entrypoint(ctx: JobContext) -> None:
         load_words=settings.models.words(),
         wake_word=settings.models.load_words[0],
         route_threshold=settings.decision.route_threshold,
+        answer_threshold=settings.decision.answer_threshold,
         tools=own,
     )
     turns.voice = agent.say_filler

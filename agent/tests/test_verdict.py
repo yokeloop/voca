@@ -4,6 +4,7 @@ import pytest
 
 from voca.config import DecisionConfig
 from voca.conversation.verdict import (
+    ANSWERS,
     KINDS,
     MOVES,
     READS,
@@ -29,6 +30,8 @@ SORTER = SorterPrompt(
     stream_criteria={name: f"ход {name}" for name in MOVES},
     route_instructions="Что нужно сделать?",
     route_criteria={name: f"путь {name}" for name in ROUTES},
+    answer_instructions="Отвечает ли на вопрос Hermes?",
+    answer_criteria={name: f"ответ {name}" for name in ANSWERS},
 )
 ROUTE = {
     "type": "choice",
@@ -134,6 +137,23 @@ def test_stream_body_has_no_route() -> None:
         assert list(body["questions"]) == ["stream"]
 
 
+def test_body_answer_ask_only_answer() -> None:
+    state = sorter_state("Какой цвет выбрать: красный или синий?", "Синий.")
+    for route in (True, False):
+        body = sorter_body(SORTER, state, "d1-2B", "answer", route=route)
+        assert body == {
+            "model": "d1-2B",
+            "state": state,
+            "questions": {
+                "answer": {
+                    "type": "choice",
+                    "instructions": "Отвечает ли на вопрос Hermes?",
+                    "criteria": {"answer": "ответ answer", "other": "ответ other"},
+                }
+            },
+        }
+
+
 def choice(name: Any, confidence: Any = 0.7) -> Any:
     return {"type": "choice", "choice": name, "confidence": confidence}
 
@@ -198,6 +218,18 @@ def test_read_sort_route_required_for_route_ask() -> None:
     )
     bad = {"answers": {"route": choice("later")}}
     assert read_sort(bad, 40, ask="route") == DecisionFailure("bad_answer", 40)
+
+
+def test_read_sort_answer() -> None:
+    data = {"answers": {"answer": choice("answer", 0.8)}}
+    assert read_sort(data, 40, ask="answer") == Sorted(
+        None, 0.0, 40, answer="answer", answer_confidence=0.8
+    )
+    assert read_sort(sort_answer("reply"), 40, ask="answer") == DecisionFailure(
+        "bad_answer", 40
+    )
+    bad = {"answers": {"answer": choice("maybe")}}
+    assert read_sort(bad, 40, ask="answer") == DecisionFailure("bad_answer", 40)
 
 
 def test_drop_keeps_stream_answer() -> None:
