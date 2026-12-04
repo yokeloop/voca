@@ -88,8 +88,9 @@ Scripts:
   question event, spoken with the question prompt through `notification_view`,
   without a `delivery_` pair. The model's speech is scored after the guards
   of `llm_node`: text calls are run (`by: "text"`) and cut, at most 4 calls
-  a turn, claims cut by the results of the turn; the raw `pseudo_call` and
-  `false_claim` are written to `raw`. `--only` takes
+  a turn, claims cut by the results of the turn, a leading «Кстати» cut
+  (`speech/opener.py`); event scenarios get the claim and «Кстати» cuts; the
+  raw `pseudo_call`, `false_claim` and `opener` are written to `raw`. `--only` takes
   ids or categories separated by commas. The summary: `launched` (the share of
   `work` and `x1` with `delegate` called by the gate or the model),
   `false_claims`, `false_delegations` (the share of the others with a
@@ -97,7 +98,9 @@ Scripts:
   `pseudo_calls`, `raw_pseudo_calls`, `raw_false_claims`, `s4`, `gate_p95_ms`,
   `ends` (VOCA-74: the share of the model's non-empty answers, gate phrases
   aside, where every non-empty line ends with `.`, `?`, `!` or `…`, closing
-  quotes and brackets allowed after the mark; not part of `pass`, S1 or S4);
+  quotes and brackets allowed after the mark; not part of `pass`, S1 or S4),
+  `openers` and `raw_openers` (VOCA-72: answers starting with «Кстати» after
+  and before the guards; not part of `pass`, S1 or S4);
   `e2`, `e3`, `e8` (`s3`) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json`; in `gate` mode exits 1 when S1 or
