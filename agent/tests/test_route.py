@@ -18,42 +18,33 @@ TEXT = "Разбери последние коммиты voca и напиши, �
 
 
 def test_decide_work_above_threshold() -> None:
-    assert decide(WORK, 0.6, TEXT, running=False) == "work"
-    assert decide(WORK, 0.8, TEXT, running=True) == "work"
+    assert decide(WORK, 0.6) == "work"
+    assert decide(WORK, 0.8) == "work"
 
 
 def test_decide_below_threshold_none() -> None:
-    assert decide(WORK, 0.85, TEXT, running=False) is None
+    assert decide(WORK, 0.85) is None
     quick = Sorted("reply", 0.9, 30, route="quick", route_confidence=0.99)
-    assert decide(quick, 0.6, TEXT, running=False) is None
+    assert decide(quick, 0.6) is None
     unasked = Sorted("reply", 0.9, 30)
-    assert decide(unasked, 0.6, TEXT, running=False) is None
+    assert decide(unasked, 0.6) is None
 
 
 def test_decide_failure_none() -> None:
-    assert decide(DecisionFailure("timeout", 300), 0.6, TEXT, running=False) is None
-    assert decide(None, 0.6, TEXT, running=False) is None
+    assert decide(DecisionFailure("timeout", 300), 0.6) is None
+    assert decide(None, 0.6) is None
 
 
-def test_decide_more_word_while_running_is_steer() -> None:
-    text = "А ещё пусть потом прогонит линтер."
-    assert decide(WORK, 0.6, text, running=True) == "steer"
-    assert decide(WORK, 0.6, "Пусть тоже проверит тесты.", running=True) == "steer"
-
-
-def test_decide_more_word_without_running_is_work() -> None:
-    text = "А ещё пусть потом прогонит линтер."
-    assert decide(WORK, 0.6, text, running=False) == "work"
+def test_decide_work_while_running_is_work() -> None:
+    assert decide(WORK, 0.6) == "work"
 
 
 def test_decide_work_while_answering_is_steer() -> None:
-    text = "Перепиши его под новый код."
-    assert decide(WORK, 0.6, text, running=False, answering=True) == "steer"
+    assert decide(WORK, 0.6, answering=True) == "steer"
 
 
 def test_decide_answering_below_threshold_none() -> None:
-    text = "Перепиши его под новый код."
-    assert decide(WORK, 0.85, text, running=False, answering=True) is None
+    assert decide(WORK, 0.85, answering=True) is None
 
 
 def test_task_input_sections_and_pair_limit() -> None:

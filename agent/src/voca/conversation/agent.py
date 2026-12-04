@@ -1594,8 +1594,6 @@ class VocaAgent(Agent):
             decision = decide(
                 result,
                 self.route_threshold,
-                text,
-                running=await self._running(),
                 answering=await self._answering(),
             )
             if decision == "steer":

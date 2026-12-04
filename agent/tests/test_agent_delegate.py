@@ -1993,32 +1993,6 @@ def test_glued_reply_asks_route(
     asyncio.run(main())
 
 
-def test_route_correction_goes_to_model(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    text = "А ещё пусть потом прогонит линтер."
-
-    async def main() -> None:
-        stand, _, session, _ = route_stand(
-            tmp_path,
-            monkeypatch,
-            {text: Sorted("reply", 0.9, 30, route="work", route_confidence=0.9)},
-        )
-        stand.put(Task("a1", "Почини тесты", TaskStatus.RUNNING, 1.0, run_id="r"))
-        assert not await route_turn(stand.agent, said(text))
-        assert list(stand.repo.tasks) == ["a1"]
-        assert session.calls == []
-        [row] = routed_rows(stand)
-        assert (row["action"], row["id"], row["text"], row["route_confidence"]) == (
-            "steer",
-            None,
-            text,
-            0.9,
-        )
-
-    asyncio.run(main())
-
-
 def test_route_deferred_then_glued(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

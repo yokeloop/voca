@@ -3,7 +3,6 @@ import random
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from voca.conversation.explicit import MORE
 from voca.conversation.verdict import DecisionFailure, Sorted, words
 
 Decision = Literal["work", "steer"]
@@ -41,9 +40,7 @@ QUESTION_WORDS = frozenset(
 def decide(
     result: Sorted | DecisionFailure | None,
     threshold: float,
-    text: str,
     *,
-    running: bool,
     answering: bool = False,
 ) -> Decision | None:
     if not isinstance(result, Sorted):
@@ -51,8 +48,6 @@ def decide(
     if result.route != "work" or result.route_confidence < threshold:
         return None
     if answering:
-        return "steer"
-    if running and MORE.intersection(words(text)):
         return "steer"
     return "work"
 

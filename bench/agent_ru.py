@@ -814,8 +814,6 @@ async def run_case(
             decision = decide(
                 result,
                 threshold,
-                case["user"],
-                running=running(case),
                 answering=answering(case),
             )
             record["route"] = decision
