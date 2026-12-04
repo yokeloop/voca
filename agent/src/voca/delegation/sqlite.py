@@ -12,23 +12,26 @@ from voca.delegation.events import (
     EventKind,
     EventState,
     closed_reason,
+    open_question,
     open_request,
 )
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import Step
 from voca.delegation.sse import STEPS_KEPT
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 MIGRATIONS = (
     Path(__file__).parent / "migrations" / "001-tasks.sql",
     Path(__file__).parent / "migrations" / "002-stop-reason.sql",
     Path(__file__).parent / "migrations" / "003-events.sql",
     Path(__file__).parent / "migrations" / "004-input.sql",
     Path(__file__).parent / "migrations" / "005-steps.sql",
+    Path(__file__).parent / "migrations" / "006-question.sql",
 )
 COLUMNS = (
     "tool_call_id, text, status, run_id, result, error, "
-    "created_at, delivered_at, stop_requested_at, approval, stop_reason, input"
+    "created_at, delivered_at, stop_requested_at, approval, stop_reason, input, "
+    "question"
 )
 EVENT_COLUMNS = "id, tool_call_id, kind, request_id, danger, state, created_at, updated_at, closed_reason"
 
@@ -48,6 +51,12 @@ def dump_approval(task: Task) -> str | None:
     return json.dumps(task.approval, ensure_ascii=False)
 
 
+def dump_question(task: Task) -> str | None:
+    if task.question is None:
+        return None
+    return json.dumps(task.question, ensure_ascii=False)
+
+
 def task_of(row: tuple[Any, ...]) -> Task:
     approval = row[9]
     return Task(
@@ -63,6 +72,7 @@ def task_of(row: tuple[Any, ...]) -> Task:
         approval=None if approval is None else json.loads(approval),
         stop_reason=row[10],
         input=row[11],
+        question=None if row[12] is None else json.loads(row[12]),
     )
 
 
@@ -126,7 +136,7 @@ class SqliteTaskRepository:
 
     def _insert(self, task: Task) -> tuple[Task, bool]:
         cursor = self.db.execute(
-            f"INSERT INTO tasks ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            f"INSERT INTO tasks ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(tool_call_id) DO NOTHING",
             (
                 task.tool_call_id,
@@ -141,6 +151,7 @@ class SqliteTaskRepository:
                 dump_approval(task),
                 task.stop_reason,
                 task.input,
+                dump_question(task),
             ),
         )
         if cursor.rowcount == 0:
@@ -154,7 +165,8 @@ class SqliteTaskRepository:
         try:
             self.db.execute(
                 "UPDATE tasks SET status = ?, run_id = ?, result = ?, error = ?, "
-                "delivered_at = ?, stop_requested_at = ?, approval = ?, stop_reason = ? "
+                "delivered_at = ?, stop_requested_at = ?, approval = ?, question = ?, "
+                "stop_reason = ? "
                 "WHERE tool_call_id = ?",
                 (
                     task.status.value,
@@ -164,6 +176,7 @@ class SqliteTaskRepository:
                     task.delivered_at,
                     task.stop_requested_at,
                     dump_approval(task),
+                    dump_question(task),
                     task.stop_reason,
                     task.tool_call_id,
                 ),
@@ -172,7 +185,10 @@ class SqliteTaskRepository:
                 self.db.execute(
                     "INSERT INTO events (tool_call_id, kind, request_id, danger, state, "
                     "created_at, updated_at, closed_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT(tool_call_id, kind, request_id) DO NOTHING",
+                    "ON CONFLICT(tool_call_id, kind, request_id) DO UPDATE SET "
+                    "state = 'arrived', closed_reason = NULL, "
+                    "updated_at = excluded.updated_at "
+                    "WHERE events.kind = 'question' AND events.state = 'closed'",
                     (
                         event.tool_call_id,
                         event.kind.value,
@@ -197,6 +213,13 @@ class SqliteTaskRepository:
                 "WHERE tool_call_id = ? AND kind = 'approval' AND state != 'closed' "
                 "AND (? IS NULL OR request_id != ?)",
                 (at, task.tool_call_id, current, current),
+            )
+            asked = open_question(task)
+            self.db.execute(
+                "UPDATE events SET state = 'closed', closed_reason = 'resolved', updated_at = ? "
+                "WHERE tool_call_id = ? AND kind = 'question' AND state != 'closed' "
+                "AND (? IS NULL OR request_id != ?)",
+                (at, task.tool_call_id, asked, asked),
             )
             self.db.execute("COMMIT")
         except BaseException:
@@ -312,7 +335,8 @@ class SqliteTaskRepository:
         async with self.lock:
             return await asyncio.to_thread(
                 self._select,
-                "WHERE status IN ('queued', 'running', 'waiting_approval', 'unknown') "
+                "WHERE status IN ('queued', 'running', 'waiting_approval', 'waiting_answer', "
+                "'unknown') "
                 "ORDER BY created_at",
             )
 

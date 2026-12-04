@@ -155,6 +155,14 @@ def test_delegation_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
     write_config(tmp_path, monkeypatch, "[delegation]\napproval_reminder_s = 300\n")
     with pytest.raises(pydantic.ValidationError):
         Settings()
+    monkeypatch.delenv("VOCA_CONFIG")
+    assert Settings().delegation.answer_timeout_s == 300
+    monkeypatch.setenv("VOCA_DELEGATION__ANSWER_TIMEOUT_S", "30")
+    assert Settings().delegation.answer_timeout_s == 30
+    monkeypatch.delenv("VOCA_DELEGATION__ANSWER_TIMEOUT_S")
+    write_config(tmp_path, monkeypatch, "[delegation]\nanswer_timeout_s = 0\n")
+    with pytest.raises(pydantic.ValidationError):
+        Settings()
 
 
 def test_hermes_key_only_from_env(

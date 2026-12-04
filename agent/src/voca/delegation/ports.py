@@ -51,6 +51,7 @@ class RunState:
     result: str | None = None
     error: str | None = None
     approval: dict[str, Any] | None = None
+    question: dict[str, Any] | None = None
     admission: dict[str, Any] | None = None
 
 
@@ -106,6 +107,10 @@ class DelegationBackend(Protocol):
     async def resolve_unknown(self, run_id: str, admission: dict[str, Any]) -> None: ...
 
     async def steer(self, run_id: str, text: str) -> None: ...
+
+    async def clarify(
+        self, run_id: str, question: dict[str, Any], answer: str
+    ) -> None: ...
 
     def events(
         self, run_id: str, last_seq: int | None

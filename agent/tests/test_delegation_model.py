@@ -26,6 +26,25 @@ def test_allowed_transitions() -> None:
     assert waiting.transition(TaskStatus.SUCCEEDED).status == TaskStatus.SUCCEEDED
 
 
+def test_question_transitions() -> None:
+    question = {"request_id": "p1"}
+    running = task(TaskStatus.RUNNING)
+    asking = running.transition(TaskStatus.WAITING_ANSWER, question=question)
+    assert asking.status == TaskStatus.WAITING_ANSWER
+    assert asking.question == question
+    assert asking.transition(TaskStatus.RUNNING).status == TaskStatus.RUNNING
+    waiting = asking.transition(TaskStatus.WAITING_APPROVAL)
+    assert waiting.transition(TaskStatus.WAITING_ANSWER).status == (
+        TaskStatus.WAITING_ANSWER
+    )
+    unknown = asking.transition(TaskStatus.UNKNOWN)
+    assert unknown.transition(TaskStatus.WAITING_ANSWER).status == (
+        TaskStatus.WAITING_ANSWER
+    )
+    assert asking.transition(TaskStatus.SUCCEEDED).status == TaskStatus.SUCCEEDED
+    assert asking.transition(TaskStatus.FAILED).status == TaskStatus.FAILED
+
+
 @pytest.mark.parametrize(
     ("source", "target"),
     [
@@ -35,6 +54,8 @@ def test_allowed_transitions() -> None:
         (TaskStatus.SUCCEEDED, TaskStatus.RUNNING),
         (TaskStatus.FAILED, TaskStatus.RUNNING),
         (TaskStatus.SUCCEEDED, TaskStatus.FAILED),
+        (TaskStatus.QUEUED, TaskStatus.WAITING_ANSWER),
+        (TaskStatus.WAITING_ANSWER, TaskStatus.QUEUED),
     ],
 )
 def test_forbidden_transitions(source: TaskStatus, target: TaskStatus) -> None:
@@ -47,6 +68,7 @@ def test_is_open() -> None:
         TaskStatus.QUEUED,
         TaskStatus.RUNNING,
         TaskStatus.WAITING_APPROVAL,
+        TaskStatus.WAITING_ANSWER,
         TaskStatus.UNKNOWN,
     ):
         assert task(status).is_open

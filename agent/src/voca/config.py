@@ -299,6 +299,7 @@ class DelegationConfig(BaseModel):
     run_timeout: float = Field(default=900.0, gt=0)
     approval_timeout_s: float = Field(default=300.0, gt=0)
     approval_reminder_s: float = Field(default=60.0, ge=0)
+    answer_timeout_s: float = Field(default=300.0, gt=0)
 
     @field_validator("path")
     @classmethod

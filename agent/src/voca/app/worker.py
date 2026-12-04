@@ -104,7 +104,10 @@ async def entrypoint(ctx: JobContext) -> None:
             settings.hermes_url, settings.hermes_key.get_secret_value()
         )
         delegation = DelegationService(
-            tasks, backend, run_timeout=settings.delegation.run_timeout
+            tasks,
+            backend,
+            run_timeout=settings.delegation.run_timeout,
+            answer_timeout=settings.delegation.answer_timeout_s,
         )
     elif tasks is not None:
         logging.getLogger("voca.tasks").warning(

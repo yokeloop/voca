@@ -4,6 +4,7 @@ from voca.conversation.route import (
     FAILED_PHRASE,
     PAIRS,
     PHRASES,
+    answer_choice,
     decide,
     pick,
     task_input,
@@ -41,6 +42,16 @@ def test_decide_more_word_while_running_is_steer() -> None:
 def test_decide_more_word_without_running_is_work() -> None:
     text = "А ещё пусть потом прогонит линтер."
     assert decide(WORK, 0.6, text, running=False) == "work"
+
+
+def test_decide_work_while_answering_is_steer() -> None:
+    text = "Перепиши его под новый код."
+    assert decide(WORK, 0.6, text, running=False, answering=True) == "steer"
+
+
+def test_decide_answering_below_threshold_none() -> None:
+    text = "Перепиши его под новый код."
+    assert decide(WORK, 0.85, text, running=False, answering=True) is None
 
 
 def test_task_input_sections_and_pair_limit() -> None:
@@ -88,3 +99,27 @@ def test_pick_never_repeats_last() -> None:
         assert last != PHRASES[2]
         assert last in PHRASES
     assert FAILED_PHRASE not in PHRASES
+
+
+CHOICES = ["удалить (Recommended)", "переписать"]
+
+
+def test_answer_choice_matches_word_forms() -> None:
+    assert answer_choice("Удали", CHOICES) == "удалить (Recommended)"
+    assert answer_choice("перепиши.", CHOICES) == "переписать"
+    assert answer_choice("Давай, перепиши его", CHOICES) == "переписать"
+
+
+def test_answer_choice_no_match() -> None:
+    assert answer_choice("как дела", CHOICES) is None
+    assert answer_choice("уд", CHOICES) is None
+    assert answer_choice("Удали его, а потом прогони тесты", CHOICES) is None
+    assert answer_choice("Удали", []) is None
+    assert answer_choice("Что значит переписать?", CHOICES) is None
+    assert answer_choice("Почему удалить?", CHOICES) is None
+    assert answer_choice("Удалить?", CHOICES) is None
+    assert answer_choice("А удалить можно", CHOICES) is None
+
+
+def test_answer_choice_ambiguous() -> None:
+    assert answer_choice("удали", ["удалить", "удалить всё"]) is None

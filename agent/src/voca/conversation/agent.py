@@ -75,7 +75,15 @@ from voca.conversation.explicit import request, tool_for
 from voca.conversation.glue import FACT_PREFIXES, Entry, glue
 from voca.conversation.instructions import InstructionLoader, InstructionSet
 from voca.conversation.memory import compose, read_memory
-from voca.conversation.route import FAILED_PHRASE, PHRASES, decide, pick, task_input
+from voca.conversation.route import (
+    ANSWER_PHRASE,
+    FAILED_PHRASE,
+    PHRASES,
+    answer_choice,
+    decide,
+    pick,
+    task_input,
+)
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
     Ask,
@@ -87,7 +95,13 @@ from voca.conversation.verdict import (
     sorter_state,
 )
 from voca.delegation.danger import Danger
-from voca.delegation.events import DENIED, Event, EventKind, open_request
+from voca.delegation.events import (
+    DENIED,
+    Event,
+    EventKind,
+    open_question,
+    open_request,
+)
 from voca.delegation.model import (
     CANCELLED,
     GATEWAY_RESTART,
@@ -147,6 +161,8 @@ MODELS_LOAD_FAILED = "Не удалось загрузить модели."
 APPROVAL_KEY = "approval:"
 REMIND_KEY = "remind:"
 BUTTON_KEY = "button:"
+QUESTION_KEY = "question:"
+STEERABLE = frozenset({TaskStatus.RUNNING, TaskStatus.WAITING_ANSWER})
 APPROVAL_TIMEOUT_S = 300.0
 APPROVAL_REMINDER_S = 60.0
 FINAL_WAIT_S = 3.0
@@ -215,9 +231,18 @@ def task_view(task: Task, denied: bool = False) -> dict[str, Any]:
         view["result"] = clip(task.result or "", TOOL_RESULT_LIMIT)
     elif task.status == TaskStatus.FAILED:
         view["error"] = FAILURE_REASONS.get(task.error or "", FAILURE_DEFAULT)
+    if task.status == TaskStatus.WAITING_ANSWER and task.question is not None:
+        view["question"] = question_view(task.question)
     if denied and task.status != TaskStatus.WAITING_APPROVAL:
         view["approval"] = "denied"
     return view
+
+
+def question_view(question: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "question": clip(str(question.get("question") or ""), TOOL_RESULT_LIMIT),
+        "choices": [str(choice) for choice in question.get("choices") or []],
+    }
 
 
 def waiting_of(event: Event, task: Task) -> Waiting:
@@ -250,6 +275,8 @@ def notification_view(event: Event, task: Task, now: float) -> dict[str, Any]:
         view["danger"] = None if event.danger is None else event.danger.value
     elif event.kind == EventKind.RESULT:
         view["result"] = clip(task.result or "", TOOL_RESULT_LIMIT)
+    elif event.kind == EventKind.QUESTION:
+        view.update(question_view(task.question or {}))
     else:
         view["error"] = FAILURE_REASONS.get(task.error or "", FAILURE_DEFAULT)
     return view
@@ -262,6 +289,17 @@ EVENT_PROMPT = (
     "Несколько событий упомяни одной фразой. Если до этого разговор шёл о другом, начни с «Кстати». "
     "Инструменты не вызывай."
 )
+
+QUESTION_PROMPT = (
+    "Hermes, выполняя поручение пользователя, задал вопрос, он ниже в JSON. "
+    "Скажи его пользователю сам, своими словами, одной–двумя короткими фразами: "
+    "начни с «Hermes спрашивает», назови вопрос и варианты ответа, если они есть, "
+    "и попроси ответить. Не называй поля и id. Инструменты не вызывай."
+)
+
+
+def question_prompt(view: dict[str, Any]) -> str:
+    return f"{QUESTION_PROMPT}\n{json.dumps({'question': view}, ensure_ascii=False)}"
 
 
 DENIED_NOTE = "Запрос отклонён, поручение не продолжится. Чтобы выполнить его снова, нужен новый вызов delegate."
@@ -504,6 +542,8 @@ class VocaAgent(Agent):
         self.answered: dict[str, str] = {}
         self.waiting: dict[str, str] = {}
         self.notified: set[int] = set()
+        self.replied_questions: set[str] = set()
+        self.asked: dict[int, tuple[str, str]] = {}
         self.timers: set[int] = set()
         self.pressed: dict[str, str] = {}
         self.thresholds = thresholds or Thresholds()
@@ -613,17 +653,28 @@ class VocaAgent(Agent):
         self.cards.publish_task(task)
         extra = {"interrupted": self.playout.pop(key)} if key in self.playout else {}
         self._task_row(task, **extra)
+        current = open_question(task)
+        for event_id, (asked_key, request_id) in list(self.asked.items()):
+            if asked_key == key and request_id != current:
+                del self.asked[event_id]
         self.enqueue(task)
         self._expiry(task)
         if self.stream is not None:
             self._spawn(self._stream_prune())
-        if task.status == TaskStatus.WAITING_APPROVAL:
+        if task.status in (TaskStatus.WAITING_APPROVAL, TaskStatus.WAITING_ANSWER):
             self._spawn(self._track_requests())
 
     async def _track_requests(self) -> None:
         assert self.delegation is not None
         for event in await self.delegation.repo.list_events(open_only=True):
-            if event.kind != EventKind.APPROVAL or event.id is None:
+            if event.id is None:
+                continue
+            if event.kind == EventKind.QUESTION:
+                if event.id not in self.asked:
+                    self.asked[event.id] = (event.tool_call_id, event.request_id)
+                    self._put(f"{QUESTION_KEY}{event.id}")
+                continue
+            if event.kind != EventKind.APPROVAL:
                 continue
             if event.id not in self.notified:
                 self.notified.add(event.id)
@@ -733,6 +784,17 @@ class VocaAgent(Agent):
             return None
         return task
 
+    async def _asked_task(self, event: Event) -> Task | None:
+        assert self.delegation is not None
+        task = await self.delegation.repo.get(event.tool_call_id)
+        if (
+            task is None
+            or open_question(task) != event.request_id
+            or event.request_id in self.replied_questions
+        ):
+            return None
+        return task
+
     async def _speak_events(self, session: AgentSession[Any], first: str) -> bool:
         assert self.delegation is not None
         taken = [first]
@@ -743,7 +805,7 @@ class VocaAgent(Agent):
                 taken.append(self.queue.get_nowait())
             tasks: list[Task] = []
             for key in taken:
-                if key.startswith((APPROVAL_KEY, REMIND_KEY, BUTTON_KEY)):
+                if key.startswith((APPROVAL_KEY, REMIND_KEY, BUTTON_KEY, QUESTION_KEY)):
                     continue
                 task = await self.delegation.repo.get(key)
                 if task is None or task.is_open or task.delivered_at is not None:
@@ -755,6 +817,12 @@ class VocaAgent(Agent):
                 for event in opened
                 if event.kind == EventKind.APPROVAL
             }
+            questions = {
+                str(event.id): event
+                for event in opened
+                if event.kind == EventKind.QUESTION
+            }
+            asked: list[tuple[str, Event, Task]] = []
             events = {
                 event.tool_call_id: event
                 for event in opened
@@ -764,6 +832,14 @@ class VocaAgent(Agent):
             pressed: list[str] = []
             notice: list[str] = []
             for key in taken:
+                if key.startswith(QUESTION_KEY):
+                    event = questions.get(key.removeprefix(QUESTION_KEY))
+                    asked_task = (
+                        None if event is None else await self._asked_task(event)
+                    )
+                    if event is not None and asked_task is not None:
+                        asked.append((key, event, asked_task))
+                    continue
                 if key.startswith(BUTTON_KEY):
                     decided = self.pressed.pop(key, None)
                     if decided is not None:
@@ -787,7 +863,8 @@ class VocaAgent(Agent):
                 if await self._open_task(event) is None:
                     continue
                 notice.append(key)
-            if not (tasks or notice or pressed):
+            asked.sort(key=lambda item: (item[1].created_at, item[1].id or 0))
+            if not (tasks or notice or pressed or asked):
                 return True
             keys = [task.tool_call_id for task in tasks]
             if pressed:
@@ -808,54 +885,105 @@ class VocaAgent(Agent):
                     if not await _idle(session):
                         return False
                     self.replied = False
-                    self.retry.update([*notice, *keys])
+                    self.retry.update([*notice, *keys, *(key for key, _, _ in asked)])
                     return True
-            if not tasks:
-                return True
-            spoken = list(keys)
-            views = [
-                notification_view(events[task.tool_call_id], task, now)
-                if task.tool_call_id in events
-                else task_view(task)
-                for task in tasks
-            ]
-            for task in tasks:
-                await self._remember(task, [])
-            try:
-                handle = session.generate_reply(
-                    instructions=events_prompt(views),
-                    tool_choice="none",
-                    allow_interruptions=True,
-                )
-            except RuntimeError:
-                return False
-            await handle.wait_for_playout()
-            if handle.exception() is not None:
-                logging.getLogger("voca.tasks").warning(
-                    "event reply failed: %s", spoken, exc_info=handle.exception()
-                )
-                for task in tasks:
-                    self._task_row(task, interrupted=handle.interrupted)
-                self.stalled.extend(spoken)
-                return True
-            if heard(handle):
-                for key in keys:
-                    self.playout[key] = False
-                    await self.delegation.mark_delivered(key)
-                return True
-            for task in tasks:
-                self._task_row(task, interrupted=handle.interrupted)
-            if not await _idle(session):
-                return False
-            if handle.interrupted:
-                self.replied = False
-            else:
-                await self.delegation.sleep(UNHEARD_RETRY_S)
-                self.replied = True
-            self.retry.update(spoken)
+            if tasks:
+                outcome = await self._speak_results(session, tasks, events, now)
+                if outcome is not None:
+                    if outcome:
+                        self.retry.update(key for key, _, _ in asked)
+                    return outcome
+            for index, (key, event, task) in enumerate(asked):
+                outcome = await self._speak_question(session, event, task, now)
+                if outcome is not None:
+                    if outcome:
+                        self.retry.update(item[0] for item in asked[index:])
+                    return outcome
             return True
         finally:
             self._settle(taken)
+
+    async def _speak_results(
+        self,
+        session: AgentSession[Any],
+        tasks: list[Task],
+        events: dict[str, Event],
+        now: float,
+    ) -> bool | None:
+        assert self.delegation is not None
+        keys = [task.tool_call_id for task in tasks]
+        spoken = list(keys)
+        views = [
+            notification_view(events[task.tool_call_id], task, now)
+            if task.tool_call_id in events
+            else task_view(task)
+            for task in tasks
+        ]
+        for task in tasks:
+            await self._remember(task, [])
+        try:
+            handle = session.generate_reply(
+                instructions=events_prompt(views),
+                tool_choice="none",
+                allow_interruptions=True,
+            )
+        except RuntimeError:
+            return False
+        await handle.wait_for_playout()
+        if handle.exception() is not None:
+            logging.getLogger("voca.tasks").warning(
+                "event reply failed: %s", spoken, exc_info=handle.exception()
+            )
+            for task in tasks:
+                self._task_row(task, interrupted=handle.interrupted)
+            self.stalled.extend(spoken)
+            return True
+        if heard(handle):
+            for key in keys:
+                self.playout[key] = False
+                await self.delegation.mark_delivered(key)
+            return None
+        for task in tasks:
+            self._task_row(task, interrupted=handle.interrupted)
+        if not await _idle(session):
+            return False
+        if handle.interrupted:
+            self.replied = False
+        else:
+            await self.delegation.sleep(UNHEARD_RETRY_S)
+            self.replied = True
+        self.retry.update(spoken)
+        return True
+
+    async def _speak_question(
+        self, session: AgentSession[Any], event: Event, task: Task, now: float
+    ) -> bool | None:
+        assert self.delegation is not None
+        try:
+            handle = session.generate_reply(
+                instructions=question_prompt(notification_view(event, task, now)),
+                tool_choice="none",
+                allow_interruptions=True,
+            )
+        except RuntimeError:
+            return False
+        await handle.wait_for_playout()
+        if handle.exception() is None and heard(handle):
+            return None
+        if handle.exception() is not None:
+            logging.getLogger("voca.tasks").warning(
+                "question reply failed: %s",
+                task.tool_call_id,
+                exc_info=handle.exception(),
+            )
+        if not await _idle(session):
+            return False
+        if handle.interrupted:
+            self.replied = False
+        else:
+            await self.delegation.sleep(UNHEARD_RETRY_S)
+            self.replied = True
+        return True
 
     def _say_code(self, session: AgentSession[Any], text: str) -> SpeechHandle:
         handle = session.say(text, allow_interruptions=True, add_to_chat_ctx=False)
@@ -1415,6 +1543,8 @@ class VocaAgent(Agent):
                 gap_s=round(glued.gap_s, 3),
             )
             changed = True
+        if not streamed and self.delegation is not None:
+            await self._answer_turn(new_message)
         if (
             self.sorter is not None
             and not streamed
@@ -1433,7 +1563,11 @@ class VocaAgent(Agent):
                     agent_last=self._agent_last(),
                 )
             decision = decide(
-                result, self.route_threshold, text, running=await self._running()
+                result,
+                self.route_threshold,
+                text,
+                running=await self._running(),
+                answering=await self._answering(),
             )
             if decision == "steer":
                 assert isinstance(result, Sorted)
@@ -1494,6 +1628,59 @@ class VocaAgent(Agent):
             and item.text_content
             and not item.extra.get(SUMMARY_KEY)
         ]
+
+    async def _answer_turn(self, new_message: llm.ChatMessage) -> None:
+        assert self.delegation is not None
+        text = new_message.text_content or ""
+        waiting = [
+            task
+            for task in await self.delegation.repo.list_open()
+            if task.status == TaskStatus.WAITING_ANSWER
+        ]
+        if len(waiting) != 1 or waiting[0].question is None:
+            return
+        task = waiting[0]
+        choices = [str(choice) for choice in waiting[0].question.get("choices") or []]
+        if answer_choice(text, choices) is None:
+            return
+        key = short_id(task.tool_call_id)
+        try:
+            output = await self.steer_task(text, key)
+        except ToolError:
+            return
+        try:
+            self._say_code(self.session, ANSWER_PHRASE)
+        except RuntimeError:
+            logging.getLogger("voca.tasks").warning("answer not spoken: %s", key)
+        call_id = f"answer_{uuid.uuid4().hex}"
+        at = time.time()
+        items: list[llm.ChatItem] = [
+            new_message,
+            llm.FunctionCall(
+                id=call_id,
+                call_id=call_id,
+                name="steer_task",
+                arguments=json.dumps({"text": text, "id": key}, ensure_ascii=False),
+                created_at=at - 2e-6,
+            ),
+            llm.FunctionCallOutput(
+                id=f"{call_id}_output",
+                call_id=call_id,
+                name="steer_task",
+                output=output,
+                is_error=False,
+                created_at=at - 1e-6,
+            ),
+        ]
+        ctx = self.chat_ctx.copy()
+        ctx.insert(items)
+        await self.update_chat_ctx(ctx)
+        if self.on_archive is not None:
+            self.on_archive(items)
+        self.log.write(
+            "routed", action="answered", id=key, text=text, route_confidence=None
+        )
+        raise StopResponse()
 
     async def _route_turn(
         self, new_message: llm.ChatMessage, confidence: float
@@ -1955,7 +2142,7 @@ class VocaAgent(Agent):
 
     @function_tool
     async def list_tasks(self) -> str:
-        """Показать поручения Hermes: открытые и последние завершённые, статус, ждёт ли подтверждения, краткий результат, что поручение делает сейчас (now). Вызывай, когда спрашивают о поручениях."""
+        """Показать поручения Hermes: открытые и последние завершённые, статус, ждёт ли подтверждения, краткий результат, вопрос Hermes, который ждёт ответа (question), что поручение делает сейчас (now). Вызывай, когда спрашивают о поручениях."""
         if self.delegation is None:
             raise ToolError(DELEGATE_UNAVAILABLE)
         found = await self.delegation.repo.list_open()
@@ -1992,7 +2179,7 @@ class VocaAgent(Agent):
 
     @function_tool
     async def list_notifications(self) -> str:
-        """Показать незакрытые события Hermes по порядку поступления: запросы подтверждения с уровнем опасности, результаты и сбои, которые ещё не прозвучали до конца. Вызывай, когда спрашивают, что пришло от Hermes."""
+        """Показать незакрытые события Hermes по порядку поступления: запросы подтверждения с уровнем опасности, вопросы Hermes, результаты и сбои, которые ещё не прозвучали до конца. Вызывай, когда спрашивают, что пришло от Hermes."""
         if self.delegation is None:
             raise ToolError(DELEGATE_UNAVAILABLE)
         now = self.delegation.clock()
@@ -2026,28 +2213,36 @@ class VocaAgent(Agent):
         if self.delegation is None:
             return False
         found = await self.delegation.repo.list_open()
-        return any(task.status == TaskStatus.RUNNING for task in found)
+        return any(task.status in STEERABLE for task in found)
+
+    async def _answering(self) -> bool:
+        if self.delegation is None:
+            return False
+        found = await self.delegation.repo.list_open()
+        return any(task.status == TaskStatus.WAITING_ANSWER for task in found)
 
     @function_tool
     async def steer_task(self, text: str, id: str | None = None) -> str:
-        """Уточнить идущее поручение Hermes: text — уточнение по-русски."""
+        """Уточнить идущее поручение Hermes или ответить на его вопрос (status waiting_answer): text — уточнение или ответ пользователя по-русски."""
         if self.delegation is None:
             raise ToolError(DELEGATE_UNAVAILABLE)
         found = await self.delegation.repo.list_open()
-        if found and not any(task.status == TaskStatus.RUNNING for task in found):
+        if found and not any(task.status in STEERABLE for task in found):
             raise ToolError(NOT_STEERABLE)
         task = await self._pick_task(
-            id, lambda task: task.status == TaskStatus.RUNNING, NOT_STEERABLE
+            id, lambda task: task.status in STEERABLE, NOT_STEERABLE
         )
         try:
-            await self.delegation.steer(task.tool_call_id, text)
+            answered = await self.delegation.steer(task.tool_call_id, text)
         except NotSteerable:
             raise ToolError(NOT_STEERABLE) from None
         except DelegationError:
             raise ToolError(ACTION_FAILED) from None
+        if answered is not None:
+            self.replied_questions.add(str(answered.get("request_id")))
         output = {
             "id": short_id(task.tool_call_id),
-            "event": "steered",
+            "event": "steered" if answered is None else "answered",
             "accepted": True,
         }
         return json.dumps(output, ensure_ascii=False)

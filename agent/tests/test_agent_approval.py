@@ -159,6 +159,8 @@ class FakeBackend:
         self.resolved: list[tuple[str, dict[str, Any]]] = []
         self.steers: list[tuple[str, str]] = []
         self.steer_error: Exception | None = None
+        self.clarified: list[tuple[str, str, str]] = []
+        self.clarify_error: Exception | None = None
         self.streams: dict[str, list[Any]] = {}
         self.follows: list[tuple[str, int | None]] = []
 
@@ -190,6 +192,11 @@ class FakeBackend:
         self.steers.append((run_id, text))
         if self.steer_error is not None:
             raise self.steer_error
+
+    async def clarify(self, run_id: str, question: dict[str, Any], answer: str) -> None:
+        self.clarified.append((run_id, question["request_id"], answer))
+        if self.clarify_error is not None:
+            raise self.clarify_error
 
     async def events(
         self, run_id: str, last_seq: int | None
@@ -559,6 +566,24 @@ def waiting(
 
 def finished(key: str, result: str = "Ответ.", created_at: float = 1.0) -> Task:
     return Task(key, "t", TaskStatus.SUCCEEDED, created_at=created_at, result=result)
+
+
+def asking(key: str, request_id: str = "p1", created_at: float = 1.0) -> Task:
+    return Task(
+        key,
+        f"Поручение {key}",
+        TaskStatus.WAITING_ANSWER,
+        created_at=created_at,
+        run_id=f"run_{key}",
+        question={
+            "request_id": request_id,
+            "execution_generation": 1,
+            "question": "Какой цвет выбрать: красный или синий?",
+            "choices": ["красный", "синий"],
+            "multi_select": False,
+            "asked_at": created_at,
+        },
+    )
 
 
 def said(text: str, started: float | None = None) -> llm.ChatMessage:

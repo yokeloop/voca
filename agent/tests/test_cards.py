@@ -177,6 +177,7 @@ def test_task_item_schema() -> None:
         "created_at": 1.0,
         "delivered_at": 5.0,
         "approval": None,
+        "question": None,
     }
     waiting = Task(
         "call_2",
@@ -193,6 +194,7 @@ def test_task_item_schema() -> None:
         "choices": ["once", "deny"],
         "request_id": "r1",
     }
+    assert item["question"] is None
     assert "run_id" not in item
     assert "stop_requested_at" not in item
     assert "stop_reason" not in item
@@ -205,6 +207,33 @@ def test_task_item_schema() -> None:
     ]
     assert "сделай" in text
     assert "\\u" not in text
+
+
+def test_task_item_question() -> None:
+    question = {
+        "request_id": "p1",
+        "execution_generation": 1,
+        "question": "Какой цвет выбрать?",
+        "choices": ["красный", "синий"],
+        "multi_select": False,
+        "asked_at": 3.0,
+    }
+    asking = Task(
+        "call_1",
+        "спроси",
+        TaskStatus.WAITING_ANSWER,
+        1.0,
+        run_id="run_1",
+        question=question,
+    )
+    assert task_item(asking)["question"] == {
+        "question": "Какой цвет выбрать?",
+        "choices": ["красный", "синий"],
+    }
+    running = Task(
+        "call_1", "спроси", TaskStatus.RUNNING, 1.0, run_id="run_1", question=question
+    )
+    assert task_item(running)["question"] is None
 
 
 def test_publish_task_order() -> None:

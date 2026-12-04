@@ -1,3 +1,4 @@
+import os
 import random
 from collections.abc import Callable, Sequence
 from typing import Literal
@@ -16,6 +17,25 @@ PHRASES = (
     "Хорошо, агент взялся, расскажу о результате.",
 )
 FAILED_PHRASE = "Не получилось поручить: Hermes сейчас недоступен."
+ANSWER_PHRASE = "Передал ответ."
+ANSWER_WORDS = 4
+QUESTION_WORDS = frozenset(
+    {
+        "что",
+        "почему",
+        "зачем",
+        "как",
+        "какой",
+        "какая",
+        "какое",
+        "а",
+        "разве",
+        "где",
+        "когда",
+        "кто",
+        "сколько",
+    }
+)
 
 
 def decide(
@@ -24,11 +44,14 @@ def decide(
     text: str,
     *,
     running: bool,
+    answering: bool = False,
 ) -> Decision | None:
     if not isinstance(result, Sorted):
         return None
     if result.route != "work" or result.route_confidence < threshold:
         return None
+    if answering:
+        return "steer"
     if running and MORE.intersection(words(text)):
         return "steer"
     return "work"
@@ -57,3 +80,22 @@ def pick(
     choose: Callable[[Sequence[str]], str] = random.choice,
 ) -> str:
     return choose([phrase for phrase in pool if phrase != last])
+
+
+def similar(word: str, head: str) -> bool:
+    common = len(os.path.commonprefix([word, head]))
+    return common >= 4 and common >= min(len(word), len(head)) - 2
+
+
+def answer_choice(text: str, choices: Sequence[str]) -> str | None:
+    said = words(text)
+    if not said or len(said) > ANSWER_WORDS:
+        return None
+    if text.rstrip().endswith("?") or said[0] in QUESTION_WORDS:
+        return None
+    found = []
+    for choice in choices:
+        heads = words(choice)
+        if heads and any(similar(word, heads[0]) for word in said):
+            found.append(choice)
+    return found[0] if len(found) == 1 else None

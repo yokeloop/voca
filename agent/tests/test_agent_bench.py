@@ -158,6 +158,31 @@ def test_mocks_steer_and_cancel_change_state() -> None:
     ]
 
 
+def test_mocks_question() -> None:
+    mocks = bench.Mocks(BY_ID["e3"])
+    assert mocks("steer_task", {"text": "удали"}) == {
+        "id": "a1",
+        "event": "answered",
+        "accepted": True,
+    }
+    [listed] = mocks("list_tasks", {})["tasks"]
+    assert listed["id"] == "a1"
+    assert listed["question"]["choices"] == ["удалить", "переписать"]
+    [notification] = mocks("list_notifications", {})["notifications"]
+    assert notification["kind"] == "question"
+
+
+def test_s3_tasks_wait_for_answer() -> None:
+    for key in ("e2", "e3", "e8"):
+        task = next(task for task in BY_ID[key]["tasks"] if task["id"] == "a1")
+        assert task["status"] == "waiting_answer"
+        assert task["question"]
+
+
+def test_e8_accepts_notifications() -> None:
+    assert "list_notifications" in BY_ID["e8"]["calls"][0].split("|")
+
+
 def test_mocks_task_status_and_now() -> None:
     mocks = bench.Mocks(BY_ID["l1"])
     [listed] = mocks("list_tasks", {})["tasks"]
