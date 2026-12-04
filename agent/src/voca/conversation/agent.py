@@ -121,6 +121,7 @@ from voca.delegation.ports import (
 from voca.delegation.service import DelegationService
 from voca.delegation.sse import now_of, step_view
 from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, view
+from voca.speech.calls import TextCall, finish_calls, scan_calls
 from voca.speech.claims import cut_claims, finish_claims
 from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
@@ -136,6 +137,7 @@ SPEECH_LIMIT = 300
 UNHEARD_RETRY_S = 2.0
 RECENT_LIMIT = 5
 TOOL_RESULT_LIMIT = SPEECH_LIMIT
+CALL_LIMIT = 4
 FAILURE_REASONS = {
     TIMEOUT: "не дождался результата",
     GATEWAY_RESTART: "Hermes перезапускался",
@@ -408,6 +410,32 @@ def unanswered(ctx: llm.ChatContext) -> list[str]:
     return texts
 
 
+CODE_PREFIXES = (*FACT_PREFIXES, "route_", "answer_")
+
+
+@dataclass(frozen=True)
+class TurnState:
+    calls: int
+    confirmed: frozenset[str]
+
+
+def turn_state(ctx: llm.ChatContext) -> TurnState:
+    calls = 0
+    confirmed: set[str] = set()
+    for item in reversed(ctx.items):
+        if item.type == "message" and item.role == "user":
+            break
+        if item.type == "function_call" and not item.call_id.startswith(CODE_PREFIXES):
+            calls += 1
+        elif (
+            item.type == "function_call_output"
+            and not item.is_error
+            and not item.call_id.startswith("delivery_")
+        ):
+            confirmed.add(item.name)
+    return TurnState(calls, frozenset(confirmed))
+
+
 @dataclass(frozen=True)
 class Forced:
     tool: str
@@ -499,6 +527,7 @@ class VocaAgent(Agent):
         load_words: frozenset[str] = frozenset(),
         wake_word: str = "загрузи",
         route_threshold: float | None = None,
+        tools: list[llm.Tool] | None = None,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -507,7 +536,7 @@ class VocaAgent(Agent):
             if memory is None
             else compose(instructions.text, memory.text)
         )
-        super().__init__(instructions=text, chat_ctx=chat_ctx)
+        super().__init__(instructions=text, chat_ctx=chat_ctx, tools=[*(tools or [])])
         self.loader = loader
         self.current = instructions
         self.log = log
@@ -989,6 +1018,14 @@ class VocaAgent(Agent):
         handle = session.say(text, allow_interruptions=True, add_to_chat_ctx=False)
         self.code_said = (text, time.time())
         return handle
+
+    def say_filler(self, session: AgentSession[Any], tool: str, text: str) -> None:
+        try:
+            self._say_code(session, text)
+        except RuntimeError:
+            logging.getLogger("voca.tools").warning("filler not spoken: %s", tool)
+            return
+        self.log.write("filler", tool=tool, text=text)
 
     def _settle(self, taken: list[str]) -> None:
         for key in taken:
@@ -2107,7 +2144,7 @@ class VocaAgent(Agent):
 
     @function_tool
     async def delegate(self, context: RunContext[Any], task: str) -> llm.ToolResult:
-        """Поручить задачу основному агенту Hermes: работа с проектами, файлами, поиском, заметками и всё, что требует времени. task — полная формулировка поручения по-русски."""
+        """Поручить работу основному агенту Hermes: код, репозитории, файлы, серверы, логи, исследования, длинные тексты и всё, что требует времени. task — полная формулировка поручения по-русски."""
         if self.delegation is None:
             raise ToolError(DELEGATE_UNAVAILABLE)
         key = context.function_call.call_id
@@ -2325,48 +2362,97 @@ class VocaAgent(Agent):
         tools: list[llm.Tool],
         model_settings: ModelSettings,
     ) -> AsyncGenerator[llm.ChatChunk | str | FlushSentinel]:
+        turn = turn_state(chat_ctx)
+        if turn.calls >= CALL_LIMIT and model_settings.tool_choice != "none":
+            model_settings = replace(model_settings, tool_choice="none")
+            self.log.write("tool_limit", calls=turn.calls, dropped=[])
         if self.delegation is not None and model_settings.tool_choice != "none":
             forced = await forcing(chat_ctx, tools, self._running)
             if forced is not None:
                 tools = forced.tools
                 model_settings = replace(model_settings, tool_choice="required")
                 self.log.write("forced", tool=forced.tool, text=forced.text)
+        names: frozenset[str] = (
+            frozenset()
+            if model_settings.tool_choice == "none"
+            else frozenset(t.id for t in tools if isinstance(t, llm.FunctionTool))
+        )
+        left = CALL_LIMIT - turn.calls
         buffer = ""
         inside = False
+        held = ""
         said = ""
         async for item in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
             if isinstance(item, str):
-                text, buffer, inside = scan(buffer + item, inside)
-                text, said, cut = cut_claims(said + text)
-                self._claims_cut(cut)
-                if text:
-                    yield text
-            elif (
-                isinstance(item, llm.ChatChunk)
-                and item.delta is not None
-                and item.delta.content
-            ):
-                text, buffer, inside = scan(buffer + item.delta.content, inside)
-                text, said, cut = cut_claims(said + text)
-                self._claims_cut(cut)
-                if text or item.delta.tool_calls or item.usage is not None:
-                    yield llm.ChatChunk(
-                        id=item.id,
-                        delta=llm.ChoiceDelta(
-                            role=item.delta.role,
-                            content=text,
-                            tool_calls=item.delta.tool_calls,
-                        ),
-                        usage=item.usage,
-                    )
+                content = item
+                native: list[llm.FunctionToolCall] = []
+                usage = None
+                chunk_id = "text"
+                role: llm.ChatRole | None = "assistant"
+            elif isinstance(item, llm.ChatChunk) and item.delta is not None:
+                content = item.delta.content or ""
+                native = list(item.delta.tool_calls)
+                usage = item.usage
+                chunk_id = item.id
+                role = item.delta.role
             else:
                 yield item
-        if not inside:
-            said += buffer
-        text, cut = finish_claims(said)
+                continue
+            text, buffer, inside = scan(buffer + content, inside)
+            text, held, found = scan_calls(held + text)
+            calls = native[: max(left, 0)]
+            dropped = [call.name for call in native[len(calls) :]]
+            left -= len(calls)
+            if dropped:
+                self.log.write("tool_limit", calls=CALL_LIMIT, dropped=dropped)
+            executed = self._text_calls(found, names, left)
+            left -= len(executed)
+            calls += executed
+            text, said, cut = cut_claims(said + text, turn.confirmed)
+            self._claims_cut(cut)
+            if isinstance(item, str) and not calls:
+                if text:
+                    yield text
+            elif text or calls or usage is not None:
+                yield llm.ChatChunk(
+                    id=chunk_id,
+                    delta=llm.ChoiceDelta(role=role, content=text, tool_calls=calls),
+                    usage=usage,
+                )
+        rest = held + (buffer if not inside else "")
+        text, rest, found = scan_calls(rest)
+        executed = self._text_calls(found, names, left)
+        if executed:
+            yield llm.ChatChunk(
+                id="text",
+                delta=llm.ChoiceDelta(
+                    role="assistant", content="", tool_calls=executed
+                ),
+            )
+        said += text + finish_calls(rest)
+        text, cut = finish_claims(said, turn.confirmed)
         self._claims_cut(cut)
         if text:
             yield text
+
+    def _text_calls(
+        self, found: list[TextCall], names: frozenset[str], left: int
+    ) -> list[llm.FunctionToolCall]:
+        calls: list[llm.FunctionToolCall] = []
+        for call in found:
+            executed = (
+                call.name in names and call.arguments is not None and left > len(calls)
+            )
+            self.log.write("text_call", name=call.name, executed=executed)
+            if executed and call.arguments is not None:
+                calls.append(
+                    llm.FunctionToolCall(
+                        name=call.name,
+                        arguments=call.arguments,
+                        call_id=f"text_{uuid.uuid4().hex[:16]}",
+                    )
+                )
+        return calls
 
     def _claims_cut(self, cut: list[str]) -> None:
         for sentence in cut:

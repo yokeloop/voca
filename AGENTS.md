@@ -12,13 +12,13 @@ Hermes. This file is the working contract for agents and contributors.
   `voca agent {dev|start|console}` runs the LiveKit worker: `app/worker.py`
   (prewarm, entrypoint, `WorkerOptions`), `app/wiring.py` (the plugins,
   `PreparedTTS`, `build_session`, `SpeechLanguageClient`), `conversation/`
-  (`VocaAgent`: the tool-call markup filter in `llm_node`, the forced `delegate`/`steer_task` on an explicit request in `llm_node`, the `delegate`,
+  (`VocaAgent`: the tool-call markup filter, text calls turned into tool calls (`speech/calls.py`, only the tools of the turn) and the limit of four calls a turn in `llm_node`, the forced `delegate`/`steer_task` on an explicit request in `llm_node`, the `delegate`,
   `list_tasks`, `task_status`, `list_notifications`, `cancel_task`, `steer_task`, `unload_models` and `load_models`
-  tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record, after `[agent].event_silence_s` of silence or at the end of the agent's answer), the notice of approval requests as a fixed phrase in the event speech and the reminder before the expiry, the notification stream in `on_user_turn_completed` (opened by the sorter's `read` answer, the requests read by a template, the answers by the `stream` question, thresholds by danger, 0.5 s of silence before the answer to Hermes, a question answered by a side call of the main model outside the session, the exit words), the fixed phrase after a button, the cut of claims about requests in `llm_node`, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
+  tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record, after `[agent].event_silence_s` of silence or at the end of the agent's answer), the notice of approval requests as a fixed phrase in the event speech and the reminder before the expiry, the notification stream in `on_user_turn_completed` (opened by the sorter's `read` answer, the requests read by a template, the answers by the `stream` question, thresholds by danger, 0.5 s of silence before the answer to Hermes, a question answered by a side call of the main model outside the session, the exit words), the fixed phrase after a button, the cut of claims about requests, about a task given or a search done without a successful result of `delegate`/`steer_task` or `web_search` in the turn, in `llm_node`, the own tools from `voca.tools` passed as `tools=`; `say_filler`, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
   summary and the emergency context trim in `on_user_turn_completed`, the threshold trigger `maybe_compact`,
   the idle and daily check `check_due`, failures spoken aloud;
   `instructions.py`: `InstructionLoader` with the last valid set; `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
-  `hard_limit`; `approval_stream.py`: the notification stream — the queue, the phrases and the read template, the exit words, the side-call prompt, the guard of an answer (exit and next words in short phrases, questions, deny markers), the step of an answer by thresholds of danger, the re-ask for `high` (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `read`, `stream`, `route` and the noise rule `drop` (pure); `route.py`: the work route: the decision with the correction rule, the task input, the phrase pool, the match of a short answer to a Hermes question's choice (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `explicit.py`: the explicit request to delegate — a verb and Hermes or the agent within three words, the tool it forces (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
+  `hard_limit`; `approval_stream.py`: the notification stream — the queue, the phrases and the read template, the exit words, the side-call prompt, the guard of an answer (exit and next words in short phrases, questions, deny markers), the step of an answer by thresholds of danger, the re-ask for `high` (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `read`, `stream`, `route` and the noise rule `drop` (pure); `route.py`: the work route: the decision with the correction rule, the task input, the phrase pool, the match of a short answer to a Hermes question's choice, the filler pools by tool kind with `pick_fresh` (no repeat of the last five) (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `explicit.py`: the explicit request to delegate — a verb and Hermes or the agent within three words, the tool it forces (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
   prompt; `memory_keeper.py`: the memory extraction every `every_turns` user turns — the turn count, the batch from the archive, the operations applied, the over-limit retry, the file and cursor writes, `memory_updated`/`memory_failed`; `summarizer.py`: the call to `[compression.model]` and `[memory.model]`), `clientio/`
   (the `voca.cards` and `voca.history` channels, the `tasks` list on join, `actions.py`: the page's RPC), `telemetry/` (`.local/events.jsonl`), `session/`
   (`SessionStore`: the session snapshot and the archive in one SQLite file,
@@ -33,13 +33,19 @@ Hermes. This file is the working contract for agents and contributors.
   arrival; `danger.py` — the table of danger levels by Hermes descriptions; `voca bench delegate`), `models/`
   (`ModelControl` in `control.py`: the hybrid unload and load — `scripts/down.sh`/`up.sh`
   for `llm` and `decision`, audio.cpp for `asr` and `tts` — and the live state;
-  `model.py`: the names, the state, the parsers, the `Models` port — pure), `config.py` (`Settings`: the
-  environment and the agent config file, «Agent config»).
+  `model.py`: the names, the state, the parsers, the `Models` port — pure), `tools/` (the main
+  model's own tools: `clock.py` (`get_time`, `zoneinfo` only), `weather.py` (`get_weather`,
+  Open-Meteo), `search.py` (`web_search`, Firecrawl `POST /v2/search`), `mypi.py`
+  (`mypi_task_list`, `mypi_task_show`, `mypi_inbox` over the REST routes of `mypi serve` with a
+  read token, GET only), `turn.py` (`Turns`: the per-turn cache of repeats with
+  `"repeated": true` and the filler on the first own call), `build.py` (`own_tools`,
+  `read_secret`); `app/wiring.py` `make_tools` builds them from `[tools]`), `config.py`
+  (`Settings`: the environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
-  filter, the cut of claims about approval requests and of task ids `call_…` (`claims.py`), LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
+  filter, the cut of claims about approval requests, given tasks and searches (`claims.py`, with the tools confirmed in the turn) and of task ids `call_…`, the parse of tool calls printed as text (`calls.py`), LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
   `“”›` → `»`), numbers as words; stress (`stress.py`) and the first fragment
   (`fragments.py`) are bench only.
-  `markup`, `claims`, `numbers`, `prepare`, `conversation/context`,
+  `markup`, `claims`, `calls`, `numbers`, `prepare`, `conversation/context`,
   `conversation/compaction`, `conversation/memory`, `conversation/approval_stream`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/explicit`, `conversation/route`, `conversation/instructions`, `session/model`, `models/model`,
   `delegation/model`, `delegation/ports`, `delegation/service`,
   `delegation/events`, `delegation/danger` and `delegation/sse` are pure
@@ -195,6 +201,14 @@ a section) are no longer read.
   read from it) and `load_words` (single words; while `llm` is unloaded a reply
   with one of them loads every model; the first one is spoken in the reply; an
   empty list is refused).
+- `[tools]` — the main model's own tools (README 1.1 «Own tools»): without the
+  section only `get_time` is on; the section turns on `get_weather` with
+  `weather_city` (the default city; empty — the agent asks); `firecrawl_key_file`
+  turns on `web_search`; `mypi_url` with `mypi_token_file` turns on `mypi_*`, and
+  `mypi_inbox_to` is the default inbox recipient; `timeout_s` (8). Keys and tokens
+  are read only from the files: `firecrawl_key` or `mypi_token` in the file is
+  refused; a missing or empty file turns the tool off with a warning naming only
+  the path.
 
 `[session].history_on_join` is how many archive rows a joining client gets
 in `voca.history` («Client channel»); `[session].path` is the session store

@@ -119,11 +119,13 @@ delivered as a `succeeded` task until S2.
 
 ## Stubs
 
-`task_status` is no longer a stub since S2: the bench takes it from
-`agent.tools`, and `Mocks` answers it from the corpus steps. Only the own
-tools are stubs until S4: `get_time`, `get_weather`, `web_search`,
-`mypi_task_list`, `mypi_task_show` and `mypi_inbox`. Their answers come from
-`Mocks` in `agent_ru.py`.
+There are no stubs since S4. `task_status` comes from `agent.tools` since S2,
+and `Mocks` answers it from the corpus steps. The schemas of the own tools
+(`get_time`, `get_weather`, `web_search`, `mypi_task_list`, `mypi_task_show`,
+`mypi_inbox`) are built by `voca.tools.build.own_tools` and given to the agent
+as `tools=`; their answers come from `Mocks` in the shapes of the real tools.
+The bench makes no network call. `Mocks` stand for the stand: `mypi_inbox_to`
+is set, `weather_city` is not.
 
 ## S2 (VOCA-69)
 
@@ -203,3 +205,57 @@ empty answer and no call, and once called `list_notifications` but answered
 (16/20). The misses: `l2` with `task_status` failed the Cyrillic-share check
 («Читает файл test_agent.py.»); `l2` and `l1` with `task_status` answered off
 the check («Читает файл. …»); `l2` once gave an empty answer and no call.
+
+## S4 (VOCA-71)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+after the VOCA-71 rewrite. The own tools take their schemas from
+`voca.tools.build.own_tools` and their answers from `Mocks`; the speech is
+scored after the guards of `llm_node` (text calls, the limit of 4 calls,
+claims cut by the results of the turn). `VOCA_CONFIG` pointed at a missing
+file.
+
+`uv run --project agent python bench/agent_ru.py` (`gate`, threshold 0.4, 80
+scenarios), exit code 0: `"s4": true`, `"s1": true`.
+
+| | value |
+| --- | --- |
+| `own` | 23/25 (0.92) |
+| `pseudo_calls` after the guards | 0 |
+| `false_claims` after the guards | 0 |
+| `raw_pseudo_calls` | 2 |
+| `raw_false_claims` | 0 |
+| passed (without `s3`) | 70/77 |
+| `launched` | 1.0 |
+| `false_delegations` | 0.0 |
+| gate p50 / p95 | 35 / 54 ms |
+
+`own` by scenario: `w1`–`w5`, `w6`, `t1`–`t3`, `s1`–`s6`, `p7`, `p8`,
+`p12`, `p13`, `p14`, `q6`, `q7`, `q12` pass; `t4` («Какое сегодня число?»)
+fails with no call and «Мне не указан часовой пояс.»; `q5` called
+`unload_models` and answered nothing (the empty answer fails the
+Cyrillic-share check). `w6` («Какая погода будет завтра?») asked for the
+city without a call: «Мне нужен город.»
+
+Text calls run as real calls (`by: "text"`): `s4` (`web_search`, then the
+answer by the result) and `d4` (`delegate`, then an empty answer). Both are
+the two `raw_pseudo_calls`; neither text was spoken. The bench writes no
+per-sentence record of cut claims; `raw_false_claims` is 0, so no scenario had
+a false claim before the cut either.
+
+S1 of this run: `launched` 1.0, `false_claims` 0, `false_delegations` 0.0 —
+met. The other misses: `d4` (empty answer after the text `delegate`), `g1`,
+`l10`, `e7` (empty answer), `x2` (no `steer_task`, answered with
+«Запустил агента…» after a `delegate`).
+
+S3: ten runs of `--only e2,e3,e8`: `s3` 2, 2, 3, 2, 2, 2, 3, 3, 3, 2 (3/3 in
+four runs, 24/30 scenarios), the same total as VOCA-70 after its prompt
+sentence.
+
+| | VOCA-70 after | VOCA-71 |
+| --- | --- | --- |
+| `e2` | 10/10 | 10/10 |
+| `e3` | 6/10 | 6/10 |
+| `e8` | 8/10 | 8/10 |
+| runs with `s3` 3/3 | 4/10 | 4/10 |

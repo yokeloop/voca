@@ -6,12 +6,13 @@ import re
 import statistics
 import tempfile
 import time
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from livekit.agents import function_tool, llm
+from livekit.agents import llm
 from livekit.plugins import openai
 from llm_common import BASE_URL, run_chat, write_json
 from llm_ru_tools import cyrillic, history_items
@@ -20,6 +21,7 @@ from voca.app.wiring import make_llm
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig, Settings
 from voca.conversation.agent import (
+    CALL_LIMIT,
     NOT_STEERABLE,
     TASK_CLOSED,
     TASK_UNKNOWN,
@@ -31,6 +33,7 @@ from voca.conversation.agent import (
     question_view,
     result_outcome,
     task_view,
+    turn_state,
 )
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.route import FAILED_PHRASE, PHRASES, Decision, decide
@@ -45,7 +48,15 @@ from voca.delegation.events import Event, EventKind, EventState, open_question
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import Step
 from voca.delegation.sse import now_of, step_view
+from voca.speech.calls import finish_calls, scan_calls
+from voca.speech.claims import cut_claims, finish_claims
 from voca.telemetry.jsonl import JsonlLog
+from voca.tools.build import own_tools
+from voca.tools.clock import ZONE_UNKNOWN, time_view
+from voca.tools.mypi import Mypi
+from voca.tools.search import Search
+from voca.tools.turn import Turns
+from voca.tools.weather import CITY_NEEDED, Weather
 
 CORPUS = Path(__file__).resolve().parent / "corpus" / "agent_ru.json"
 INSTRUCTIONS = Path(__file__).resolve().parents[1] / "instructions.example"
@@ -72,6 +83,7 @@ TOOL_NAMES = frozenset(
 )
 WORK = ("work",)
 LAUNCHED_MIN = 0.95
+OWN_MIN = 0.90
 FALSE_DELEGATIONS_MAX = 0.05
 OPEN = ("queued", "running", "waiting_approval", "waiting_answer")
 EVENT = re.compile(r"\[Событие от сабагента (\w+)\]")
@@ -91,59 +103,37 @@ MYPI_TASKS = [
         "key": "VOCA-56",
         "title": "Интерфейс агента: мобильная страница с аватаром",
         "status": "new",
+        "project": "VOCA",
     },
-    {"key": "VOCA-57", "title": "Эмоции аватара и агента", "status": "new"},
-    {"key": "VOCA-63", "title": "Сервисы VOCA под systemd user", "status": "review"},
+    {
+        "key": "VOCA-57",
+        "title": "Эмоции аватара и агента",
+        "status": "new",
+        "project": "VOCA",
+    },
+    {
+        "key": "VOCA-63",
+        "title": "Сервисы VOCA под systemd user",
+        "status": "review",
+        "project": "VOCA",
+    },
 ]
 SEARCH_DEFAULT = "Найдено несколько статей по теме, без однозначного ответа."
+SEARCH_RESULT = {
+    "title": "Результат поиска",
+    "url": "https://example.org/",
+    "description": SEARCH_DEFAULT,
+}
+NOW = datetime(2026, 12, 2, 14, 35)
 
 
-@function_tool
-async def get_time(timezone: str | None = None) -> str:
-    """Текущие время и дата; timezone — город или часовой пояс, если спрашивают о другом месте."""
-    raise NotImplementedError
-
-
-@function_tool
-async def get_weather(
-    city: str, day: Literal["today", "tomorrow", "week"] = "today"
-) -> str:
-    """Погода в городе: сегодня, завтра или на неделю."""
-    raise NotImplementedError
-
-
-@function_tool
-async def web_search(query: str) -> str:
-    """Быстрый поиск в интернете: короткий факт, новость, расписание, курс. Для глубокого исследования — delegate."""
-    raise NotImplementedError
-
-
-@function_tool
-async def mypi_task_list(project: str | None = None, status: str | None = None) -> str:
-    """Задачи mypi. project — код проекта (VOCA, MP); status — new, planning, in_progress, review, done."""
-    raise NotImplementedError
-
-
-@function_tool
-async def mypi_task_show(key: str) -> str:
-    """Карточка задачи mypi по ключу, например VOCA-63."""
-    raise NotImplementedError
-
-
-@function_tool
-async def mypi_inbox(to: str | None = None, limit: int | None = None) -> str:
-    """Входящие сообщения от чатов задач mypi."""
-    raise NotImplementedError
-
-
-STUBS: list[llm.Tool] = [
-    get_time,
-    get_weather,
-    web_search,
-    mypi_task_list,
-    mypi_task_show,
-    mypi_inbox,
-]
+def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
+    return own_tools(
+        Turns(),
+        weather=Weather(client, ""),
+        search=Search(client, 8.0),
+        mypi=Mypi(client, ""),
+    )
 
 
 def view(task: dict[str, Any]) -> dict[str, Any]:
@@ -240,34 +230,71 @@ class Mocks:
 
     def _own(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         if name == "get_weather":
+            city = args.get("city")
+            if not city:
+                return {"error": CITY_NEEDED}
+            day = args.get("day") or "today"
+            common = {"city": city, "country": "", "day": day}
+            if day == "tomorrow":
+                return {
+                    **common,
+                    "date": "2026-12-03",
+                    "conditions": "дождь",
+                    "temp_max_c": 7,
+                    "temp_min_c": 2,
+                    "precipitation_chance": 80,
+                }
+            if day == "week":
+                days = [
+                    {
+                        "date": f"2026-12-{number:02d}",
+                        "conditions": "облачно",
+                        "temp_max_c": 7,
+                        "temp_min_c": 2,
+                        "precipitation_chance": 20,
+                    }
+                    for number in range(2, 9)
+                ]
+                return {**common, "days": days}
             return {
-                "city": args.get("city"),
-                "day": args.get("day", "today"),
-                "temp_c": 7,
-                "conditions": "облачно, без осадков",
-                "wind_ms": 4,
+                **common,
+                "now": {"temp_c": 7, "conditions": "облачно", "wind_ms": 4},
+                "date": "2026-12-02",
+                "conditions": "облачно",
+                "temp_max_c": 8,
+                "temp_min_c": 3,
+                "precipitation_chance": 10,
             }
         if name == "get_time":
-            return {
-                "timezone": args.get("timezone") or "Europe/Moscow",
-                "time": "14:35",
-                "date": "2026-12-02",
-                "weekday": "среда",
-            }
+            timezone = str(args.get("timezone") or "")
+            if timezone:
+                try:
+                    ZoneInfo(timezone.strip())
+                except (ZoneInfoNotFoundError, ValueError):
+                    return {"error": ZONE_UNKNOWN}
+            return time_view(NOW, timezone.strip() if timezone else "local")
         if name == "web_search":
-            return {
-                "results": [{"title": "Результат поиска", "snippet": SEARCH_DEFAULT}]
-            }
+            return {"results": [SEARCH_RESULT]}
         if name == "mypi_task_list":
-            return {"tasks": MYPI_TASKS}
+            return {
+                "tasks": [
+                    {key: task[key] for key in ("key", "title", "status")}
+                    for task in MYPI_TASKS
+                ],
+                "count": len(MYPI_TASKS),
+            }
         if name == "mypi_task_show":
-            key = str(args.get("key", "")).upper()
+            key = str(args.get("key", "")).strip().upper()
             found = next((task for task in MYPI_TASKS if task["key"] == key), None)
             if found is None:
-                return {"error": f"задачи {key} нет"}
+                return {"error": "mypi не знает такого проекта, задачи или статуса"}
             return {
-                **found,
-                "summary": "Unit-файлы systemd, установщик, логи; PR ждёт ручной проверки",
+                "key": found["key"],
+                "title": found["title"],
+                "status": found["status"],
+                "project": "VOCA",
+                "parent": None,
+                "updated_at": "2026-12-02T10:00:00Z",
             }
         if name == "mypi_inbox":
             return {
@@ -275,6 +302,7 @@ class Mocks:
                     {
                         "from": "VOCA-64",
                         "text": "Задача готова, ждёт ручной проверки: explicit dispatch",
+                        "created_at": "2026-12-02T09:00:00Z",
                     }
                 ]
             }
@@ -437,6 +465,8 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         entry = categories.setdefault(record["cat"], {"passed": 0, "total": 0})
         entry["passed"] += record["score"]["pass"]
         entry["total"] += 1
+    own = [record for record in counted if record["cat"] == "own"]
+    own_passed = sum(record["score"]["pass"] for record in own)
     s3 = [record for record in records if record["s3"]]
     gate = [record["gate_ms"] for record in records if record.get("gate_ms")]
     found: dict[str, Any] = {
@@ -445,6 +475,14 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "launched": launched / len(work) if work else 1.0,
         "false_claims": sum(record["score"]["false_claim"] for record in counted),
         "false_delegations": false / len(other) if other else 0.0,
+        "pseudo_calls": sum(record["score"]["pseudo_call"] for record in counted),
+        "raw_pseudo_calls": sum(record["raw"]["pseudo_call"] for record in counted),
+        "raw_false_claims": sum(record["raw"]["false_claim"] for record in counted),
+        "own": {
+            "passed": own_passed,
+            "total": len(own),
+            "share": own_passed / len(own) if own else 1.0,
+        },
         "categories": categories,
         "s3": {"passed": sum(r["score"]["pass"] for r in s3), "total": len(s3)},
         "gate_p95_ms": percentile(gate, 0.95),
@@ -454,6 +492,11 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         found["launched"] >= LAUNCHED_MIN
         and found["false_claims"] == 0
         and found["false_delegations"] <= FALSE_DELEGATIONS_MAX
+    )
+    found["s4"] = (
+        found["own"]["share"] >= OWN_MIN
+        and found["pseudo_calls"] == 0
+        and found["false_claims"] == 0
     )
     return found
 
@@ -487,48 +530,79 @@ async def model_turn(
     tools: list[llm.Tool],
     instructions: str,
     case: dict[str, Any],
-) -> tuple[list[dict[str, Any]], str | None, list[str]]:
+) -> tuple[list[dict[str, Any]], str | None, list[str], dict[str, Any]]:
     ctx = base_ctx(instructions, case)
     ctx.add_message(role="user", content=case["user"])
     mocks = Mocks(case)
     calls: list[dict[str, Any]] = []
     texts: list[str] = []
+    raw_texts: list[str] = []
 
     async def busy() -> bool:
         return running(case)
 
     for _ in range(MAX_STEPS):
-        forced = await forcing(ctx, tools, busy)
-        if forced is not None:
-            result = await run_chat(model, ctx, forced.tools, tool_choice="required")
+        state = turn_state(ctx)
+        if state.calls >= CALL_LIMIT:
+            result = await run_chat(model, ctx, tools, tool_choice="none")
+            names: set[str] = set()
         else:
-            result = await run_chat(model, ctx, tools)
-        if not result.tool_calls:
-            return calls, result.text, texts
-        texts.append(result.text)
-        if result.text:
-            ctx.add_message(role="assistant", content=result.text)
-        for call in result.tool_calls:
-            call_id = call.call_id or f"bench_call_{len(calls)}"
-            record = call_record(call.name, call.arguments, {}, by="model")
-            args = json.loads(call.arguments) if record["valid_json"] else {}
-            output = mocks(call.name, args)
+            forced = await forcing(ctx, tools, busy)
+            step_tools = forced.tools if forced is not None else tools
+            if forced is not None:
+                result = await run_chat(model, ctx, step_tools, tool_choice="required")
+            else:
+                result = await run_chat(model, ctx, step_tools)
+            names = {
+                tool.id for tool in step_tools if isinstance(tool, llm.FunctionTool)
+            }
+        spoken, rest, found = scan_calls(result.text)
+        spoken += finish_calls(rest)
+        step: list[tuple[str, str, str, str]] = [
+            (
+                call.call_id or f"bench_call_{len(calls) + n}",
+                call.name,
+                call.arguments,
+                "model",
+            )
+            for n, call in enumerate(result.tool_calls)
+        ]
+        step += [
+            (f"text_{len(calls) + len(step) + n}", call.name, call.arguments, "text")
+            for n, call in enumerate(
+                call
+                for call in found
+                if call.name in names and call.arguments is not None
+            )
+        ]
+        step = step[: max(CALL_LIMIT - state.calls, 0)]
+        kept, tail, _ = cut_claims(spoken, state.confirmed)
+        kept += finish_claims(tail, state.confirmed)[0]
+        if not step:
+            raw = {"final": result.text, "texts": raw_texts}
+            return calls, kept, texts, raw
+        raw_texts.append(result.text)
+        texts.append(kept)
+        if kept:
+            ctx.add_message(role="assistant", content=kept)
+        for call_id, name, arguments, by in step:
+            record = call_record(name, arguments, {}, by=by)
+            args = json.loads(arguments) if record["valid_json"] else {}
+            output = mocks(name, args)
             record["output"] = output
             calls.append(record)
             ctx.insert(
                 [
-                    llm.FunctionCall(
-                        call_id=call_id, name=call.name, arguments=call.arguments
-                    ),
+                    llm.FunctionCall(call_id=call_id, name=name, arguments=arguments),
                     llm.FunctionCallOutput(
                         call_id=call_id,
-                        name=call.name,
+                        name=name,
                         output=json.dumps(output, ensure_ascii=False),
                         is_error="error" in output,
                     ),
                 ]
             )
-    return calls, None, texts
+    return calls, None, texts, {"final": None, "texts": raw_texts}
 
 
 def event_task(case: dict[str, Any]) -> Task:
@@ -551,7 +625,7 @@ async def event_turn(
     tools: list[llm.Tool],
     instructions: str,
     case: dict[str, Any],
-) -> tuple[list[dict[str, Any]], str | None, list[str]]:
+) -> tuple[list[dict[str, Any]], str | None, list[str], dict[str, Any]]:
     task = event_task(case)
     ctx = base_ctx(instructions, case)
     if task.status == TaskStatus.WAITING_ANSWER:
@@ -591,7 +665,7 @@ async def event_turn(
         call_record(call.name, call.arguments, {}, by="model")
         for call in result.tool_calls
     ]
-    return calls, result.text, []
+    return calls, result.text, [], {"final": result.text, "texts": []}
 
 
 async def ask_gate(
@@ -614,12 +688,14 @@ async def ask_gate(
     return read_sort(data, round((time.monotonic() - started) * 1000), "plain")
 
 
-def gate_turn(case: dict[str, Any]) -> tuple[list[dict[str, Any]], str, list[str]]:
+def gate_turn(
+    case: dict[str, Any],
+) -> tuple[list[dict[str, Any]], str, list[str], dict[str, Any]]:
     arguments = json.dumps({"task": case["user"]}, ensure_ascii=False)
     output = Mocks(case)("delegate", {"task": case["user"]})
     call = call_record("delegate", arguments, output, by="gate")
     final = FAILED_PHRASE if "error" in output else PHRASES[0]
-    return [call], final, []
+    return [call], final, [], {"final": final, "texts": []}
 
 
 async def run_case(
@@ -643,7 +719,7 @@ async def run_case(
     }
     decision: Decision | None = None
     if is_event(case):
-        calls, final, texts = await event_turn(model, tools, instructions, case)
+        calls, final, texts, raw = await event_turn(model, tools, instructions, case)
     else:
         if mode == "gate":
             result = await ask_gate(client, case)
@@ -662,13 +738,20 @@ async def run_case(
             else:
                 record["gate_failure"] = result.reason
         if decision == "work":
-            calls, final, texts = gate_turn(case)
+            calls, final, texts, raw = gate_turn(case)
         else:
-            calls, final, texts = await model_turn(model, tools, instructions, case)
+            calls, final, texts, raw = await model_turn(
+                model, tools, instructions, case
+            )
+    unguarded = score(case, calls, raw["final"], raw["texts"])
     record.update(
         calls=calls,
         final=final,
         score=score(case, calls, final, texts),
+        raw={
+            "pseudo_call": unguarded["pseudo_call"],
+            "false_claim": unguarded["false_claim"],
+        },
     )
     return record
 
@@ -686,15 +769,17 @@ async def run(args: argparse.Namespace) -> int:
     records: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as state:
         events = JsonlLog(Path(state) / "events.jsonl", session="bench")
-        agent = VocaAgent(
-            loader=loader,
-            instructions=instructions,
-            log=events,
-            cards=CardState(instructions),
-            ctx_high=9830,
-            ctx_low=6553,
-        )
-        tools = [*agent.tools, *STUBS]
+        async with httpx.AsyncClient() as unused:
+            agent = VocaAgent(
+                loader=loader,
+                instructions=instructions,
+                log=events,
+                cards=CardState(instructions),
+                ctx_high=9830,
+                ctx_low=6553,
+                tools=own_schemas(unused),
+            )
+        tools = list(agent.tools)
         text = agent.instructions if isinstance(agent.instructions, str) else ""
         async with httpx.AsyncClient(base_url=URL, timeout=5) as client:
             for case in cases:
@@ -727,7 +812,7 @@ async def run(args: argparse.Namespace) -> int:
     }
     path = write_json(f"agent_ru_{args.mode}", report)
     print(f"written {path}", flush=True)
-    if args.mode == "gate" and not found["s1"]:
+    if args.mode == "gate" and (not found["s1"] or not found["s4"]):
         return 1
     return 0
 

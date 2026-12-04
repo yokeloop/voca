@@ -2,9 +2,11 @@ import asyncio
 import json
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any, cast
 
 import pytest
 from livekit.agents import ToolError
+from livekit.agents.voice import AgentSession
 
 from tests.test_agent_approval import (
     APPROVAL,
@@ -590,3 +592,26 @@ def test_list_notifications_question(tmp_path: Path) -> None:
         assert "error" not in notification
 
     asyncio.run(main())
+
+
+def test_delegate_description(tmp_path: Path) -> None:
+    stand = Stand(tmp_path)
+    tool = next(tool for tool in stand.agent.tools if tool.info.name == "delegate")
+    assert "код, репозитории, файлы, серверы, логи, исследования, длинные тексты" in (
+        tool.info.description or ""
+    )
+
+
+def test_say_filler(tmp_path: Path) -> None:
+    stand = Stand(tmp_path)
+    session = FakeSession()
+    stand.agent.say_filler(cast(AgentSession[Any], session), "get_time", "Секунду.")
+    assert session.calls == [("Секунду.", True, False)]
+    assert stand.agent.code_said is not None
+    assert stand.agent.code_said[0] == "Секунду."
+    assert [(row["tool"], row["text"]) for row in stand.all_rows("filler")] == [
+        ("get_time", "Секунду.")
+    ]
+    closing = cast(AgentSession[Any], FakeSession(closing=True))
+    stand.agent.say_filler(closing, "get_time", "Минутку.")
+    assert len(stand.all_rows("filler")) == 1

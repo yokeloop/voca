@@ -1,5 +1,6 @@
 import asyncio
 import concurrent.futures
+import logging
 import time
 from collections.abc import Callable
 from typing import Any
@@ -9,6 +10,7 @@ import openai as openai_sdk
 from livekit.agents import (
     DEFAULT_API_CONNECT_OPTIONS,
     APIConnectOptions,
+    llm,
     stt,
     tts,
     utils,
@@ -27,6 +29,11 @@ from voca.conversation.summarizer import Summarizer
 from voca.speech.markup import strip_latex_and_tables
 from voca.speech.prepare import Prepared, prepare
 from voca.telemetry.jsonl import JsonlLog
+from voca.tools.build import own_tools, read_secret
+from voca.tools.mypi import Mypi
+from voca.tools.search import FIRECRAWL_URL, Search
+from voca.tools.turn import Turns
+from voca.tools.weather import Weather
 
 OnPrepared = Callable[[str, Prepared, float], None]
 
@@ -200,6 +207,50 @@ def make_decider(settings: Settings) -> DecisionClient:
         sorter=decision.sorter_prompt(),
         sorter_timeout_s=decision.sorter_timeout_s,
     )
+
+
+def make_tools(settings: Settings, turns: Turns) -> list[llm.Tool]:
+    config = settings.tools
+    if config is None:
+        return own_tools(turns, weather=None, search=None, mypi=None)
+    log = logging.getLogger("voca.tools")
+    weather = Weather(httpx.AsyncClient(timeout=config.timeout_s), config.weather_city)
+    search: Search | None = None
+    if config.firecrawl_key_file is not None:
+        key = read_secret(config.firecrawl_key_file)
+        if key is None:
+            log.warning(
+                "web_search off: key file not read: %s", config.firecrawl_key_file
+            )
+        else:
+            search = Search(
+                httpx.AsyncClient(
+                    base_url=FIRECRAWL_URL,
+                    headers={"Authorization": f"Bearer {key}"},
+                    timeout=config.timeout_s,
+                ),
+                config.timeout_s,
+            )
+    mypi: Mypi | None = None
+    if not config.mypi_url or config.mypi_token_file is None:
+        if config.mypi_url or config.mypi_token_file is not None:
+            log.warning("mypi tools off: mypi_url and mypi_token_file are both needed")
+    else:
+        token = read_secret(config.mypi_token_file)
+        if token is None:
+            log.warning(
+                "mypi tools off: token file not read: %s", config.mypi_token_file
+            )
+        else:
+            mypi = Mypi(
+                httpx.AsyncClient(
+                    base_url=config.mypi_url.rstrip("/"),
+                    headers={"Authorization": f"Bearer {token}"},
+                    timeout=config.timeout_s,
+                ),
+                config.mypi_inbox_to,
+            )
+    return own_tools(turns, weather=weather, search=search, mypi=mypi)
 
 
 async def check_context(

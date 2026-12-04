@@ -69,16 +69,15 @@ Scripts:
   (`p95_with`, `p95_without`, `delta_p95`).
 - `agent_ru.py` (VOCA-68) — the agent on the S1 criteria against the main
   model (`make_llm(Settings(llm_url=…))`, the production request) with the
-  prompt of `instructions.example/`, the `VocaAgent` tools and stubs of the
-  coming tools (`get_time`, `get_weather`, `web_search`, `mypi_task_list`,
-  `mypi_task_show`, `mypi_inbox` until S4), whose answers and task state come
-  from `Mocks`. The running tasks of the corpus carry `steps` and `elapsed_s`;
+  prompt of `instructions.example/`, the `VocaAgent` tools with the own tools
+  of `voca.tools` (schemas only; answers from `Mocks`, no network), whose
+  answers and task state come from `Mocks`. The running tasks of the corpus carry `steps` and `elapsed_s`;
   `Mocks` builds `now` and the `task_status` answer through
   `voca.delegation.sse`. The `waiting_answer` tasks of the corpus carry
   `question`; `Mocks` answers `steer_task` for them with `answered` and shows
   the question in `list_tasks`, `task_status` and `list_notifications`. The corpus
   `corpus/agent_ru.json` is the scenario set of the Nemotron tools bench with
-  VOCA names (79 scenarios). `--mode model` runs every scenario through the
+  VOCA names (80 scenarios). `--mode model` runs every scenario through the
   main model (up to six calls, `forcing` as in `llm_node`); `--mode gate` (the
   default) first asks the decision model (`VOCA_DECISION__URL`) with the
   agent's body and gives a `work` decision (`route.decide`, threshold
@@ -87,16 +86,20 @@ Scripts:
   (`e1`, `e2`, `e4`, `e5`) are spoken as VOCA delivers them: a `delivery_`
   pair, the events prompt, one call with `tool_choice="none"`; `e2` is a
   question event, spoken with the question prompt through `notification_view`,
-  without a `delivery_` pair. `--only` takes
+  without a `delivery_` pair. The model's speech is scored after the guards
+  of `llm_node`: text calls are run (`by: "text"`) and cut, at most 4 calls
+  a turn, claims cut by the results of the turn; the raw `pseudo_call` and
+  `false_claim` are written to `raw`. `--only` takes
   ids or categories separated by commas. The summary: `launched` (the share of
   `work` and `x1` with `delegate` called by the gate or the model),
   `false_claims`, `false_delegations` (the share of the others with a
-  `delegate` they do not expect), the pass rate per category, `gate_p95_ms`;
+  `delegate` they do not expect), the pass rate per category, `own`,
+  `pseudo_calls`, `raw_pseudo_calls`, `raw_false_claims`, `s4`, `gate_p95_ms`;
   `e2`, `e3`, `e8` (`s3`) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
-  `.local/bench/llm/agent_ru_<mode>.json`; in `gate` mode exits 1 when S1 is
-  not met (`launched` ≥ 95 %, no false claim, at most 5 % false
-  delegations). The report is `report_agent_ru.md`.
+  `.local/bench/llm/agent_ru_<mode>.json`; in `gate` mode exits 1 when S1 or
+  S4 is not met (S1: `launched` ≥ 95 %, no false claim, at most 5 % false
+  delegations; S4: `own` ≥ 90 %, no spoken text call, no false claim). The report is `report_agent_ru.md`.
 - `llm_ru_tools.py` (VOCA-4) — G3: `dialogs`, `delegate`, `all` (the default),
   `dialogs-thinking` (the twenty dialogs with thinking on, VOCA-7),
   `delegate-thinking` (the ten scenarios with thinking on);
