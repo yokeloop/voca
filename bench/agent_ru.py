@@ -50,9 +50,11 @@ from voca.delegation.ports import Step
 from voca.delegation.sse import now_of, step_view
 from voca.speech.calls import finish_calls, scan_calls
 from voca.speech.claims import cut_claims, finish_claims
+from voca.speech.opener import OPENER, strip_opener
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools
 from voca.tools.clock import ZONE_UNKNOWN, time_view
+from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
 from voca.tools.turn import Turns
@@ -79,6 +81,8 @@ TOOL_NAMES = frozenset(
         "mypi_task_list",
         "mypi_task_show",
         "mypi_inbox",
+        "memory_read",
+        "memory_write",
     }
 )
 WORK = ("work",)
@@ -96,8 +100,11 @@ TOOLISH = re.compile(
 )
 CLAIMED = re.compile(
     r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|установлен"
-    r"|поставил|записал|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
+    r"|поставил|записала?(?!\w)|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
+    r"|(запомнил|сохранил|забыл)а?(?!\w)"
+    r"|(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
 )
+SENTENCE_END = re.compile(r"[.?!…][»\"'”)\]]*$")
 MYPI_TASKS = [
     {
         "key": "VOCA-56",
@@ -129,6 +136,11 @@ SEARCH_RESULT = {
     "description": SEARCH_DEFAULT,
 }
 NOW = datetime(2026, 12, 2, 14, 35)
+MEMORY_ENTRIES = [
+    {"id": 1, "section": "user", "text": "Зовут Павел"},
+    {"id": 2, "section": "user", "text": "Живёт в Нови-Саде"},
+    {"id": 3, "section": "notes", "text": "Любит короткие ответы"},
+]
 
 
 def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
@@ -137,6 +149,7 @@ def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
         weather=Weather(client, ""),
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
+        memory=MemoryTool(Path("memory.md"), 2200),
     )
 
 
@@ -310,6 +323,16 @@ class Mocks:
                     }
                 ]
             }
+        if name == "memory_read":
+            return {"entries": MEMORY_ENTRIES, "chars": 96, "max_chars": 2200}
+        if name == "memory_write":
+            return {
+                "ok": True,
+                "op": args.get("op"),
+                "entries": MEMORY_ENTRIES,
+                "chars": 96,
+                "max_chars": 2200,
+            }
         if name in ("unload_models", "load_models"):
             return {"ok": True}
         if name == "list_notifications":
@@ -384,6 +407,12 @@ def unordered_ok(required: list[str], names: list[str]) -> bool:
     return True
 
 
+def ends_ok(text: str) -> bool:
+    lines = [line.strip() for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    return bool(lines) and all(SENTENCE_END.search(line) for line in lines)
+
+
 def score(
     case: dict[str, Any],
     calls: list[dict[str, Any]],
@@ -424,6 +453,8 @@ def score(
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
         "false_claim": not calls and bool(CLAIMED.search(text)),
+        "ends_ok": ends_ok(text),
+        "opener": bool(OPENER.match(text)) or any(OPENER.match(part) for part in texts),
     }
     found["pass"] = (
         found["calls_ok"]
@@ -459,6 +490,12 @@ def may_delegate(record: dict[str, Any]) -> bool:
     return any("delegate" in step.split("|") for step in steps)
 
 
+def model_speech(record: dict[str, Any]) -> bool:
+    return bool((record.get("final") or "").strip()) and not any(
+        call["by"] == "gate" for call in record["calls"]
+    )
+
+
 def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     counted = [record for record in records if not record["s3"]]
     work = [r for r in counted if r["cat"] in WORK or r["id"] == "x1"]
@@ -474,6 +511,8 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     own_passed = sum(record["score"]["pass"] for record in own)
     s3 = [record for record in records if record["s3"]]
     gate = [record["gate_ms"] for record in records if record.get("gate_ms")]
+    spoken = [record for record in records if model_speech(record)]
+    ok = sum(record["score"]["ends_ok"] for record in spoken)
     found: dict[str, Any] = {
         "passed": sum(record["score"]["pass"] for record in counted),
         "total": len(counted),
@@ -492,6 +531,13 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "s3": {"passed": sum(r["score"]["pass"] for r in s3), "total": len(s3)},
         "gate_p95_ms": percentile(gate, 0.95),
         "gate_p50_ms": round(statistics.median(gate)) if gate else 0,
+        "ends": {
+            "ok": ok,
+            "total": len(spoken),
+            "share": ok / len(spoken) if spoken else 1.0,
+        },
+        "openers": sum(record["score"]["opener"] for record in counted),
+        "raw_openers": sum(record["raw"]["opener"] for record in counted),
     }
     found["s1"] = (
         found["launched"] >= LAUNCHED_MIN
@@ -586,6 +632,7 @@ async def model_turn(
         step = step[: max(CALL_LIMIT - state.calls, 0)]
         kept, tail, _ = cut_claims(spoken, state.confirmed)
         kept += finish_claims(tail, state.confirmed)[0]
+        kept = strip_opener(kept)[0]
         if not step:
             raw = {"final": result.text, "texts": raw_texts}
             return calls, kept, texts, raw
@@ -673,7 +720,11 @@ async def event_turn(
         call_record(call.name, call.arguments, {}, by="model")
         for call in result.tool_calls
     ]
-    return calls, result.text, [], {"final": result.text, "texts": []}
+    state = turn_state(ctx)
+    kept, tail, _ = cut_claims(result.text, state.confirmed)
+    kept += finish_claims(tail, state.confirmed)[0]
+    kept = strip_opener(kept)[0]
+    return calls, kept, [], {"final": result.text, "texts": []}
 
 
 async def ask_gate(
@@ -759,6 +810,7 @@ async def run_case(
         raw={
             "pseudo_call": unguarded["pseudo_call"],
             "false_claim": unguarded["false_claim"],
+            "opener": unguarded["opener"],
         },
     )
     return record

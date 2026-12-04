@@ -217,6 +217,28 @@ class MemoryKeeper:
                 return
         if ops:
             try:
+                latest = read_current(self.config.path)
+            except (OSError, UnicodeDecodeError) as error:
+                self.log.write(
+                    "memory_failed",
+                    reason="read",
+                    ms=ms,
+                    messages=len(batch),
+                    attempts=attempts,
+                    error=type(error).__name__,
+                )
+                self.failed_at = seen
+                return
+            if latest != current:
+                self.log.write(
+                    "memory_failed",
+                    reason="changed",
+                    ms=ms,
+                    messages=len(batch),
+                    attempts=attempts,
+                )
+                return
+            try:
                 write_atomic(self.config.path, text + "\n")
             except OSError as error:
                 self.log.write(

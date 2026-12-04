@@ -30,6 +30,7 @@ from voca.speech.markup import strip_latex_and_tables
 from voca.speech.prepare import Prepared, prepare
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools, read_secret
+from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import FIRECRAWL_URL, Search
 from voca.tools.turn import Turns
@@ -211,8 +212,9 @@ def make_decider(settings: Settings) -> DecisionClient:
 
 def make_tools(settings: Settings, turns: Turns) -> list[llm.Tool]:
     config = settings.tools
+    memory = MemoryTool(settings.memory.path, settings.memory.max_chars)
     if config is None:
-        return own_tools(turns, weather=None, search=None, mypi=None)
+        return own_tools(turns, weather=None, search=None, mypi=None, memory=memory)
     log = logging.getLogger("voca.tools")
     weather = Weather(httpx.AsyncClient(timeout=config.timeout_s), config.weather_city)
     search: Search | None = None
@@ -250,7 +252,7 @@ def make_tools(settings: Settings, turns: Turns) -> list[llm.Tool]:
                 ),
                 config.mypi_inbox_to,
             )
-    return own_tools(turns, weather=weather, search=search, mypi=mypi)
+    return own_tools(turns, weather=weather, search=search, mypi=mypi, memory=memory)
 
 
 async def check_context(

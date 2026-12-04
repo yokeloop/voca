@@ -128,7 +128,14 @@ def test_answer_choice_ambiguous() -> None:
 
 
 def test_fillers_pools() -> None:
-    assert set(FILLERS) == {"time", "weather", "search", "mypi"}
+    assert set(FILLERS) == {
+        "time",
+        "weather",
+        "search",
+        "mypi",
+        "memory",
+        "memory_write",
+    }
     for pool in FILLERS.values():
         assert len(set(pool)) >= 6
         for phrase in pool:
