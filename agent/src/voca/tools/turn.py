@@ -42,7 +42,7 @@ class Turns:
                 ensure_ascii=False,
             ),
         )
-        if key in self.cache:
+        if name != "memory_write" and key in self.cache:
             cached = self.cache[key]
             if isinstance(cached, str):
                 raise ToolError(cached)
@@ -56,10 +56,12 @@ class Turns:
         try:
             result = await call()
         except ToolError as error:
-            self.cache[key] = error.message
+            if name != "memory_write":
+                self.cache[key] = error.message
             raise
-        self.cache[key] = result
         if name == "memory_write":
             for stale in [k for k in self.cache if k[0] == "memory_read"]:
                 del self.cache[stale]
+        else:
+            self.cache[key] = result
         return json.dumps(result, ensure_ascii=False)

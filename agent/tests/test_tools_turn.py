@@ -141,3 +141,40 @@ def test_failed_memory_write_keeps_read_cache() -> None:
     second = run(turns, "h1", "memory_read", "memory", {}, reader)
     assert reader.calls == 1
     assert json.loads(second)["repeated"] is True
+
+
+def test_memory_write_is_not_cached() -> None:
+    turns = Turns()
+    outcomes: list[str] = ["full", "ok", "ok"]
+    calls: list[str] = []
+
+    async def write() -> dict[str, Any]:
+        outcome = outcomes.pop(0)
+        calls.append(outcome)
+        if outcome == "full":
+            raise ToolError("full")
+        return {"ok": True}
+
+    add = {"op": "add", "text": "Живёт в Нови-Саде", "section": "user"}
+    with pytest.raises(ToolError, match="full"):
+        run(turns, "h1", "memory_write", "memory_write", add, write)
+    run(turns, "h1", "memory_write", "memory_write", {"op": "remove", "id": 3}, write)
+    again = run(turns, "h1", "memory_write", "memory_write", add, write)
+    assert calls == ["full", "ok", "ok"]
+    assert "repeated" not in json.loads(again)
+
+
+def test_memory_remove_twice_calls_twice() -> None:
+    turns = Turns()
+    writer = Counter({"ok": True})
+    for _ in range(2):
+        second = run(
+            turns,
+            "h1",
+            "memory_write",
+            "memory_write",
+            {"op": "remove", "id": 2},
+            writer,
+        )
+    assert writer.calls == 2
+    assert "repeated" not in json.loads(second)

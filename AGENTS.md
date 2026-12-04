@@ -43,8 +43,8 @@ Hermes. This file is the working contract for agents and contributors.
   (`mypi_task_list`, `mypi_task_show`, `mypi_inbox` over the REST routes of `mypi serve` with a
   read token, GET only), `memory.py` (`MemoryTool`: `memory_read` and `memory_write` over
   `[memory].path`, atomic write, the `max_chars` limit), `turn.py` (`Turns`: the per-turn
-  cache of repeats with `"repeated": true`, dropped for `memory_read` after a successful
-  `memory_write`, and the filler on the first own call), `build.py` (`own_tools`,
+  cache of repeats with `"repeated": true` (never for `memory_write`; a successful
+  `memory_write` drops the cached `memory_read`), and the filler on the first own call), `build.py` (`own_tools`,
   `read_secret`); `app/wiring.py` `make_tools` builds them from `[tools]`), `config.py`
   (`Settings`: the environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
@@ -721,8 +721,9 @@ classes come from `livekit-api` in the `agent/` environment.
   no await between the read and the write; the answer is `{"ok": true, "op",
   "entries", "chars", "max_chars"}` with the new list.
 - Ids are positional, as in extraction: they change after every write, so the
-  model takes them from the last `memory_read` or `memory_write` answer; a
-  successful `memory_write` drops the cached `memory_read` of the turn.
+  model takes them from the last `memory_read` or `memory_write` answer;
+  `memory_write` is never answered from the turn cache, and a successful
+  `memory_write` drops the cached `memory_read` of the turn.
 - Limit: `add` and `replace` over `max_chars` are refused with the number of
   missing characters and the file stays; `remove` always passes.
 - Errors are `ToolError`: an unreadable file, an empty text, an unknown op or
