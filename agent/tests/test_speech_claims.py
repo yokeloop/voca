@@ -101,3 +101,18 @@ def test_search_claim() -> None:
 def test_status_speech_kept() -> None:
     for line in ("Агент сейчас читает файлы.", "Поручение ещё идёт."):
         assert run([line]) == (line, [])
+
+
+def test_memory_claim_needs_write() -> None:
+    assert run(["Готово. Запомнил."]) == ("Готово. ", ["Запомнил."])
+    assert run(["Готово. Запомнил."], frozenset({"memory_write"})) == (
+        "Готово. Запомнил.",
+        [],
+    )
+    assert run(["Готово. Запомнил."], frozenset({"memory_read"})) == (
+        "Готово. ",
+        ["Запомнил."],
+    )
+    for sentence in ("Забыла.", "Записал.", "Сохранил.", "Удалил из памяти."):
+        assert claim(sentence, frozenset())
+    assert not claim("Hermes сохранил отчёт.", frozenset())
