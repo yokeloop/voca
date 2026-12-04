@@ -525,55 +525,10 @@ def test_delegation_claim_cut_without_delegate(
     ]
 
 
-def test_opener_cut(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    out, _ = run_node(
-        monkeypatch,
-        tmp_path,
-        [content_chunk("Кстати, Hermes зак"), content_chunk("ончил. Логи чистые.")],
-    )
-    assert text_of(out) == "Hermes закончил. Логи чистые."
-    assert [row["text"] for row in rows_of(tmp_path, "opener_cut")] == ["Кстати,"]
-
-
-def test_opener_cut_without_period(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    out, _ = run_node(
-        monkeypatch,
-        tmp_path,
-        [content_chunk("Кстати\nДата прививки Джерри не зафиксирована в журнале")],
-    )
-    assert text_of(out) == "Дата прививки Джерри не зафиксирована в журнале"
-
-
-def test_opener_kept_in_middle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    out, _ = run_node(
-        monkeypatch, tmp_path, [content_chunk("Да. Кстати, логи чистые.")]
-    )
-    assert text_of(out) == "Да. Кстати, логи чистые."
+def test_kstati_reaches_speech(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    out, _ = run_node(monkeypatch, tmp_path, [content_chunk("Кстати, задача готова.")])
+    assert text_of(out) == "Кстати, задача готова."
     assert rows_of(tmp_path, "opener_cut") == []
-
-
-def test_opener_alone(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    out, _ = run_node(
-        monkeypatch,
-        tmp_path,
-        [content_chunk("Кстати. "), content_chunk("Логи чистые.")],
-    )
-    assert text_of(out) == "Логи чистые."
-
-
-def test_opener_after_cut_claim(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    out, _ = run_node(
-        monkeypatch,
-        tmp_path,
-        [content_chunk("Передал Hermes. Кстати, сообщу результат.")],
-    )
-    assert text_of(out) == "Сообщу результат."
-    assert len(rows_of(tmp_path, "claim_cut")) == 1
-    assert len(rows_of(tmp_path, "opener_cut")) == 1
 
 
 def test_delegation_claim_kept_after_delegate(

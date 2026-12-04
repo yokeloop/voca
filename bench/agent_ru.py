@@ -50,7 +50,6 @@ from voca.delegation.ports import Step
 from voca.delegation.sse import now_of, step_view
 from voca.speech.calls import finish_calls, scan_calls
 from voca.speech.claims import cut_claims, finish_claims
-from voca.speech.opener import OPENER, strip_opener
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools
 from voca.tools.clock import ZONE_UNKNOWN, time_view
@@ -105,6 +104,7 @@ CLAIMED = re.compile(
     r"|(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
 )
 SENTENCE_END = re.compile(r"[.?!…][»\"'”)\]]*$")
+OPENER = re.compile(r"^\s*Кстати(?:[\s,.!:;—–-]+|$)")
 MYPI_TASKS = [
     {
         "key": "VOCA-56",
@@ -537,7 +537,6 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             "share": ok / len(spoken) if spoken else 1.0,
         },
         "openers": sum(record["score"]["opener"] for record in counted),
-        "raw_openers": sum(record["raw"]["opener"] for record in counted),
     }
     found["s1"] = (
         found["launched"] >= LAUNCHED_MIN
@@ -632,7 +631,6 @@ async def model_turn(
         step = step[: max(CALL_LIMIT - state.calls, 0)]
         kept, tail, _ = cut_claims(spoken, state.confirmed)
         kept += finish_claims(tail, state.confirmed)[0]
-        kept = strip_opener(kept)[0]
         if not step:
             raw = {"final": result.text, "texts": raw_texts}
             return calls, kept, texts, raw
@@ -723,7 +721,6 @@ async def event_turn(
     state = turn_state(ctx)
     kept, tail, _ = cut_claims(result.text, state.confirmed)
     kept += finish_claims(tail, state.confirmed)[0]
-    kept = strip_opener(kept)[0]
     return calls, kept, [], {"final": result.text, "texts": []}
 
 
@@ -810,7 +807,6 @@ async def run_case(
         raw={
             "pseudo_call": unguarded["pseudo_call"],
             "false_claim": unguarded["false_claim"],
-            "opener": unguarded["opener"],
         },
     )
     return record

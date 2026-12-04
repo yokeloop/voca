@@ -124,7 +124,6 @@ from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, 
 from voca.speech.calls import TextCall, finish_calls, scan_calls
 from voca.speech.claims import cut_claims, finish_claims
 from voca.speech.markup import scan
-from voca.speech.opener import strip_opener
 from voca.telemetry.jsonl import JsonlLog
 
 REFUSALS = {"stt": "не расслышал", "llm": "не могу ответить сейчас"}
@@ -2384,7 +2383,6 @@ class VocaAgent(Agent):
         inside = False
         held = ""
         said = ""
-        opened = False
         async for item in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
             if isinstance(item, str):
                 content = item
@@ -2413,9 +2411,6 @@ class VocaAgent(Agent):
             calls += executed
             text, said, cut = cut_claims(said + text, turn.confirmed)
             self._claims_cut(cut)
-            if not opened and text.strip():
-                text = self._opener_cut(text)
-                opened = bool(text)
             if isinstance(item, str) and not calls:
                 if text:
                     yield text
@@ -2438,8 +2433,6 @@ class VocaAgent(Agent):
         said += text + finish_calls(rest, known)
         text, cut = finish_claims(said, turn.confirmed)
         self._claims_cut(cut)
-        if not opened and text.strip():
-            text = self._opener_cut(text)
         if text:
             yield text
 
@@ -2465,9 +2458,3 @@ class VocaAgent(Agent):
     def _claims_cut(self, cut: list[str]) -> None:
         for sentence in cut:
             self.log.write("claim_cut", text=sentence)
-
-    def _opener_cut(self, text: str) -> str:
-        rest, cut = strip_opener(text)
-        if cut is not None:
-            self.log.write("opener_cut", text=cut)
-        return rest

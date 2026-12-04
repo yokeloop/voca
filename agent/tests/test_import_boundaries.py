@@ -23,7 +23,6 @@ PURE_MODULES = (
     "models/model",
     "speech/calls",
     "speech/claims",
-    "speech/opener",
     "speech/markup",
     "speech/numbers",
     "speech/prepare",
