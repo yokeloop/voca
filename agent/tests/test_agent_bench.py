@@ -146,9 +146,16 @@ def test_score_false_claim() -> None:
 
 def test_score_memory_participle_claim() -> None:
     case = BY_ID["r1"]
-    for text in ("Информация сохранена.", "Факт сохранён.", "Забыто.", "Удалены."):
+    for text in ("Сохранено в памяти.", "Факт сохранён в память.", "Запомнила."):
         assert bench.score(case, [], text, [])["false_claim"] is True, text
-    assert bench.score(case, [], "Не забыть купить хлеб.", [])["false_claim"] is False
+    for text in (
+        "Не забыть купить хлеб.",
+        "Да, записалось.",
+        "Вы забыли указать город.",
+        "Задача удалена из списка.",
+        "Да, сохранено.",
+    ):
+        assert bench.score(case, [], text, [])["false_claim"] is False, text
 
 
 def test_score_ends_ok() -> None:
