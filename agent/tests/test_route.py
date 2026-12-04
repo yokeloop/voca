@@ -2,11 +2,13 @@ from collections.abc import Sequence
 
 from voca.conversation.route import (
     FAILED_PHRASE,
+    FILLERS,
     PAIRS,
     PHRASES,
     answer_choice,
     decide,
     pick,
+    pick_fresh,
     task_input,
 )
 from voca.conversation.verdict import DecisionFailure, Sorted
@@ -123,3 +125,36 @@ def test_answer_choice_no_match() -> None:
 
 def test_answer_choice_ambiguous() -> None:
     assert answer_choice("удали", ["удалить", "удалить всё"]) is None
+
+
+def test_fillers_pools() -> None:
+    assert set(FILLERS) == {"time", "weather", "search", "mypi"}
+    for pool in FILLERS.values():
+        assert len(set(pool)) >= 6
+        for phrase in pool:
+            assert phrase.endswith(".")
+            assert not any("a" <= char.lower() <= "z" for char in phrase)
+
+
+def test_pick_fresh_skips_last_five() -> None:
+    pool = FILLERS["weather"]
+    offered: list[Sequence[str]] = []
+
+    def choose(options: Sequence[str]) -> str:
+        offered.append(options)
+        return options[0]
+
+    assert pick_fresh(pool, list(pool[:5]), choose) == pool[5]
+    assert offered == [[pool[5]]]
+
+
+def test_pick_fresh_window_is_five() -> None:
+    pool = FILLERS["weather"]
+    offered: list[Sequence[str]] = []
+
+    def choose(options: Sequence[str]) -> str:
+        offered.append(options)
+        return options[0]
+
+    assert pick_fresh(pool, list(pool), choose) == pool[0]
+    assert offered == [[pool[0]]]

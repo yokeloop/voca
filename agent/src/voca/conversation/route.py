@@ -99,3 +99,49 @@ def answer_choice(text: str, choices: Sequence[str]) -> str | None:
         if heads and any(similar(word, heads[0]) for word in said):
             found.append(choice)
     return found[0] if len(found) == 1 else None
+
+
+RECENT_FILLERS = 5
+FILLERS: dict[str, tuple[str, ...]] = {
+    "time": (
+        "Секунду.",
+        "Сейчас посмотрю.",
+        "Минутку.",
+        "Сейчас скажу.",
+        "Смотрю на часы.",
+        "Одну секунду.",
+    ),
+    "weather": (
+        "Секунду.",
+        "Сейчас посмотрю.",
+        "Смотрю прогноз.",
+        "Минутку, проверю погоду.",
+        "Сейчас узнаю погоду.",
+        "Одну секунду.",
+    ),
+    "search": (
+        "Секунду, поищу.",
+        "Сейчас поищу.",
+        "Ищу в интернете.",
+        "Минутку, посмотрю в сети.",
+        "Сейчас проверю.",
+        "Одну секунду, ищу.",
+    ),
+    "mypi": (
+        "Секунду.",
+        "Сейчас посмотрю задачи.",
+        "Минутку, проверю задачи.",
+        "Смотрю задачи.",
+        "Сейчас проверю.",
+        "Одну секунду.",
+    ),
+}
+
+
+def pick_fresh(
+    pool: Sequence[str],
+    recent: Sequence[str],
+    choose: Callable[[Sequence[str]], str] = random.choice,
+) -> str:
+    used = set(recent[-RECENT_FILLERS:])
+    return choose([phrase for phrase in pool if phrase not in used])
