@@ -2363,6 +2363,7 @@ class VocaAgent(Agent):
         model_settings: ModelSettings,
     ) -> AsyncGenerator[llm.ChatChunk | str | FlushSentinel]:
         turn = turn_state(chat_ctx)
+        known = frozenset(t.id for t in tools if isinstance(t, llm.FunctionTool))
         if turn.calls >= CALL_LIMIT and model_settings.tool_choice != "none":
             model_settings = replace(model_settings, tool_choice="none")
             self.log.write("tool_limit", calls=turn.calls, dropped=[])
@@ -2399,7 +2400,7 @@ class VocaAgent(Agent):
                 yield item
                 continue
             text, buffer, inside = scan(buffer + content, inside)
-            text, held, found = scan_calls(held + text)
+            text, held, found = scan_calls(held + text, known)
             calls = native[: max(left, 0)]
             dropped = [call.name for call in native[len(calls) :]]
             left -= len(calls)
@@ -2420,7 +2421,7 @@ class VocaAgent(Agent):
                     usage=usage,
                 )
         rest = held + (buffer if not inside else "")
-        text, rest, found = scan_calls(rest)
+        text, rest, found = scan_calls(rest, known)
         executed = self._text_calls(found, names, left)
         if executed:
             yield llm.ChatChunk(
@@ -2429,7 +2430,7 @@ class VocaAgent(Agent):
                     role="assistant", content="", tool_calls=executed
                 ),
             )
-        said += text + finish_calls(rest)
+        said += text + finish_calls(rest, known)
         text, cut = finish_claims(said, turn.confirmed)
         self._claims_cut(cut)
         if text:

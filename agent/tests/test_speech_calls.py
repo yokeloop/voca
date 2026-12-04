@@ -85,3 +85,64 @@ def test_plain_latin_unchanged() -> None:
 
 def test_stray_markers_removed() -> None:
     assert run(["Готово<tool_call|>."]) == ("Готово.", [])
+
+
+KNOWN = frozenset({"web_search", "get_weather", "get_time"})
+
+
+def run_known(parts: list[str]) -> tuple[str, list[TextCall]]:
+    held = ""
+    out: list[str] = []
+    calls: list[TextCall] = []
+    for part in parts:
+        text, held, found = scan_calls(held + part, KNOWN)
+        out.append(text)
+        calls.extend(found)
+    out.append(finish_calls(held, KNOWN))
+    return "".join(out), calls
+
+
+def test_paren_call() -> None:
+    assert run_known(['web_search(query="протокол MCP")']) == (
+        "",
+        [TextCall("web_search", '{"query": "протокол MCP"}')],
+    )
+    assert run_known(["Смотрю. get_weather(city='Москва', day: tomorrow) Готово."]) == (
+        "Смотрю.  Готово.",
+        [TextCall("get_weather", '{"city": "Москва", "day": "tomorrow"}')],
+    )
+    assert run_known(["get_time(days=3, exact=true)"])[1] == [
+        TextCall("get_time", '{"days": 3, "exact": true}')
+    ]
+
+
+def test_paren_call_split_across_chunks() -> None:
+    text, calls = run_known(
+        ["Сейчас web_sea", 'rch(query="прот', 'окол MCP")', " Всё."]
+    )
+    assert text == "Сейчас  Всё."
+    assert calls == [TextCall("web_search", '{"query": "протокол MCP"}')]
+
+
+def test_paren_call_unclosed_cut_at_finish() -> None:
+    assert run_known(['Сейчас web_search(query="протокол']) == ("Сейчас ", [])
+
+
+def test_paren_inside_quotes() -> None:
+    assert run_known(['web_search(query="погода (Москва)")']) == (
+        "",
+        [TextCall("web_search", '{"query": "погода (Москва)"}')],
+    )
+
+
+def test_known_name_in_prose_is_not_a_call() -> None:
+    line = "Использую get_weather для прогноза, погода (в Москве) ясная."
+    assert run_known([line]) == (line, [])
+
+
+def test_unknown_name_with_paren_is_not_a_call() -> None:
+    assert run_known(["Функция print(x) пишет текст."]) == (
+        "Функция print(x) пишет текст.",
+        [],
+    )
+    assert run(['web_search(query="x")']) == ('web_search(query="x")', [])

@@ -561,8 +561,11 @@ async def model_turn(
             names = {
                 tool.id for tool in step_tools if isinstance(tool, llm.FunctionTool)
             }
-        spoken, rest, found = scan_calls(result.text)
-        spoken += finish_calls(rest)
+        known = frozenset(
+            tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
+        )
+        spoken, rest, found = scan_calls(result.text, known)
+        spoken += finish_calls(rest, known)
         step: list[tuple[str, str, str, str]] = [
             (
                 call.call_id or f"bench_call_{len(calls) + n}",

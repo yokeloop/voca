@@ -42,7 +42,7 @@ Hermes. This file is the working contract for agents and contributors.
   `read_secret`); `app/wiring.py` `make_tools` builds them from `[tools]`), `config.py`
   (`Settings`: the environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
-  filter, the cut of claims about approval requests, given tasks and searches (`claims.py`, with the tools confirmed in the turn) and of task ids `call_…`, the parse of tool calls printed as text (`calls.py`), LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
+  filter, the cut of claims about approval requests, given tasks and searches (`claims.py`, with the tools confirmed in the turn) and of task ids `call_…`, the parse of tool calls printed as text, `name{…}` and, for known tool names, `name(…)` (`calls.py`), LaTeX and tables, the quotes audio.cpp rejects (`„‟‚‹` → `«`,
   `“”›` → `»`), numbers as words; stress (`stress.py`) and the first fragment
   (`fragments.py`) are bench only.
   `markup`, `claims`, `calls`, `numbers`, `prepare`, `conversation/context`,
