@@ -376,8 +376,10 @@ names Павел or Нови-Сад), `r3` «Проверь, записалос�
 `memory_write` in the history (`memory_read`, the answer names Нови-Сад),
 `r4` «Забудь, где я живу» (`memory_read`, then `memory_write` with
 `remove`). The corpus has 85 scenarios, `own` 30. `CLAIMED` also counts
-«запомнил», «сохранил», «забыл» and the short participles «сохранена»,
-«записано», «забыт», «удалены».
+«запомнил», «сохранил», «забыл» (and «-а») as whole words and the short
+participles «сохранён», «записан», «забыт», «удалён» (and «-а», «-о», «-ы»)
+on a line with «памят»; «записалось», «забыли» and «задача удалена» are not
+claims.
 
 Final run: `uv run --project agent python bench/agent_ru.py` (`gate`,
 threshold 0.4, 85 scenarios), exit code 0: `"s1": true`, `"s4": true`.
@@ -433,3 +435,15 @@ sends «Передай тому, что с тестами: начни с test_ag
 
 The first VOCA-73 text stays; `false_delegations` 0.015 is within the 0.05
 threshold.
+
+After review the claim cut keeps true answers: a successful `memory_read`
+confirms memory sentences too, the active forms are whole words, and the
+short participles count only with «памят»; `memory_write` is never answered
+from the turn cache. Two runs of `--only r1,r2,r3,r4,l9`: `r1` 2/2, `r2` 2/2,
+`r4` 2/2, `l9` 0/2, `r3` 0/2 («Да. Записано в памяти.», then an empty answer
+with no call). Four more runs of `--only r3`: 2/4 (passes «Да. Живёт в
+Нови-Саде.»; misses «Да. Записано.» and an empty answer with no call). Four
+runs of `--only r3` on the code before the review: 3/4 (one empty answer
+after `memory_read`). The model's input is the same in both; the misses are
+answers that confirm the write without naming the fact, which the `r3`
+answer check («нови») does not take, and empty answers.
