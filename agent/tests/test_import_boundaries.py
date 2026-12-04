@@ -21,6 +21,7 @@ PURE_MODULES = (
     "conversation/instructions",
     "session/model",
     "models/model",
+    "speech/calls",
     "speech/claims",
     "speech/markup",
     "speech/numbers",
