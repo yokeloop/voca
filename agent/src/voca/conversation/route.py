@@ -19,7 +19,23 @@ PHRASES = (
 FAILED_PHRASE = "Не получилось поручить: Hermes сейчас недоступен."
 ANSWER_PHRASE = "Передал ответ."
 ANSWER_WORDS = 4
-RECOMMENDED = " (recommended)"
+QUESTION_WORDS = frozenset(
+    {
+        "что",
+        "почему",
+        "зачем",
+        "как",
+        "какой",
+        "какая",
+        "какое",
+        "а",
+        "разве",
+        "где",
+        "когда",
+        "кто",
+        "сколько",
+    }
+)
 
 
 def decide(
@@ -75,9 +91,11 @@ def answer_choice(text: str, choices: Sequence[str]) -> str | None:
     said = words(text)
     if not said or len(said) > ANSWER_WORDS:
         return None
+    if text.rstrip().endswith("?") or said[0] in QUESTION_WORDS:
+        return None
     found = []
     for choice in choices:
-        heads = words(choice.lower().removesuffix(RECOMMENDED))
+        heads = words(choice)
         if heads and any(similar(word, heads[0]) for word in said):
             found.append(choice)
     return found[0] if len(found) == 1 else None
