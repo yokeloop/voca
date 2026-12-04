@@ -8,7 +8,14 @@ from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 from livekit import rtc
-from livekit.agents import JobContext, JobProcess, WorkerOptions, cli, llm
+from livekit.agents import (
+    AgentServer,
+    JobContext,
+    JobProcess,
+    WorkerOptions,
+    cli,
+    llm,
+)
 from livekit.agents.voice import (
     AgentStateChangedEvent,
     ConversationItemAddedEvent,
@@ -18,6 +25,7 @@ from livekit.agents.voice import (
 )
 from livekit.plugins import silero
 
+from voca.app.dispatch import AGENT_NAME, on_registered
 from voca.app.wiring import (
     build_session,
     check_context,
@@ -329,6 +337,7 @@ async def entrypoint(ctx: JobContext) -> None:
 def server_options(settings: Settings) -> WorkerOptions:
     return WorkerOptions(
         entrypoint_fnc=entrypoint,
+        agent_name=AGENT_NAME,
         prewarm_fnc=prewarm,
         ws_url=settings.livekit_url,
         api_key=settings.livekit_api_key,
@@ -371,4 +380,6 @@ def run(mode: str, rest: list[str]) -> None:
         sys.exit(1)
     os.environ.setdefault("LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE", "0")
     sys.argv = [sys.argv[0], mode, *rest]
-    cli.run_app(server_options(settings))
+    server = AgentServer.from_server_options(server_options(settings))
+    server.on("worker_registered", on_registered(settings, server))
+    cli.run_app(server)

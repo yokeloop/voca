@@ -1,0 +1,7 @@
+[Unit]
+Description=VOCA backup of ~/.voca
+
+[Service]
+Type=oneshot
+WorkingDirectory=@VOCA_ROOT@
+ExecStart=@VOCA_ROOT@/scripts/backup.sh

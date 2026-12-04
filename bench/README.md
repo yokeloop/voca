@@ -205,7 +205,7 @@ Scripts:
   `VOCA_AGENT__*` values), `analyze` (the delay «onset → the old sound stops» per
   interruption), `false --mode speech|silence` (false interruptions from the
   JSONL), `history` (the cut history against what was heard, through STT);
-  needs `scripts/up.sh` (all five) and the speakers as the default output.
+  needs `scripts/up.sh` (all seven) and the speakers as the default output.
 - `report.py` (VOCA-16) — G6, end-to-end latency: `start --run NAME` and
   `stop --run NAME` (the run window and a snapshot of the JSONL in
   `.local/g6/<run>/`, with the lever variant read from the agent's
@@ -226,6 +226,11 @@ Scripts:
 model (VOCA-36); the G3/G4 baselines of `report_g3_g4.md` were measured on it.
 LFM2.5-2.6B starts with `VOCA_LLM_PROFILE=lfm2.5-2.6b scripts/up.sh llm`
 (README 0.3).
+
+When the stand runs under the units (README 1.5), a one-off `VOCA_*` override
+goes through `scripts/down.sh <svc>`, then `VAR=… scripts/up.sh --direct <svc>`,
+e.g. `VOCA_LLM_PROFILE=lfm2.5-2.6b scripts/up.sh --direct llm`. Without
+`--direct` `scripts/up.sh` refuses.
 
 The `llm_*` scripts need `scripts/up.sh llm`; their corpora are
 `bench/corpus/llm_*.json` and their logs go to `.local/bench/llm/`.

@@ -64,6 +64,7 @@ def test_token(tmp_path: Path) -> None:
         assert claims.identity == "user-phone"
         assert claims.video.room == "voca"
         assert claims.video.room_join is True
+        assert [d.agent_name for d in claims.room_config.agents] == ["voca"]
 
     run(settings, make_dist(tmp_path), scenario)
 

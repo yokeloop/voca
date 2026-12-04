@@ -10,15 +10,31 @@ run_dir="$VOCA_ROOT/.local/run"
 
 for name in "$@"; do
   pid_file="$run_dir/$name.pid"
-  if [ ! -f "$pid_file" ]; then
-    echo "$name не запущен"
-    continue
-  fi
-  pid="$(cat "$pid_file")"
-  if ! kill -0 "$pid" 2>/dev/null; then
-    rm -f "$pid_file"
-    echo "$name не запущен"
-    continue
+  if "$VOCA_ROOT/scripts/run.sh" --unit "$name" 2>/dev/null; then
+    main="$(systemctl --user show -p MainPID --value "voca-$name.service")"
+    if ! { [ -f "$pid_file" ] && pid="$(cat "$pid_file")" && [ "$pid" != "$main" ] && kill -0 "$pid" 2>/dev/null; }; then
+      systemctl --user stop "voca-$name.service"
+      if [ -f "$pid_file" ] && ! kill -0 "$(cat "$pid_file")" 2>/dev/null; then
+        rm -f "$pid_file"
+      fi
+      if [ "$main" != 0 ]; then
+        echo "$name stopped (pid $main, unit voca-$name)"
+      else
+        echo "$name не запущен"
+      fi
+      continue
+    fi
+  else
+    if [ ! -f "$pid_file" ]; then
+      echo "$name не запущен"
+      continue
+    fi
+    pid="$(cat "$pid_file")"
+    if ! kill -0 "$pid" 2>/dev/null; then
+      rm -f "$pid_file"
+      echo "$name не запущен"
+      continue
+    fi
   fi
   kill -TERM "$pid" 2>/dev/null || true
   for _ in $(seq 20); do
