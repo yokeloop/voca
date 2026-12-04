@@ -91,7 +91,7 @@ def answer_choice(text: str, choices: Sequence[str]) -> str | None:
     said = words(text)
     if not said or len(said) > ANSWER_WORDS:
         return None
-    if text.rstrip().endswith("?") or said[0] in QUESTION_WORDS:
+    if said[0] in QUESTION_WORDS:
         return None
     found = []
     for choice in choices:
