@@ -146,3 +146,54 @@ def test_unknown_name_with_paren_is_not_a_call() -> None:
         [],
     )
     assert run(['web_search(query="x")']) == ('web_search(query="x")', [])
+
+
+def test_paren_escaped_quotes() -> None:
+    assert run_known(['web_search(query="a \\"b\\" c") Дальше.']) == (
+        " Дальше.",
+        [TextCall("web_search", '{"query": "a \\"b\\" c"}')],
+    )
+    assert run_known(['web_search(query="a \\"b c") Дальше.']) == (
+        " Дальше.",
+        [TextCall("web_search", '{"query": "a \\"b c"}')],
+    )
+    assert run_known(["web_search(query='it\\'s') Дальше."]) == (
+        " Дальше.",
+        [TextCall("web_search", '{"query": "it\'s"}')],
+    )
+
+
+def test_paren_apostrophe_in_bare_value() -> None:
+    assert run_known(["web_search(query=it's ok) Дальше."]) == (
+        " Дальше.",
+        [TextCall("web_search", '{"query": "it\'s ok"}')],
+    )
+
+
+def test_paren_longer_known_name() -> None:
+    names = frozenset({"get_time", "get_timezone"})
+    held = ""
+    out: list[str] = []
+    found: list[TextCall] = []
+    for part in ["Время get_time", "zone тоже"]:
+        text, held, calls = scan_calls(held + part, names)
+        out.append(text)
+        found.extend(calls)
+    out.append(finish_calls(held, names))
+    assert ("".join(out), found) == ("Время get_timezone тоже", [])
+    assert scan_calls("get_timezone(x=1)", names)[2] == [
+        TextCall("get_timezone", '{"x": 1}')
+    ]
+
+
+def test_paren_call_after_name_chunk() -> None:
+    assert run_known(["Время get_time", '(timezone="Asia/Tokyo")Готово']) == (
+        "Время Готово",
+        [TextCall("get_time", '{"timezone": "Asia/Tokyo"}')],
+    )
+
+
+def test_paren_call_in_gemma_wrapper() -> None:
+    assert run_known(
+        ['<|tool_call>call:get_time(timezone="Asia/Tokyo")<tool_call|>Готово.']
+    ) == ("Готово.", [TextCall("get_time", '{"timezone": "Asia/Tokyo"}')])

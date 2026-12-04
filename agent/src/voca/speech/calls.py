@@ -82,10 +82,11 @@ def parse_paren(body: str) -> dict[str, object] | None:
             return None
         index = key.end()
         if index < len(body) and body[index] in "\"'":
-            close = body.find(body[index], index + 1)
-            if close < 0:
+            quote = body[index]
+            close = quote_end(body, index)
+            if close is None:
                 return None
-            args[key.group(1)] = body[index + 1 : close]
+            args[key.group(1)] = body[index + 1 : close].replace("\\" + quote, quote)
             separator = SEPARATOR.match(body, close + 1)
             if separator is None:
                 return None
@@ -102,17 +103,37 @@ def parse_paren(body: str) -> dict[str, object] | None:
     return args
 
 
-def paren_closing(buffer: str, index: int) -> int | None:
+def quote_end(buffer: str, index: int) -> int | None:
+    quote = buffer[index]
+    index += 1
     while index < len(buffer):
-        if buffer[index] in "\"'":
-            close = buffer.find(buffer[index], index + 1)
-            if close < 0:
-                return None
-            index = close + 1
-        elif buffer[index] == ")":
+        if buffer[index] == "\\":
+            index += 2
+        elif buffer[index] == quote:
             return index
         else:
             index += 1
+    return None
+
+
+def paren_closing(buffer: str, index: int) -> int | None:
+    value_start = False
+    while index < len(buffer):
+        char = buffer[index]
+        if value_start and char in "\"'":
+            close = quote_end(buffer, index)
+            if close is None:
+                return None
+            index = close + 1
+            value_start = False
+            continue
+        if char == ")":
+            return index
+        if char in "=:":
+            value_start = True
+        elif not char.isspace():
+            value_start = False
+        index += 1
     return None
 
 
