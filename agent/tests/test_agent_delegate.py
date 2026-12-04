@@ -39,7 +39,7 @@ from voca.conversation.agent import (
 )
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
-from voca.conversation.route import FAILED_PHRASE, PHRASES
+from voca.conversation.route import ANSWER_PHRASE, FAILED_PHRASE, PHRASES
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
@@ -2287,5 +2287,72 @@ def test_route_work_while_answering_goes_to_model(
             text,
             0.9,
         )
+
+    asyncio.run(main())
+
+
+def answer_stand(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> tuple[Stand, FakeSession, list[tuple[str, str]]]:
+    stand = Stand(tmp_path)
+    session = FakeSession()
+    monkeypatch.setattr(VocaAgent, "session", property(lambda _: session))
+    steered: list[tuple[str, str]] = []
+    steer = stand.service.steer
+
+    async def recording(key: str, text: str) -> dict[str, Any] | None:
+        steered.append((key, text))
+        return await steer(key, text)
+
+    monkeypatch.setattr(stand.service, "steer", recording)
+    return stand, session, steered
+
+
+def test_short_choice_answer_goes_to_clarify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered = answer_stand(tmp_path, monkeypatch)
+        stand.put(asking("a1"))
+        assert await route_turn(stand.agent, said("Синий."))
+        assert steered == [("a1", "Синий.")]
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий.")]
+        assert session.calls == [(ANSWER_PHRASE, True, False)]
+        assert session.replies == []
+        assert "p1" in stand.agent.replied_questions
+        [row] = routed_rows(stand)
+        assert (row["action"], row["id"], row["text"]) == ("answered", "a1", "Синий.")
+        calls = [
+            item for item in stand.agent.chat_ctx.items if item.type == "function_call"
+        ]
+        assert [call.name for call in calls] == ["steer_task"]
+
+    asyncio.run(main())
+
+
+def test_unmatched_answer_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered = answer_stand(tmp_path, monkeypatch)
+        stand.put(asking("a1"))
+        assert not await route_turn(stand.agent, said("Как дела?"))
+        assert steered == []
+        assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_answer_with_two_waiting_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered = answer_stand(tmp_path, monkeypatch)
+        stand.put(asking("a1"))
+        stand.put(asking("b1", created_at=2.0))
+        assert not await route_turn(stand.agent, said("Синий"))
+        assert steered == []
+        assert stand.backend.clarified == []
+        assert session.calls == []
 
     asyncio.run(main())

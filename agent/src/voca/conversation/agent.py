@@ -75,7 +75,15 @@ from voca.conversation.explicit import request, tool_for
 from voca.conversation.glue import FACT_PREFIXES, Entry, glue
 from voca.conversation.instructions import InstructionLoader, InstructionSet
 from voca.conversation.memory import compose, read_memory
-from voca.conversation.route import FAILED_PHRASE, PHRASES, decide, pick, task_input
+from voca.conversation.route import (
+    ANSWER_PHRASE,
+    FAILED_PHRASE,
+    PHRASES,
+    answer_choice,
+    decide,
+    pick,
+    task_input,
+)
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
     Ask,
@@ -1530,6 +1538,8 @@ class VocaAgent(Agent):
                 gap_s=round(glued.gap_s, 3),
             )
             changed = True
+        if not streamed and self.delegation is not None:
+            await self._answer_turn(new_message)
         if (
             self.sorter is not None
             and not streamed
@@ -1613,6 +1623,59 @@ class VocaAgent(Agent):
             and item.text_content
             and not item.extra.get(SUMMARY_KEY)
         ]
+
+    async def _answer_turn(self, new_message: llm.ChatMessage) -> None:
+        assert self.delegation is not None
+        text = new_message.text_content or ""
+        waiting = [
+            task
+            for task in await self.delegation.repo.list_open()
+            if task.status == TaskStatus.WAITING_ANSWER
+        ]
+        if len(waiting) != 1 or waiting[0].question is None:
+            return
+        task = waiting[0]
+        choices = [str(choice) for choice in waiting[0].question.get("choices") or []]
+        if answer_choice(text, choices) is None:
+            return
+        key = short_id(task.tool_call_id)
+        try:
+            output = await self.steer_task(text, key)
+        except ToolError:
+            return
+        try:
+            self._say_code(self.session, ANSWER_PHRASE)
+        except RuntimeError:
+            logging.getLogger("voca.tasks").warning("answer not spoken: %s", key)
+        call_id = f"answer_{uuid.uuid4().hex}"
+        at = time.time()
+        items: list[llm.ChatItem] = [
+            new_message,
+            llm.FunctionCall(
+                id=call_id,
+                call_id=call_id,
+                name="steer_task",
+                arguments=json.dumps({"text": text, "id": key}, ensure_ascii=False),
+                created_at=at - 2e-6,
+            ),
+            llm.FunctionCallOutput(
+                id=f"{call_id}_output",
+                call_id=call_id,
+                name="steer_task",
+                output=output,
+                is_error=False,
+                created_at=at - 1e-6,
+            ),
+        ]
+        ctx = self.chat_ctx.copy()
+        ctx.insert(items)
+        await self.update_chat_ctx(ctx)
+        if self.on_archive is not None:
+            self.on_archive(items)
+        self.log.write(
+            "routed", action="answered", id=key, text=text, route_confidence=None
+        )
+        raise StopResponse()
 
     async def _route_turn(
         self, new_message: llm.ChatMessage, confidence: float

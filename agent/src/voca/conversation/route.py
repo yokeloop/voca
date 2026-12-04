@@ -1,3 +1,4 @@
+import os
 import random
 from collections.abc import Callable, Sequence
 from typing import Literal
@@ -16,6 +17,9 @@ PHRASES = (
     "Хорошо, агент взялся, расскажу о результате.",
 )
 FAILED_PHRASE = "Не получилось поручить: Hermes сейчас недоступен."
+ANSWER_PHRASE = "Передал ответ."
+ANSWER_WORDS = 4
+RECOMMENDED = " (recommended)"
 
 
 def decide(
@@ -60,3 +64,20 @@ def pick(
     choose: Callable[[Sequence[str]], str] = random.choice,
 ) -> str:
     return choose([phrase for phrase in pool if phrase != last])
+
+
+def similar(word: str, head: str) -> bool:
+    common = len(os.path.commonprefix([word, head]))
+    return common >= 4 and common >= min(len(word), len(head)) - 2
+
+
+def answer_choice(text: str, choices: Sequence[str]) -> str | None:
+    said = words(text)
+    if not said or len(said) > ANSWER_WORDS:
+        return None
+    found = []
+    for choice in choices:
+        heads = words(choice.lower().removesuffix(RECOMMENDED))
+        if heads and any(similar(word, heads[0]) for word in said):
+            found.append(choice)
+    return found[0] if len(found) == 1 else None
