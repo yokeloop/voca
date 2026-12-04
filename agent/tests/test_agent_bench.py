@@ -121,7 +121,7 @@ def record(
         "allow": found["allow"],
         "calls": made,
         "score": bench.score(found, made, final, []),
-        "raw": {"pseudo_call": False, "false_claim": False},
+        "raw": {"pseudo_call": False, "false_claim": False, "opener": False},
     }
 
 
@@ -198,6 +198,16 @@ def test_summary_launched_and_false_delegations() -> None:
     assert found["total"] == 6
     assert found["s3"]["total"] == 1
     assert found["s1"] is False
+
+
+def test_summary_openers() -> None:
+    guarded = record("d1", ["delegate"], "Передал Hermes.")
+    guarded["raw"]["opener"] = True
+    spoken = record("w1", ["get_weather"], "Кстати, пасмурно.")
+    spoken["raw"]["opener"] = True
+    found = bench.summary([guarded, spoken, record("n1", [])])
+    assert found["openers"] == 1
+    assert found["raw_openers"] == 2
 
 
 def test_mocks_steer_and_cancel_change_state() -> None:
@@ -356,6 +366,29 @@ def test_text_call_executed_by_mocks(
     assert texts == [""]
     assert bench.score(case, calls, final, texts)["pseudo_call"] is False
     assert bench.score(case, calls, raw["final"], raw["texts"])["pseudo_call"] is True
+
+
+def test_model_turn_opener(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(bench, "run_chat", FakeChat([chat("Кстати, в Токио 14:35.")]))
+    case = BY_ID["t1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
+    )
+    assert final == "В Токио 14:35."
+    assert bench.score(case, calls, final, texts)["opener"] is False
+    assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
+
+
+def test_event_turn_guards(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = FakeChat([chat("Кстати, Hermes исправил 5 тестов, все проходят.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["e1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.event_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
+    )
+    assert final == "Hermes исправил 5 тестов, все проходят."
+    assert bench.score(case, calls, final, texts)["opener"] is False
+    assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
 
 
 def test_call_limit_in_bench(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
