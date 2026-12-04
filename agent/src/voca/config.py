@@ -332,6 +332,22 @@ class ModelsConfig(BaseModel):
         return frozenset(word.lower().replace("ё", "е") for word in self.load_words)
 
 
+class ToolsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    weather_city: str = ""
+    firecrawl_key_file: Path | None = None
+    mypi_url: str = ""
+    mypi_token_file: Path | None = None
+    mypi_inbox_to: str = ""
+    timeout_s: float = Field(default=8.0, gt=0)
+
+    @field_validator("firecrawl_key_file", "mypi_token_file")
+    @classmethod
+    def expand_paths(cls, value: Path | None) -> Path | None:
+        return None if value is None else value.expanduser()
+
+
 class ConfigFile(TomlConfigSettingsSource):
     def __call__(self) -> dict[str, Any]:
         data = super().__call__()
@@ -345,6 +361,14 @@ class ConfigFile(TomlConfigSettingsSource):
                 f"{config_path()}: hermes_key в файле не читается — "
                 "ключ только в VOCA_HERMES_KEY"
             )
+        section = data.get("tools")
+        if isinstance(section, dict):
+            for name in ("firecrawl_key", "mypi_token"):
+                if name in section:
+                    raise ValueError(
+                        f"{config_path()}: tools.{name} в файле не читается — "
+                        f"только путь к файлу в tools.{name}_file"
+                    )
         return data
 
 
@@ -377,6 +401,7 @@ class Settings(BaseSettings):
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    tools: ToolsConfig | None = None
 
     @field_validator("instructions_dir")
     @classmethod

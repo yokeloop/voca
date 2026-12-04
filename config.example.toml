@@ -174,3 +174,18 @@ other = "говорит о другом и не отвечает на запро
 work = "поручить Hermes или агенту новую долгую работу, запустить агента"
 quick = "быстрое действие самому или вопрос об уже запущенном поручении"
 talk = "просто ответить словами"
+
+# [tools]
+# The main model's own tools. Without this section only get_time is on (local time, zoneinfo, no network);
+# the section itself turns on get_weather (Open-Meteo, no key).
+# Default city of get_weather; empty — the agent asks for a city.
+# weather_city = ""
+# web_search (Firecrawl): a file with the API key; the key itself is never written here.
+# firecrawl_key_file = "/path/to/firecrawl-key"
+# mypi_task_list, mypi_task_show, mypi_inbox: the URL of `mypi serve` and a file with a read token.
+# mypi_url = "http://mypi.example:8737"
+# mypi_token_file = "/path/to/mypi-read-token"
+# The default recipient of mypi_inbox: global, an organization, a project code or a task key.
+# mypi_inbox_to = ""
+# HTTP timeout of the own tools, seconds.
+# timeout_s = 8
