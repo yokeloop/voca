@@ -22,7 +22,7 @@ PURE_MODULES = (
     "session/model",
     "models/model",
     "speech/calls",
-    "speech/claims",
+    "speech/ids",
     "speech/markup",
     "speech/numbers",
     "speech/prepare",

@@ -105,26 +105,6 @@ def test_cut_stream_tail(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Non
     assert text_of(out) == "Готово "
 
 
-def test_split_claim_is_cut(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    out = collect(
-        monkeypatch,
-        tmp_path,
-        [
-            content_chunk("Запрос на скрипт отправлен на рас"),
-            content_chunk("смотрение. О результате сообщит агент."),
-        ],
-    )
-    assert text_of(out) == "О результате сообщит агент."
-    rows = [
-        json.loads(line)
-        for line in (tmp_path / "events.jsonl").read_text().splitlines()
-    ]
-    cut = [row for row in rows if row["kind"] == "claim_cut"]
-    assert [row["text"] for row in cut] == [
-        "Запрос на скрипт отправлен на рассмотрение."
-    ]
-
-
 def context(call_id: str) -> RunContext[Any]:
     return cast(
         RunContext[Any],
@@ -513,51 +493,21 @@ def test_facts_not_counted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     assert rows_of(tmp_path, "tool_limit") == []
 
 
-def test_delegation_claim_cut_without_delegate(
+def test_call_id_cut_across_chunks(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     out, _ = run_node(
-        monkeypatch, tmp_path, [content_chunk("Передал Hermes. Сообщу результат.")]
+        monkeypatch,
+        tmp_path,
+        [content_chunk("Задача call_c1"), content_chunk("3 готова.")],
     )
-    assert text_of(out) == "Сообщу результат."
-    assert [row["text"] for row in rows_of(tmp_path, "claim_cut")] == [
-        "Передал Hermes."
-    ]
+    assert text_of(out) == "Задача готова."
 
 
 def test_kstati_reaches_speech(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     out, _ = run_node(monkeypatch, tmp_path, [content_chunk("Кстати, задача готова.")])
     assert text_of(out) == "Кстати, задача готова."
     assert rows_of(tmp_path, "opener_cut") == []
-
-
-def test_delegation_claim_kept_after_delegate(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    ctx = user_ctx("Поручи Hermes разобрать логи.")
-    add_pair(ctx, "c1", "delegate")
-    text = "Передал Hermes. Сообщу результат."
-    out, _ = run_node(monkeypatch, tmp_path, [content_chunk(text)], ctx)
-    assert text_of(out) == text
-
-
-def test_failed_delegate_does_not_confirm(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    ctx = user_ctx("Поручи Hermes разобрать логи.")
-    add_pair(ctx, "c1", "delegate", is_error=True)
-    out, _ = run_node(monkeypatch, tmp_path, [content_chunk("Передал Hermes.")], ctx)
-    assert text_of(out) == ""
-
-
-def test_delivery_does_not_confirm(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    ctx = user_ctx("Что там?")
-    add_pair(ctx, "delivery_a", "delegate")
-    text = "Поручил Hermes. Hermes передал отчёт."
-    out, _ = run_node(monkeypatch, tmp_path, [content_chunk(text)], ctx)
-    assert text_of(out) == "Hermes передал отчёт."
 
 
 def test_turn_state() -> None:
@@ -571,9 +521,6 @@ def test_turn_state() -> None:
     add_pair(ctx, "route_w", "delegate")
     state = turn_state(ctx)
     assert state.calls == 1
-    assert state.confirmed == {"get_time", "cancel_task", "steer_task", "delegate"}
-    ctx.items = ctx.items[:-2]
-    assert turn_state(ctx).confirmed == {"get_time", "cancel_task", "steer_task"}
 
 
 def test_agent_takes_own_tools(tmp_path: Path) -> None:

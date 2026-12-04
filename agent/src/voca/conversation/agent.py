@@ -122,7 +122,7 @@ from voca.delegation.service import DelegationService
 from voca.delegation.sse import now_of, step_view
 from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, view
 from voca.speech.calls import TextCall, finish_calls, scan_calls
-from voca.speech.claims import cut_claims, finish_claims
+from voca.speech.ids import cut_ids, finish_ids
 from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
 
@@ -416,24 +416,16 @@ CODE_PREFIXES = (*FACT_PREFIXES, "route_", "answer_")
 @dataclass(frozen=True)
 class TurnState:
     calls: int
-    confirmed: frozenset[str]
 
 
 def turn_state(ctx: llm.ChatContext) -> TurnState:
     calls = 0
-    confirmed: set[str] = set()
     for item in reversed(ctx.items):
         if item.type == "message" and item.role == "user":
             break
         if item.type == "function_call" and not item.call_id.startswith(CODE_PREFIXES):
             calls += 1
-        elif (
-            item.type == "function_call_output"
-            and not item.is_error
-            and not item.call_id.startswith("delivery_")
-        ):
-            confirmed.add(item.name)
-    return TurnState(calls, frozenset(confirmed))
+    return TurnState(calls)
 
 
 @dataclass(frozen=True)
@@ -2409,8 +2401,7 @@ class VocaAgent(Agent):
             executed = self._text_calls(found, names, left)
             left -= len(executed)
             calls += executed
-            text, said, cut = cut_claims(said + text, turn.confirmed)
-            self._claims_cut(cut)
+            text, said = cut_ids(said + text)
             if isinstance(item, str) and not calls:
                 if text:
                     yield text
@@ -2431,8 +2422,7 @@ class VocaAgent(Agent):
                 ),
             )
         said += text + finish_calls(rest, known)
-        text, cut = finish_claims(said, turn.confirmed)
-        self._claims_cut(cut)
+        text = finish_ids(said)
         if text:
             yield text
 
@@ -2454,7 +2444,3 @@ class VocaAgent(Agent):
                     )
                 )
         return calls
-
-    def _claims_cut(self, cut: list[str]) -> None:
-        for sentence in cut:
-            self.log.write("claim_cut", text=sentence)
