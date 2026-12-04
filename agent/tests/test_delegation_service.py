@@ -958,7 +958,7 @@ def asking(request_id: str) -> RunState:
 
 
 def test_watch_approval_question_and_back() -> None:
-    service, _, backend, _, seen = make()
+    service, repo, backend, _, seen = make()
     backend.created = ["run_1"]
     backend.runs["run_1"] = [
         state("run_1", TaskStatus.WAITING_APPROVAL, approval=APPROVAL),
@@ -988,6 +988,9 @@ def test_watch_approval_question_and_back() -> None:
             assert item.question is None
         if item.status == TaskStatus.WAITING_ANSWER:
             assert item.approval is None
+    questions = [key for key in repo.events if key[1] == "question"]
+    assert questions == [("k", "question", "p1")]
+    assert repo.events[questions[0]].state == EventState.ARRIVED
 
 
 def test_watch_second_question_same_status() -> None:

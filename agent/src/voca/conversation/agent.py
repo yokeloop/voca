@@ -543,6 +543,7 @@ class VocaAgent(Agent):
         self.waiting: dict[str, str] = {}
         self.notified: set[int] = set()
         self.replied_questions: set[str] = set()
+        self.asked: dict[int, tuple[str, str]] = {}
         self.timers: set[int] = set()
         self.pressed: dict[str, str] = {}
         self.thresholds = thresholds or Thresholds()
@@ -652,6 +653,10 @@ class VocaAgent(Agent):
         self.cards.publish_task(task)
         extra = {"interrupted": self.playout.pop(key)} if key in self.playout else {}
         self._task_row(task, **extra)
+        current = open_question(task)
+        for event_id, (asked_key, request_id) in list(self.asked.items()):
+            if asked_key == key and request_id != current:
+                del self.asked[event_id]
         self.enqueue(task)
         self._expiry(task)
         if self.stream is not None:
@@ -665,8 +670,8 @@ class VocaAgent(Agent):
             if event.id is None:
                 continue
             if event.kind == EventKind.QUESTION:
-                if event.id not in self.notified:
-                    self.notified.add(event.id)
+                if event.id not in self.asked:
+                    self.asked[event.id] = (event.tool_call_id, event.request_id)
                     self._put(f"{QUESTION_KEY}{event.id}")
                 continue
             if event.kind != EventKind.APPROVAL:

@@ -575,6 +575,46 @@ def test_new_question_closes_previous(tmp_path: Path) -> None:
     ]
 
 
+def test_question_reopens_after_approval(tmp_path: Path) -> None:
+    repo = SqliteTaskRepository.open(tmp_path / "tasks.sqlite3")
+    task = Task("k", "a", TaskStatus.QUEUED, 1.0)
+    asking = task.transition(TaskStatus.RUNNING, run_id="r").transition(
+        TaskStatus.WAITING_ANSWER, question=QUESTION
+    )
+    waiting = asking.transition(
+        TaskStatus.WAITING_APPROVAL,
+        approval={"description": "d", "request_id": "r1"},
+        question=None,
+    )
+    again = waiting.transition(
+        TaskStatus.WAITING_ANSWER, approval=None, question=QUESTION
+    )
+
+    async def main() -> tuple[list[Event], list[Event]]:
+        await repo.insert(task)
+        await repo.save(asking, 2.0, question_event("k", "p1", 2.0))
+        await repo.save(waiting, 3.0, approval_event("k", "r1", 3.0))
+        await repo.save(again, 4.0, question_event("k", "p1", 4.0))
+        await repo.save(again, 5.0, question_event("k", "p1", 5.0))
+        opened = await repo.list_events(open_only=True)
+        await repo.save(waiting, 6.0, approval_event("k", "r1", 6.0))
+        return opened, await repo.list_events(open_only=False)
+
+    opened, final = asyncio.run(main())
+    repo.close()
+    assert [
+        (event.kind, event.request_id, event.state, event.updated_at)
+        for event in opened
+    ] == [(EventKind.QUESTION, "p1", EventState.ARRIVED, 4.0)]
+    assert [
+        (event.kind, event.request_id, event.state, event.closed_reason)
+        for event in final
+    ] == [
+        (EventKind.QUESTION, "p1", EventState.CLOSED, "resolved"),
+        (EventKind.APPROVAL, "r1", EventState.CLOSED, "resolved"),
+    ]
+
+
 def test_close_request_denied(tmp_path: Path) -> None:
     path = tmp_path / "tasks.sqlite3"
     repo = SqliteTaskRepository.open(path)

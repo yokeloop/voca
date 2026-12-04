@@ -185,7 +185,10 @@ class SqliteTaskRepository:
                 self.db.execute(
                     "INSERT INTO events (tool_call_id, kind, request_id, danger, state, "
                     "created_at, updated_at, closed_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?) "
-                    "ON CONFLICT(tool_call_id, kind, request_id) DO NOTHING",
+                    "ON CONFLICT(tool_call_id, kind, request_id) DO UPDATE SET "
+                    "state = 'arrived', closed_reason = NULL, "
+                    "updated_at = excluded.updated_at "
+                    "WHERE events.kind = 'question' AND events.state = 'closed'",
                     (
                         event.tool_call_id,
                         event.kind.value,

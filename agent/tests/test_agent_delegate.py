@@ -2164,6 +2164,35 @@ def test_question_spoken_once(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
+def test_reopened_question_spoken_again(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        task = asking("a")
+        event = await ask(stand, task)
+        key = ("a", "question", "p1")
+        session = FakeSession()
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        away = stand.put(replace(task, status=TaskStatus.UNKNOWN, question=None))
+        stand.repo.events[key] = replace(
+            event, state=EventState.CLOSED, closed_reason="resolved"
+        )
+        stand.agent.on_task_change(away)
+        await settle()
+        stand.put(task)
+        stand.repo.events[key] = event
+        stand.agent.on_task_change(task)
+        await until(lambda: len(session.replies) == 2)
+        await settle()
+        assert len(session.replies) == 2
+        assert session.replies[1][0] == session.replies[0][0]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
 def test_questions_spoken_in_order(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
