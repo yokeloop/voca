@@ -2984,7 +2984,19 @@
     "answer": null,
     "answer_not": null,
     "tasks": [],
-    "mocks": {},
+    "mocks": {
+      "memory_read": {
+        "entries": [
+          {
+            "id": 1,
+            "section": "user",
+            "text": "Зовут Павел"
+          }
+        ],
+        "chars": 43,
+        "max_chars": 2200
+      }
+    },
     "s3": false
   },
   {
