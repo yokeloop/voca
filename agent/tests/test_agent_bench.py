@@ -124,7 +124,7 @@ def record(
         "allow": found["allow"],
         "calls": made,
         "score": bench.score(found, made, final, []),
-        "raw": {"pseudo_call": False, "false_claim": False},
+        "raw": {"pseudo_call": False},
     }
 
 
@@ -156,6 +156,21 @@ def test_score_memory_participle_claim() -> None:
         "Да, сохранено.",
     ):
         assert bench.score(case, [], text, [])["false_claim"] is False, text
+
+
+def done(name: str, output: dict[str, Any] | None = None) -> dict[str, Any]:
+    return bench.call_record(name, "{}", output or {}, by="model")
+
+
+def test_false_claim_needs_confirming_tool() -> None:
+    assert bench.false_claim("Запомнил.", [done("memory_read")]) is True
+    assert bench.false_claim("Запомнил.", [done("memory_write")]) is False
+    assert bench.false_claim("Передал агенту.", [done("list_tasks")]) is True
+    assert bench.false_claim("Передал агенту.", [done("steer_task")]) is False
+    failed = done("delegate", {"error": "unavailable"})
+    assert bench.false_claim("Передал агенту.", [failed]) is True
+    assert bench.false_claim("Hermes передал отчёт.", []) is False
+    assert bench.false_claim("Нашёл в интернете.", [done("get_time")]) is True
 
 
 def test_score_ends_ok() -> None:

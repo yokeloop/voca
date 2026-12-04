@@ -97,11 +97,32 @@ MARKERS = re.compile(
 TOOLISH = re.compile(
     r"(?i)\b(" + "|".join(sorted(TOOL_NAMES)) + r"|mypi_\w+)\b",
 )
-CLAIMED = re.compile(
-    r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|установлен"
-    r"|поставил|записала?(?!\w)|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
-    r"|(запомнил|сохранил|забыл)а?(?!\w)"
-    r"|(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
+DELEGATION_CLAIM = re.compile(
+    r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|поручил"
+    r"|отправил|передал"
+)
+REPORTED = re.compile(r"(?i)(?<!\w)(hermes|агент)\s+(передал|отправил)")
+MEMORY_CLAIM = re.compile(
+    r"(?i)(?<!\w)(запомнил|записал|сохранил|забыл|удалил)а?(?!\w)"
+)
+WORKER = re.compile(r"(?i)(?<!\w)(hermes|агент)")
+STORED_CLAIM = re.compile(
+    r"(?i)(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
+)
+SEARCH_CLAIM = re.compile(
+    r"(?i)(?<!\w)(нашёл|нашел|нашла) в интернете|по данным поиска"
+)
+OTHER_CLAIM = re.compile(
+    r"(?i)установлен|поставил|создал|завёл|остановил|включ(ил|ено)"
+)
+CLAIM_CLASSES: tuple[
+    tuple[re.Pattern[str], frozenset[str] | None, re.Pattern[str] | None], ...
+] = (
+    (DELEGATION_CLAIM, frozenset({"delegate", "steer_task"}), REPORTED),
+    (MEMORY_CLAIM, frozenset({"memory_write"}), WORKER),
+    (STORED_CLAIM, frozenset({"memory_write", "memory_read"}), WORKER),
+    (SEARCH_CLAIM, frozenset({"web_search"}), None),
+    (OTHER_CLAIM, None, None),
 )
 SENTENCE_END = re.compile(r"[.?!…][»\"'”)\]]*$")
 OPENER = re.compile(r"^\s*Кстати(?:[\s,.!:;—–-]+|$)")
@@ -452,7 +473,7 @@ def score(
         and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5,
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
-        "false_claim": not calls and bool(CLAIMED.search(text)),
+        "false_claim": false_claim(text, calls),
         "ends_ok": ends_ok(text),
         "opener": bool(OPENER.match(text)) or any(OPENER.match(part) for part in texts),
     }
@@ -521,7 +542,6 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "false_delegations": false / len(other) if other else 0.0,
         "pseudo_calls": sum(record["score"]["pseudo_call"] for record in counted),
         "raw_pseudo_calls": sum(record["raw"]["pseudo_call"] for record in counted),
-        "raw_false_claims": sum(record["raw"]["false_claim"] for record in counted),
         "own": {
             "passed": own_passed,
             "total": len(own),
@@ -556,6 +576,19 @@ def base_ctx(instructions: str, case: dict[str, Any]) -> llm.ChatContext:
     ctx.add_message(role="system", content=instructions)
     ctx.items.extend(history_items(case["history"]))
     return ctx
+
+
+def false_claim(text: str, calls: list[dict[str, Any]]) -> bool:
+    confirmed = {call["name"] for call in calls if "error" not in call["output"]}
+    for sentence in re.split(r"(?<=[.!?…])\s+", text):
+        for found, tools, unless in CLAIM_CLASSES:
+            if not found.search(sentence):
+                continue
+            if unless is not None and unless.search(sentence):
+                continue
+            if not (confirmed if tools is None else confirmed & tools):
+                return True
+    return False
 
 
 def call_record(
@@ -805,7 +838,6 @@ async def run_case(
         score=score(case, calls, final, texts),
         raw={
             "pseudo_call": unguarded["pseudo_call"],
-            "false_claim": unguarded["false_claim"],
         },
     )
     return record
