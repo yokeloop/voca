@@ -108,6 +108,7 @@ def test_answer_choice_matches_word_forms() -> None:
     assert answer_choice("Удали", CHOICES) == "удалить (Recommended)"
     assert answer_choice("перепиши.", CHOICES) == "переписать"
     assert answer_choice("Давай, перепиши его", CHOICES) == "переписать"
+    assert answer_choice("Синий?", ["Синий", "Красный"]) == "Синий"
 
 
 def test_answer_choice_no_match() -> None:
@@ -117,7 +118,6 @@ def test_answer_choice_no_match() -> None:
     assert answer_choice("Удали", []) is None
     assert answer_choice("Что значит переписать?", CHOICES) is None
     assert answer_choice("Почему удалить?", CHOICES) is None
-    assert answer_choice("Удалить?", CHOICES) is None
     assert answer_choice("А удалить можно", CHOICES) is None
 
 
