@@ -45,6 +45,7 @@ from voca.conversation.verdict import Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import (
+    NotSteerable,
     OutcomeUnknown,
     Rejected,
     RunNotFound,
@@ -2322,10 +2323,12 @@ def test_route_work_while_answering_goes_to_model(
 
 def answer_stand(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> tuple[Stand, FakeSession, list[tuple[str, str]]]:
+) -> tuple[Stand, FakeSession, list[tuple[str, str]], list[llm.ChatItem]]:
     stand = Stand(tmp_path)
     session = FakeSession()
     monkeypatch.setattr(VocaAgent, "session", property(lambda _: session))
+    archived: list[llm.ChatItem] = []
+    stand.agent.on_archive = archived.extend
     steered: list[tuple[str, str]] = []
     steer = stand.service.steer
 
@@ -2334,16 +2337,17 @@ def answer_stand(
         return await steer(key, text)
 
     monkeypatch.setattr(stand.service, "steer", recording)
-    return stand, session, steered
+    return stand, session, steered, archived
 
 
 def test_short_choice_answer_goes_to_clarify(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        stand, session, steered = answer_stand(tmp_path, monkeypatch)
+        stand, session, steered, archived = answer_stand(tmp_path, monkeypatch)
         stand.put(asking("a1"))
-        assert await route_turn(stand.agent, said("Синий."))
+        message = said("Синий.")
+        assert await route_turn(stand.agent, message)
         assert steered == [("a1", "Синий.")]
         assert stand.backend.clarified == [("run_a1", "p1", "Синий.")]
         assert session.calls == [(ANSWER_PHRASE, True, False)]
@@ -2355,6 +2359,21 @@ def test_short_choice_answer_goes_to_clarify(
             item for item in stand.agent.chat_ctx.items if item.type == "function_call"
         ]
         assert [call.name for call in calls] == ["steer_task"]
+        user, call, output = archived
+        assert user is message
+        assert isinstance(call, llm.FunctionCall)
+        assert isinstance(output, llm.FunctionCallOutput)
+        assert call.name == output.name == "steer_task"
+        assert call.call_id == output.call_id
+        assert json.loads(call.arguments) == {"text": "Синий.", "id": "a1"}
+        assert json.loads(output.output) == {
+            "id": "a1",
+            "event": "answered",
+            "accepted": True,
+        }
+        ids = {item.id for item in stand.agent.chat_ctx.items}
+        assert message.id in ids
+        assert output.id in ids
 
     asyncio.run(main())
 
@@ -2363,7 +2382,7 @@ def test_unmatched_answer_goes_to_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        stand, session, steered = answer_stand(tmp_path, monkeypatch)
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch)
         stand.put(asking("a1"))
         assert not await route_turn(stand.agent, said("Как дела?"))
         assert steered == []
@@ -2376,12 +2395,47 @@ def test_answer_with_two_waiting_goes_to_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        stand, session, steered = answer_stand(tmp_path, monkeypatch)
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch)
         stand.put(asking("a1"))
         stand.put(asking("b1", created_at=2.0))
         assert not await route_turn(stand.agent, said("Синий"))
         assert steered == []
         assert stand.backend.clarified == []
         assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_failed_answer_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered, archived = answer_stand(tmp_path, monkeypatch)
+        stand.put(asking("a1"))
+        stand.backend.clarify_error = NotSteerable("409")
+        assert not await route_turn(stand.agent, said("Синий"))
+        assert steered == [("a1", "Синий")]
+        assert session.calls == []
+        assert archived == []
+        assert routed_rows(stand) == []
+
+    asyncio.run(main())
+
+
+def test_answered_turn_skips_route_ask(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, sorter, session, _ = route_stand(
+            tmp_path,
+            monkeypatch,
+            {"Синий": Sorted("reply", 0.9, 30, route="work", route_confidence=0.9)},
+        )
+        stand.put(asking("a1"))
+        assert await route_turn(stand.agent, said("Синий"))
+        assert all(ask != "route" for _, ask in sorter.seen)
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий")]
+        assert session.calls == [(ANSWER_PHRASE, True, False)]
+        assert [row["action"] for row in routed_rows(stand)] == ["answered"]
 
     asyncio.run(main())
