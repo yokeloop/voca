@@ -67,7 +67,7 @@ def test_corpus_ids_unique_and_kept() -> None:
     assert not set(REMOVED) & set(ids)
     assert {"d1", "d14", "l3", "l6", "l9", "e7", "e9", "x1", "q12", "w6"} <= set(ids)
     assert {case["id"] for case in CASES if case["s3"]} == {"e2", "e3", "e8"}
-    assert len(CASES) == 80
+    assert len(CASES) == 81
 
 
 def test_corpus_tools_in_plan_set() -> None:
