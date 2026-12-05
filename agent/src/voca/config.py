@@ -162,7 +162,7 @@ class DecisionConfig(BaseModel):
         "other": "спрашивает о вариантах, переспрашивает или говорит о другом: «а "
         "чем они отличаются?», «почему этот?», «какой из них лучше?»",
     }
-    answer_threshold: float = Field(default=0.5, gt=0, le=1)
+    answer_threshold: float = Field(default=0.75, gt=0, le=1)
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.59, gt=0, le=1)

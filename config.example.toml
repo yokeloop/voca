@@ -151,7 +151,7 @@ route_threshold = 0.4
 # The answer question, asked only when one task waits for an answer and a short reply matches one of its choices:
 # is the reply an answer to Hermes; below the threshold the turn goes to the main model.
 sorter_answer_instructions = "Hermes задал пользователю вопрос с вариантами ответа; последняя фраза агента — этот вопрос. Что делает пользователь этой фразой?"
-answer_threshold = 0.5
+answer_threshold = 0.75
 
 [decision.sorter_criteria]
 # Exactly these two; noise is dropped, reply makes a turn.
