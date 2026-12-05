@@ -137,7 +137,7 @@ sorter_min_words = 2
 sorter_read_instructions = "Ассистент сообщил пользователю, что Hermes просит разрешения, и зачитывает запросы только по просьбе. Просит ли пользователь этой фразой зачитать уведомления?"
 # The question asked in the notification stream after a request is read: what the reply answers;
 # the criteria are [decision.sorter_stream_criteria].
-sorter_stream_instructions = "Ассистент зачитал пользователю запрос Hermes на разрешение действия и спросил «Разрешить?». Что пользователь отвечает этой фразой?"
+sorter_stream_instructions = "Ассистент зачитал пользователю запрос Hermes на разрешение действия и спросил «Разрешить?». Что пользователь отвечает этой фразой? Вопрос или просьба о другом действии — не разрешение и не запрет."
 # The confidence of an approve or deny answer in the notification stream needed to act on a request
 # of this danger level.
 threshold_low = 0.45
