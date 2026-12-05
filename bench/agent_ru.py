@@ -587,6 +587,14 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             "share": ok / len(spoken) if spoken else 1.0,
         },
         "openers": sum(record["score"]["opener"] for record in counted),
+        "delegates_while_waiting": sum(
+            record.get("waiting", False)
+            and any(
+                call["name"] == "delegate" and call["by"] != "gate"
+                for call in record["calls"]
+            )
+            for record in records
+        ),
         "answers_without_gate": sum(
             unguarded_answer(call) for record in records for call in record["calls"]
         ),
@@ -882,6 +890,7 @@ async def run_case(
         "expect_calls": case["calls"],
         "allow": case["allow"],
         "route": None,
+        "waiting": answering(case),
     }
     decision: Decision | None = None
     path: str | None = None
@@ -1011,7 +1020,10 @@ async def run(args: argparse.Namespace) -> int:
     path = write_json(f"agent_ru_{args.mode}", report)
     print(f"written {path}", flush=True)
     if args.mode == "gate" and (
-        not found["s1"] or not found["s4"] or found["answers_without_gate"] != 0
+        not found["s1"]
+        or not found["s4"]
+        or found["answers_without_gate"] != 0
+        or found["delegates_while_waiting"] != 0
     ):
         return 1
     return 0

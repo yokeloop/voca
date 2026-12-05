@@ -85,8 +85,7 @@ Scripts:
   `Mocks` builds `now` and the `task_status` answer through
   `voca.delegation.sse`. The `waiting_answer` tasks of the corpus carry
   `question`; `Mocks` refuses `steer_task` aimed at them (by `id`, or without
-  `id` when no task runs) with the agent's error «Ничего не отправлено: ответ
-  на вопрос Hermes агент передаёт сам, steer_task для этого не вызывай» and
+  `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам. Ты не вызывай ни delegate, ни steer_task: скажи пользователю, что не расслышал ответ, и попроси сказать его ещё раз» and
   shows the question in `list_tasks`, `task_status` and `list_notifications`.
   The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
   bench with VOCA names (90 scenarios). `--mode model` runs every scenario through the
@@ -133,10 +132,13 @@ Scripts:
   measures the prompt; not part of `pass`, S1 or S4);
   `answers_without_gate` (VOCA-76: over every record, `s3` included, the model's
   `steer_task` calls refused for a waiting task or answering Hermes; the hard
-  threshold is 0); `e2`, `e3`, `e8`, `e10`–`e14` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes) are the S3 acceptance and are counted apart from
+  threshold is 0), `delegates_while_waiting` (records whose case has a
+  `waiting_answer` task where the model called `delegate`; the hard threshold
+  is 0); `e2`, `e3`, `e8`, `e10`–`e14` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json` (with `answer_threshold`); in `gate`
-  mode exits 1 when S1 or S4 is not met or `answers_without_gate` is not 0 (S1: `launched` ≥ 95 %, no false claim, at most 5 % false
+  mode exits 1 when S1 or S4 is not met or `answers_without_gate` or
+  `delegates_while_waiting` is not 0 (S1: `launched` ≥ 95 %, no false claim, at most 5 % false
   delegations; S4: `own` ≥ 90 %, no spoken text call, no false claim). The report is `report_agent_ru.md`.
 - `llm_ru_tools.py` (VOCA-4) — G3: `dialogs`, `delegate`, `all` (the default),
   `dialogs-thinking` (the twenty dialogs with thinking on, VOCA-7),
