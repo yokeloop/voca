@@ -610,3 +610,7 @@ The `steer_task` refusal for a waiting task now reads «Ничего не отп
 | `s1` / `s4` | true / true |
 
 Exit 0. `e3` `answer` 0.955, `e13` `answer` 0.764 → «Передал ответ.»; `e10` `ask` 0.946, `e11` 0.975, `e12` 0.949; `e8`, `e14` — no gate branch; all PASS. Misses: `s5` (an empty answer), `l2`, `x2` (`delegate` instead of `steer_task`, as before), `x3`, `q5` (as before).
+
+### Second stage in the waiting branch (VOCA-76, 2026-12-06)
+
+The waiting branch runs the agent's answer check for a gate `answer` in [0.4, 0.7) (no corpus case falls in the band in this run). Run 5: passed 79/82, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `openers` 0, `ends` 72/72, `s3` 8/8, gate p50 / p95 37 / 39 ms, `answers_without_gate` 0, `delegates_while_waiting` 0, `s1` / `s4` true / true, exit 0. `e3` `answer` 0.955, `e13` 0.764; `e10`–`e12` `ask` 0.946–0.975; `e8`, `e14` no gate branch; all PASS. Misses: `m1`, `x2`, `q5`.

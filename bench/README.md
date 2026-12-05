@@ -76,7 +76,16 @@ Scripts:
   cases answered `answer` at or above it, the share and the number of the
   others answered `answer` at or above it (false: any case without `answer`
   in its labels), and the chosen threshold — the lowest with no false answer (`answer_threshold`,
-  then written to `[decision].answer_threshold`).
+  then written to `[decision].answer_threshold`). With `--check` the answer
+  form also runs the agent's second stage (VOCA-76: `route.answer_check_prompt`
+  through the production main model at `--llm-url`, temperature 0, 8 s) on
+  every case whose gate answer is `answer` in
+  [`answer_check_low`, `answer_threshold`) and, as a stress check, on every
+  `ask`/`other` case; it prints a `CHECK` line per case and, for the tuned
+  cases and the held-out set (`note` with «отложенный набор») apart, the free
+  answers passed end to end, the false answers end to end and the stress
+  false answers; any false answer exits 1. In `agent_ru.py` the waiting branch
+  runs the same check for an `answer` in that band.
 - `agent_ru.py` (VOCA-68) — the agent on the S1 criteria against the main
   model (`make_llm(Settings(llm_url=…))`, the production request) with the
   prompt of `instructions.example/`, the `VocaAgent` tools with the own tools

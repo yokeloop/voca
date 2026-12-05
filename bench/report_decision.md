@@ -321,3 +321,16 @@ The first run with the new examples (held-out included, no tuning after it): 49/
 | 0,95 | 5/18 | 0 | 0/6 | 0 | 0 |
 
 The chosen threshold — the lowest with no false answer on all `ask`/`other` cases, held-out included — is 0,7 (`[decision].answer_threshold`). At 0,4 the held-out set has one false answer: `d305` «Запомни, что файл называется report» to «Как назвать новый файл с отчетом?» — `answer` 0,492. The stand free answer `d282` passes at 0,7 with `answer` 0,712 (a thin margin); `d283` 0,699, `d284` 0,64, `d287` 0,492, `d294` 0,529, `d295` 0,393 stay below it and go to an ordinary turn. The false answers below the threshold: `d256` «Какой синий?» 0,648, `d258` «А синий это какой?» 0,555, `d305` 0,492.
+
+### Second stage: the main model checks uncertain answers (VOCA-76, 2026-12-06)
+
+At 0,7 the gate misses about a quarter of the free answers, and a repeated free answer would likely score the same. The lead's decision: two stages, the code still the only owner. A gate `answer` from `answer_check_low` (0,4) up to `answer_threshold` (0,7) goes to a side call of the main model (`route.answer_check_prompt`: the question and the choices in JSON, the reply as the user message; no tools, temperature 0, 8 s), which must answer exactly `{"choice": "answer"|"ask"|"other"}`; anything else, a timeout or an error is `other`. `decision_ru.py --form answer --check` runs it on every band case and, as a stress check, on every `ask`/`other` case.
+
+First run (prompt v1, «Если сомневаешься, выбирай other»): tuned 16/18 free answers end to end, held-out 4/6, 0 false, 0 stress false; `d287` «Создай новую ветку feature-login» checked `other`. One tuning pass on the tuned cases only (three variants, every tuned case checked): the prompt adds «указание, как поступить именно с тем, о чём спросил Hermes, тоже answer, даже если такого варианта нет». Final run (`--check`, gate 3 rounds 50/56, p50 / p95 29 / 32 ms; check p50 / p95 2174 / 2211 ms):
+
+| Set | Free answers end to end | False `answer` end to end | Stress: check says `answer` on `ask`/`other` |
+| --- | --- | --- | --- |
+| tuned `d253`–`d290` | 17/18 | 0 | 0 |
+| held-out `d291`–`d308` | 4/6 | 0 | 0 |
+
+Band cases: `d283` 0,699 → `answer`, `d284` 0,64 → `answer`, `d287` 0,492 → `answer` (pass); `d256` «Какой синий?» 0,648 → `ask`, `d258` 0,555 → `ask` (explained, no longer a false-answer risk at a lower band edge); `d305` «Запомни, что файл называется report» 0,492 → `other`; `d294` «Сделай отдельную ветку под это» 0,529 → `other` (miss). `d295` «Перенеси его в архив» (gate 0,393) is below the band and `d273` «Пусть будет отчёт за декабрь» is gate `other`, both ordinary turns. The stand free answer `d282` passes the gate itself (0,712). Of the target `d282`–`d287`, `d294`, `d295`: `d282`–`d287` pass, `d294` and `d295` do not.

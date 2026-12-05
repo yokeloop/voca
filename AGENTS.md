@@ -197,7 +197,10 @@ a section) are no longer read.
   Hermes question, the question and its choices as the agent's last phrase),
   `answer_threshold` (0.7: the confidence of an `answer` answer needed to send
   the whole reply to Hermes in code, and of an `ask` answer needed to explain
-  the question by a side call; below it the turn is ordinary); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
+  the question by a side call; below it the turn is ordinary),
+  `answer_check_low` (0.4, at most `answer_threshold`: from it up to the
+  threshold an `answer` answer is checked by a side call of the main model,
+  whose JSON choice decides); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
   0.59: the confidence of an `approve` or `deny` answer in the stream needed
   to act on a request of that danger level);
   `sorter_timeout_s` (0.3); `sorter_keep_words` (single words; a reply with
