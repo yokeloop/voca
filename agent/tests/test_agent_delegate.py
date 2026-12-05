@@ -2221,7 +2221,10 @@ def test_answered_question_skipped(tmp_path: Path) -> None:
         stand = Stand(tmp_path)
         task = asking("a")
         await ask(stand, task)
-        await stand.agent.steer_task("синий")
+        assert stand.agent.delegation is not None
+        answered = await stand.agent.delegation.steer("a", "синий")
+        assert answered is not None
+        stand.agent.replied_questions.add(str(answered.get("request_id")))
         session = FakeSession()
         stand.start(session)
         stand.agent.on_task_change(task)

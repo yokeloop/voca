@@ -145,6 +145,10 @@ TASK_UNKNOWN = "Нет такого поручения"
 TASK_AMBIGUOUS = "Неясно, какое поручение: назовите id из list_tasks"
 TASK_CLOSED = "Поручение уже завершено"
 NOT_STEERABLE = "Поручение сейчас не принимает уточнений"
+NOT_ANSWERABLE = (
+    "Ничего не отправлено: ответ на вопрос Hermes агент передаёт сам, "
+    "steer_task для этого не вызывай"
+)
 ACTION_FAILED = "Не удалось связаться с Hermes"
 APPROVAL_LIMIT = 60
 APPROVAL_GONE = "Запрос подтверждения уже не активен"
@@ -161,7 +165,7 @@ APPROVAL_KEY = "approval:"
 REMIND_KEY = "remind:"
 BUTTON_KEY = "button:"
 QUESTION_KEY = "question:"
-STEERABLE = frozenset({TaskStatus.RUNNING, TaskStatus.WAITING_ANSWER})
+STEERABLE = frozenset({TaskStatus.RUNNING})
 APPROVAL_TIMEOUT_S = 300.0
 APPROVAL_REMINDER_S = 60.0
 FINAL_WAIT_S = 3.0
@@ -1648,9 +1652,20 @@ class VocaAgent(Agent):
             return
         key = short_id(task.tool_call_id)
         try:
-            output = await self.steer_task(text, key)
-        except ToolError:
+            answered = await self.delegation.steer(task.tool_call_id, text)
+        except DelegationError:
+            logging.getLogger("voca.tasks").warning("answer not sent: %s", key)
             return
+        if answered is not None:
+            self.replied_questions.add(str(answered.get("request_id")))
+        output = json.dumps(
+            {
+                "id": key,
+                "event": "answered" if answered is not None else "steered",
+                "accepted": True,
+            },
+            ensure_ascii=False,
+        )
         try:
             self._say_code(self.session, ANSWER_PHRASE)
         except RuntimeError:
@@ -2206,26 +2221,29 @@ class VocaAgent(Agent):
 
     @function_tool
     async def steer_task(self, text: str, id: str | None = None) -> str:
-        """Уточнить идущее поручение Hermes или ответить на его вопрос (status waiting_answer): text — уточнение или ответ пользователя по-русски."""
+        """Уточнить идущее поручение Hermes (status running): text — уточнение пользователя по-русски. На вопросы Hermes (waiting_answer) не отвечает: их передаёт агент."""
         if self.delegation is None:
             raise ToolError(DELEGATE_UNAVAILABLE)
         found = await self.delegation.repo.list_open()
+        asking = [task for task in found if task.status == TaskStatus.WAITING_ANSWER]
+        if id and any(task.tool_call_id.startswith(id) for task in asking):
+            raise ToolError(NOT_ANSWERABLE)
         if found and not any(task.status in STEERABLE for task in found):
+            if asking:
+                raise ToolError(NOT_ANSWERABLE)
             raise ToolError(NOT_STEERABLE)
         task = await self._pick_task(
             id, lambda task: task.status in STEERABLE, NOT_STEERABLE
         )
         try:
-            answered = await self.delegation.steer(task.tool_call_id, text)
+            await self.delegation.steer(task.tool_call_id, text)
         except NotSteerable:
             raise ToolError(NOT_STEERABLE) from None
         except DelegationError:
             raise ToolError(ACTION_FAILED) from None
-        if answered is not None:
-            self.replied_questions.add(str(answered.get("request_id")))
         output = {
             "id": short_id(task.tool_call_id),
-            "event": "steered" if answered is None else "answered",
+            "event": "steered",
             "accepted": True,
         }
         return json.dumps(output, ensure_ascii=False)

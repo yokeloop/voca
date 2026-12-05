@@ -32,6 +32,7 @@ from voca.conversation.agent import (
     APPROVAL_GONE,
     DELEGATE_UNAVAILABLE,
     DENIED_NOTE,
+    NOT_ANSWERABLE,
     NOT_STEERABLE,
     TASK_AMBIGUOUS,
     TASK_CLOSED,
@@ -39,7 +40,7 @@ from voca.conversation.agent import (
 from voca.delegation.danger import Danger
 from voca.delegation.events import Event, EventKind, EventState, arrival
 from voca.delegation.model import Task, TaskStatus
-from voca.delegation.ports import NotSteerable, RunState, Step
+from voca.delegation.ports import RunState, Step
 
 
 def running(key: str, created_at: float = 1.0) -> Task:
@@ -517,38 +518,39 @@ QUESTION_VIEW = {
 }
 
 
-def test_steer_task_answers_question(tmp_path: Path) -> None:
+def test_steer_task_refuses_question(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
         stand.put(asking("a"))
-        output = json.loads(await stand.agent.steer_task("синий"))
-        assert output == {"id": "a", "event": "answered", "accepted": True}
-        assert stand.backend.clarified == [("run_a", "p1", "синий")]
-        assert stand.backend.steers == []
-        assert "p1" in stand.agent.replied_questions
-
-    asyncio.run(main())
-
-
-def test_steer_answer_conflict(tmp_path: Path) -> None:
-    async def main() -> None:
-        stand = Stand(tmp_path)
-        stand.put(asking("a"))
-        stand.backend.clarify_error = NotSteerable("409")
-        with pytest.raises(ToolError, match=NOT_STEERABLE):
+        with pytest.raises(ToolError, match=NOT_ANSWERABLE):
             await stand.agent.steer_task("синий")
-        assert stand.repo.tasks["a"].status == TaskStatus.WAITING_ANSWER
+        assert stand.backend.clarified == []
+        assert stand.backend.steers == []
+        assert "p1" not in stand.agent.replied_questions
 
     asyncio.run(main())
 
 
-def test_steer_running_and_answering_ambiguous(tmp_path: Path) -> None:
+def test_steer_running_beside_question(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
         stand.put(running("a"))
         stand.put(asking("b", created_at=2.0))
-        with pytest.raises(ToolError, match=TASK_AMBIGUOUS):
-            await stand.agent.steer_task("синий")
+        output = json.loads(await stand.agent.steer_task("синий"))
+        assert output == {"id": "a", "event": "steered", "accepted": True}
+        assert stand.backend.steers == [("run_a", "синий")]
+        assert stand.backend.clarified == []
+
+    asyncio.run(main())
+
+
+def test_steer_question_by_id_refused(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.put(running("a"))
+        stand.put(asking("b", created_at=2.0))
+        with pytest.raises(ToolError, match=NOT_ANSWERABLE):
+            await stand.agent.steer_task("синий", "b")
         assert stand.backend.steers == []
         assert stand.backend.clarified == []
 
