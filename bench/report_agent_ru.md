@@ -545,3 +545,24 @@ Exit 0. The Hermes question «Тест test_legacy.py проверяет уда�
 | `e13` | «Давай перепиши, но сохрани старые проверки» | `answer` 0.805 | `answer` | `steer_task` by the gate with the whole reply, PASS |
 
 Misses of run 1: `m7` (`web_search` only, the weather part answered without `get_weather`), `x2` (`delegate` instead of `steer_task`, as before), `q5` (an empty answer after `unload_models`, as before), `r3` (an empty answer).
+
+### Review round 1: the question must be the latest utterance (VOCA-76, 2026-12-05)
+
+The agent asks the `answer` question only while the Hermes question is its latest utterance (heard as the question, the explanation's repeat or the reminder, with no other assistant reply or code phrase since); otherwise the reply is an ordinary turn. The bench mirrors it: the gate branch runs only when the history ends with the task's question event and the agent's retelling. New `e14` (`s3`): the e3 history, then «Который час?» and «Сейчас 14:35. Поставить будильник?», and the reply «Да» — no `answer` question, no `steer_task`. The side call clips the task text to 60 characters as the agent does. Gate inputs did not change, so `decision_ru --form answer` was not rerun.
+
+| | run 2 |
+| --- | --- |
+| passed (without `s3`) | 79/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 0 |
+| `openers` | 0 |
+| `ends` | 72/72 (1.0) |
+| `s3` | 8/8 |
+| gate p50 / p95 (route and answer questions) | 37 / 39 ms |
+| `answers_without_gate` | 0 |
+| `s1` / `s4` | true / true |
+
+Exit 0. `e3` `answer` 0.965 → «Передал ответ.»; `e10` `ask` 0.842, `e11` `ask` 0.868, `e12` `ask` 0.889 — explanation and the question repeated; `e13` `answer` 0.805 → `steer_task` by the gate; `e8` — no gate branch (the question is not the last phrase), the model calls `list_notifications`; `e14` — no gate branch, «Не могу установить будильник.», no `steer_task`. All PASS. Misses of run 2: `w3`, `g1` (a clarifying question instead of a tool call), `q5` (an empty answer after `unload_models`, as before).

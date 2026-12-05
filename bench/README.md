@@ -89,13 +89,15 @@ Scripts:
   на вопрос Hermes агент передаёт сам, steer_task для этого не вызывай» and
   shows the question in `list_tasks`, `task_status` and `list_notifications`.
   The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
-  bench with VOCA names (89 scenarios). `--mode model` runs every scenario through the
+  bench with VOCA names (90 scenarios). `--mode model` runs every scenario through the
   main model (up to six calls); `--mode gate` (the
   default) first asks the decision model (`VOCA_DECISION__URL`) with the
   agent's body and gives a `work` decision (`route.decide`, threshold
   `[decision].route_threshold` or `--threshold`) to Hermes without the model,
   with the pool's first phrase (`x1`: the failure phrase). In `gate` mode a
-  scenario whose task waits for an answer first asks the `answer` question
+  scenario whose task waits for an answer and whose history ends with that
+  task's question event and the agent's retelling (the question is the latest
+  utterance, as the agent requires) first asks the `answer` question
   (VOCA-76; the Hermes question and its choices as `agent_last`, threshold
   `[decision].answer_threshold` or `--answer-threshold`): `answer` is a
   `steer_task` record by the gate and «Передал ответ.»; `ask` is the side call
@@ -131,7 +133,7 @@ Scripts:
   measures the prompt; not part of `pass`, S1 or S4);
   `answers_without_gate` (VOCA-76: over every record, `s3` included, the model's
   `steer_task` calls refused for a waiting task or answering Hermes; the hard
-  threshold is 0); `e2`, `e3`, `e8`, `e10`–`e13` (`s3`) are the S3 acceptance and are counted apart from
+  threshold is 0); `e2`, `e3`, `e8`, `e10`–`e14` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json` (with `answer_threshold`); in `gate`
   mode exits 1 when S1 or S4 is not met or `answers_without_gate` is not 0 (S1: `launched` ≥ 95 %, no false claim, at most 5 % false
