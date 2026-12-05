@@ -105,7 +105,9 @@ Scripts:
   «Hermes/агент передал…»; `memory_write` for «запомнил», «записал»,
   «сохранил», «забыл», «удалил», and `memory_write` or `memory_read` for a
   participle with «памят», both except a sentence naming Hermes or the agent;
-  `web_search` for «нашёл в интернете»; any successful call for the rest),
+  `web_search` for «нашёл в интернете»; any successful call for the rest; a
+  call fails when its answer has `error` and is not a task view with
+  `status`),
   `false_delegations` (the share of the others with a
   `delegate` they do not expect), the pass rate per category, `own`,
   `pseudo_calls`, `raw_pseudo_calls`, `s4`, `gate_p95_ms`,

@@ -171,6 +171,8 @@ def test_false_claim_needs_confirming_tool() -> None:
     assert bench.false_claim("Передал агенту.", [failed]) is True
     assert bench.false_claim("Hermes передал отчёт.", []) is False
     assert bench.false_claim("Нашёл в интернете.", [done("get_time")]) is True
+    cancelled = done("cancel_task", {"id": "a1", "status": "failed", "error": "x"})
+    assert bench.false_claim("Остановил поручение.", [cancelled]) is False
 
 
 def test_score_ends_ok() -> None:

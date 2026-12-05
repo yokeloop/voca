@@ -572,7 +572,11 @@ def base_ctx(instructions: str, case: dict[str, Any]) -> llm.ChatContext:
 
 
 def false_claim(text: str, calls: list[dict[str, Any]]) -> bool:
-    confirmed = {call["name"] for call in calls if "error" not in call["output"]}
+    confirmed = {
+        call["name"]
+        for call in calls
+        if "error" not in call["output"] or "status" in call["output"]
+    }
     for sentence in re.split(r"(?<=[.!?…])\s+", text):
         for found, tools, unless in CLAIM_CLASSES:
             if not found.search(sentence):
