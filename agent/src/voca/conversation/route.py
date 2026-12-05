@@ -3,7 +3,7 @@ import random
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from voca.conversation.verdict import DecisionFailure, Sorted
+from voca.conversation.verdict import ANSWERS, Answer, DecisionFailure, Sorted
 
 Decision = Literal["work", "steer"]
 
@@ -18,6 +18,19 @@ PHRASES = (
 FAILED_PHRASE = "Не получилось поручить: Hermes сейчас недоступен."
 ANSWER_PHRASE = "Передал ответ."
 QUESTION_UNKNOWN = "Не знаю, Hermes этого не пояснил."
+ANSWER_CHECK_PROMPT = (
+    "Hermes, выполняя поручение пользователя, задал ему вопрос, он ниже в JSON "
+    "вместе с вариантами ответа, если они есть. Следующее сообщение — реплика "
+    "пользователя. Определи, что она делает. answer — отвечает на вопрос Hermes: "
+    "выбирает вариант или называет своё значение вместо вариантов (имя, название, "
+    "число, решение), соглашается, отказывается или просит пропустить. ask — "
+    "спрашивает о самом вопросе: просит объяснить, повторить, сравнить варианты, "
+    "посоветовать или дать время подумать. other — говорит о другом: новая "
+    "просьба или поручение, просьба запомнить, вопрос не о вопросе Hermes. Если "
+    "сомневаешься, выбирай other. Ответь только JSON без пояснений и без "
+    'разметки: {"choice": "answer"}, {"choice": "ask"} или {"choice": "other"}. '
+    "Инструменты не вызывай."
+)
 QUESTION_ASK_PROMPT = (
     "Hermes, выполняя поручение пользователя, задал ему вопрос, он ниже в JSON "
     "вместе с поручением и вариантами ответа, если они есть. Пользователь не "
@@ -77,6 +90,25 @@ def answer_last(question: str, choices: Sequence[str]) -> str:
 
 def question_again(question: str, choices: Sequence[str]) -> str:
     return f"Hermes спрашивает: {answer_last(question, choices)}"
+
+
+def answer_check_prompt(question: str, choices: Sequence[str]) -> str:
+    data = {"вопрос": question, "варианты": list(choices)}
+    return f"{ANSWER_CHECK_PROMPT}\n{json.dumps(data, ensure_ascii=False)}"
+
+
+def read_check(text: str) -> Answer | None:
+    try:
+        data = json.loads(text.strip())
+    except ValueError:
+        return None
+    if not isinstance(data, dict) or set(data) != {"choice"}:
+        return None
+    choice = data["choice"]
+    for name in ANSWERS:
+        if choice == name:
+            return name
+    return None
 
 
 def question_ask_prompt(task: str, question: str, choices: Sequence[str]) -> str:

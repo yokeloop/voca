@@ -77,15 +77,18 @@ from voca.conversation.route import (
     FAILED_PHRASE,
     PHRASES,
     QUESTION_UNKNOWN,
+    answer_check_prompt,
     answer_last,
     decide,
     pick,
     question_again,
     question_ask_prompt,
+    read_check,
     task_input,
 )
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
+    Answer,
     Ask,
     DecisionFailure,
     Sorted,
@@ -176,6 +179,7 @@ APPROVAL_REMINDER_S = 60.0
 FINAL_WAIT_S = 3.0
 EVENT_SILENCE_S = 1.5
 ASK_TIMEOUT_S = 20.0
+CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
 
 
@@ -480,6 +484,7 @@ class VocaAgent(Agent):
         wake_word: str = "загрузи",
         route_threshold: float | None = None,
         answer_threshold: float | None = None,
+        answer_check_low: float | None = None,
         tools: list[llm.Tool] | None = None,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
@@ -562,6 +567,7 @@ class VocaAgent(Agent):
         self.code_said: tuple[str, float] | None = None
         self.route_threshold = route_threshold
         self.answer_threshold = answer_threshold
+        self.answer_check_low = answer_check_low
         self.on_archive: OnArchive | None = None
         self.route_said: str | None = None
 
@@ -1712,6 +1718,20 @@ class VocaAgent(Agent):
                 and result.answer_confidence >= self.answer_threshold
             ):
                 choice = result.answer
+            elif (
+                isinstance(result, Sorted)
+                and result.answer == "answer"
+                and self.answer_check_low is not None
+                and result.answer_confidence >= self.answer_check_low
+            ):
+                verdict = await self._check_answer(
+                    question,
+                    choices,
+                    new_message.text_content or "",
+                    result.answer_confidence,
+                )
+                if verdict in ("answer", "ask"):
+                    choice = verdict
             if choice == "answer":
                 await self._answer_hermes(task, new_message)
             elif choice == "ask":
@@ -1836,6 +1856,42 @@ class VocaAgent(Agent):
             "routed", action="answered", id=key, text=text, route_confidence=None
         )
         raise StopResponse()
+
+    async def _check_answer(
+        self, question: str, choices: list[str], text: str, confidence: float
+    ) -> Answer:
+        started = time.monotonic()
+        verdict: Answer = "other"
+        model = self.session.llm
+        if isinstance(model, llm.LLM):
+            ctx = llm.ChatContext.empty()
+            ctx.add_message(
+                role="system", content=answer_check_prompt(question, choices)
+            )
+            ctx.add_message(role="user", content=text)
+            parts: list[str] = []
+            try:
+                async with asyncio.timeout(CHECK_TIMEOUT_S):
+                    async with model.chat(
+                        chat_ctx=ctx, extra_kwargs={"temperature": 0}
+                    ) as stream:
+                        async for chunk in stream:
+                            if chunk.delta is not None and chunk.delta.content:
+                                parts.append(chunk.delta.content)
+            except Exception:
+                logging.getLogger("voca.tasks").warning(
+                    "answer check failed", exc_info=True
+                )
+                parts = []
+            found, rest, inside = scan("".join(parts), False)
+            verdict = read_check(found if inside else found + rest) or "other"
+        self.log.write(
+            "answer_check",
+            gate_confidence=confidence,
+            verdict=verdict,
+            ms=round((time.monotonic() - started) * 1000),
+        )
+        return verdict
 
     async def _explain_question(
         self, task: Task, question: str, choices: list[str], text: str

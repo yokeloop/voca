@@ -41,6 +41,7 @@ from voca.conversation.agent import (
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.route import (
+    ANSWER_CHECK_PROMPT,
     ANSWER_PHRASE,
     FAILED_PHRASE,
     PHRASES,
@@ -2571,6 +2572,7 @@ def answer_stand(
         stand.agent.sorter = sorter
         stand.agent.sorter_prompt = DecisionConfig().sorter_prompt()
         stand.agent.answer_threshold = DecisionConfig().answer_threshold
+        stand.agent.answer_check_low = DecisionConfig().answer_check_low
     session = FakeSession()
     monkeypatch.setattr(VocaAgent, "session", property(lambda _: session))
     archived: list[llm.ChatItem] = []
@@ -2823,6 +2825,106 @@ def test_answer_goes_to_last_spoken_question(
         assert await route_turn(stand.agent, said("Синий"))
         assert steered == [("b1", "Синий")]
         assert stand.backend.clarified == [("run_b1", "p1", "Синий")]
+
+    asyncio.run(main())
+
+
+def check_rows(stand: Stand) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in (
+            json.loads(line)
+            for line in stand.events.read_text(encoding="utf-8").splitlines()
+        )
+        if row["kind"] == "answer_check"
+    ]
+
+
+def test_band_checked_answer_goes_to_clarify(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Назови его итоги": answered("answer", 0.55)})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.llm = FakeLLM('{"choice": "answer"}')
+        await hear(stand, asking("a1"))
+        assert await route_turn(stand.agent, said("Назови его итоги"))
+        assert stand.backend.clarified == [("run_a1", "p1", "Назови его итоги")]
+        [ctx] = session.llm.seen
+        system = ctx.items[0]
+        assert isinstance(system, llm.ChatMessage)
+        assert (system.text_content or "").startswith(ANSWER_CHECK_PROMPT)
+        user = ctx.items[1]
+        assert isinstance(user, llm.ChatMessage)
+        assert user.text_content == "Назови его итоги"
+        [row] = check_rows(stand)
+        assert (row["gate_confidence"], row["verdict"]) == (0.55, "answer")
+        assert isinstance(row["ms"], int)
+
+    asyncio.run(main())
+
+
+def test_band_checked_ask_is_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Зачем?": answered("answer", 0.5)})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.llm = FakeLLM('{"choice": "ask"}')
+        await hear(stand, asking("a1"))
+        assert await route_turn(stand.agent, said("Зачем?"))
+        assert stand.backend.clarified == []
+        [row] = routed_rows(stand)
+        assert row["action"] == "explained"
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        FakeLLM('{"choice": "other"}'),
+        FakeLLM("Да, это ответ."),
+        FakeLLM('```json\n{"choice": "answer"}\n```'),
+        FakeLLM(error=TimeoutError()),
+    ],
+)
+def test_band_check_not_answer_goes_to_model(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: FakeLLM
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Назови его итоги": answered("answer", 0.55)})
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.llm = fake
+        await hear(stand, asking("a1"))
+        assert not await route_turn(stand.agent, said("Назови его итоги"))
+        assert steered == []
+        assert stand.backend.clarified == []
+        [row] = check_rows(stand)
+        assert row["verdict"] == "other"
+
+    asyncio.run(main())
+
+
+def test_check_only_in_band(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        sorter = RouteSorter(
+            {
+                "Синий": answered("answer", 0.9),
+                "Что-то": answered("answer", 0.3),
+                "Который час?": answered("other", 0.6),
+            }
+        )
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.llm = FakeLLM('{"choice": "answer"}')
+        await hear(stand, asking("a1"))
+        assert not await route_turn(stand.agent, said("Что-то"))
+        assert not await route_turn(stand.agent, said("Который час?"))
+        await hear(stand, asking("a1"))
+        assert await route_turn(stand.agent, said("Синий"))
+        assert session.llm.seen == []
+        assert check_rows(stand) == []
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий")]
 
     asyncio.run(main())
 
