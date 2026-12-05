@@ -1,3 +1,4 @@
+import json
 import os
 import random
 from collections.abc import Callable, Sequence
@@ -18,6 +19,16 @@ PHRASES = (
 FAILED_PHRASE = "Не получилось поручить: Hermes сейчас недоступен."
 ANSWER_PHRASE = "Передал ответ."
 ANSWER_WORDS = 4
+QUESTION_UNKNOWN = "Не знаю, Hermes этого не пояснил."
+QUESTION_ASK_PROMPT = (
+    "Hermes, выполняя поручение пользователя, задал ему вопрос, он ниже в JSON "
+    "вместе с поручением и вариантами ответа, если они есть. Пользователь не "
+    "отвечает, а спрашивает о самом вопросе. Ответь по-русски одной–двумя "
+    "короткими фразами только по данным ниже; если в них нет ответа, честно "
+    "скажи, что не знаешь. Если просят совета, можно сказать, какой вариант "
+    "разумнее и почему, но не говори, что выбор сделан или передан Hermes. Сам "
+    "вопрос не повторяй: агент повторит его. Инструменты не вызывай."
+)
 
 
 def decide(
@@ -58,6 +69,21 @@ def pick(
     choose: Callable[[Sequence[str]], str] = random.choice,
 ) -> str:
     return choose([phrase for phrase in pool if phrase != last])
+
+
+def answer_last(question: str, choices: Sequence[str]) -> str:
+    if not choices:
+        return question
+    return f"{question} Варианты: {', '.join(choices)}."
+
+
+def question_again(question: str, choices: Sequence[str]) -> str:
+    return f"Hermes спрашивает: {answer_last(question, choices)}"
+
+
+def question_ask_prompt(task: str, question: str, choices: Sequence[str]) -> str:
+    data = {"поручение": task, "вопрос": question, "варианты": list(choices)}
+    return f"{QUESTION_ASK_PROMPT}\n{json.dumps(data, ensure_ascii=False)}"
 
 
 def similar(word: str, head: str) -> bool:

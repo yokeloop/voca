@@ -1,3 +1,4 @@
+import json
 from collections.abc import Sequence
 
 from voca.conversation.route import (
@@ -5,10 +6,14 @@ from voca.conversation.route import (
     FILLERS,
     PAIRS,
     PHRASES,
+    QUESTION_ASK_PROMPT,
     answer_choice,
+    answer_last,
     decide,
     pick,
     pick_fresh,
+    question_again,
+    question_ask_prompt,
     task_input,
 )
 from voca.conversation.verdict import DecisionFailure, Sorted
@@ -123,6 +128,38 @@ def test_answer_choice_keeps_question_prefix() -> None:
 
 def test_answer_choice_ambiguous() -> None:
     assert answer_choice("удали", ["удалить", "удалить всё"]) is None
+
+
+def test_answer_last() -> None:
+    assert (
+        answer_last("Какой цвет выбрать?", ["красный", "синий"])
+        == "Какой цвет выбрать? Варианты: красный, синий."
+    )
+    assert answer_last("Как назвать файл?", []) == "Как назвать файл?"
+
+
+def test_question_again() -> None:
+    assert (
+        question_again("Какой цвет выбрать?", ["красный", "синий"])
+        == "Hermes спрашивает: Какой цвет выбрать? Варианты: красный, синий."
+    )
+    assert question_again("Как назвать файл?", []) == (
+        "Hermes спрашивает: Как назвать файл?"
+    )
+
+
+def test_question_ask_prompt() -> None:
+    prompt = question_ask_prompt(
+        "Выбери цвет", "Какой цвет выбрать?", ["красный", "синий"]
+    )
+    head, data = prompt.split("\n", 1)
+    assert head == QUESTION_ASK_PROMPT
+    assert json.loads(data) == {
+        "поручение": "Выбери цвет",
+        "вопрос": "Какой цвет выбрать?",
+        "варианты": ["красный", "синий"],
+    }
+    assert "Какой цвет выбрать?" in data
 
 
 def test_fillers_pools() -> None:
