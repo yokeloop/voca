@@ -245,3 +245,44 @@ def test_answer_threshold_choice() -> None:
     }
     assert bench.answer_threshold(rows) == 0.6
     assert bench.answer_threshold([answer_row(["other"], "answer", 0.99)]) is None
+
+
+def test_check_final() -> None:
+    sure = {"picked": "answer", "confidence": 0.8}
+    band = {"picked": "answer", "confidence": 0.5}
+    low = {"picked": "answer", "confidence": 0.3}
+    asked = {"picked": "ask", "confidence": 0.8}
+    assert bench.in_band(band, 0.7, 0.4)
+    assert not bench.in_band(sure, 0.7, 0.4)
+    assert not bench.in_band(low, 0.7, 0.4)
+    assert not bench.in_band({"picked": "ask", "confidence": 0.5}, 0.7, 0.4)
+    assert bench.check_final(sure, None, 0.7, 0.4) == "answer"
+    assert bench.check_final(band, "answer", 0.7, 0.4) == "answer"
+    assert bench.check_final(band, "ask", 0.7, 0.4) == "ask"
+    assert bench.check_final(band, "other", 0.7, 0.4) == "other"
+    assert bench.check_final(band, None, 0.7, 0.4) == "other"
+    assert bench.check_final(low, "answer", 0.7, 0.4) == "other"
+    assert bench.check_final(asked, None, 0.7, 0.4) == "ask"
+
+
+def test_check_table() -> None:
+    rows = [
+        {"expect": ["answer"], "final": "answer", "verdict": None, "held": False},
+        {"expect": ["answer"], "final": "other", "verdict": "other", "held": False},
+        {"expect": ["ask"], "final": "ask", "verdict": "answer", "held": False},
+        {"expect": ["other"], "final": "answer", "verdict": "answer", "held": True},
+        {"expect": ["answer"], "final": "answer", "verdict": "answer", "held": True},
+    ]
+    table = bench.check_table(rows)
+    assert table["tuned"] == {
+        "answered": 1,
+        "answers": 2,
+        "false": 0,
+        "stress_false": 1,
+    }
+    assert table["heldout"] == {
+        "answered": 1,
+        "answers": 1,
+        "false": 1,
+        "stress_false": 1,
+    }

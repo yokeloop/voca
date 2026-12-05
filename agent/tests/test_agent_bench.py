@@ -11,6 +11,7 @@ import httpx
 import pytest
 from livekit.agents import llm
 
+from tests.test_agent_approval import FakeLLM
 from voca.clientio.cards import CardState
 from voca.conversation.agent import VocaAgent
 from voca.conversation.instructions import InstructionLoader
@@ -552,3 +553,13 @@ def test_task_keys_not_counted_in_russian_share() -> None:
     assert (
         bench.score(case, [call], "There are 3 tasks: VOCA-56.", [])["russian"] is False
     )
+
+
+def test_check_answer_reads_json() -> None:
+    assert (
+        asyncio.run(bench.check_answer(FakeLLM('{"choice": "answer"}'), "Q?", [], "x"))
+        == "answer"
+    )
+    assert asyncio.run(bench.check_answer(FakeLLM("Ответ."), "Q?", [], "x")) == "other"
+    failing = FakeLLM(error=TimeoutError())
+    assert asyncio.run(bench.check_answer(failing, "Q?", [], "x")) == "other"
