@@ -544,6 +544,28 @@ def test_steer_running_beside_question(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
+def test_steer_task_never_clarifies_late_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.put(running("a"))
+        assert stand.agent.delegation is not None
+        listed = await stand.agent.delegation.repo.list_open()
+
+        async def stale() -> list[Task]:
+            stand.put(asking("a"))
+            return listed
+
+        monkeypatch.setattr(stand.agent.delegation.repo, "list_open", stale)
+        with pytest.raises(ToolError, match=NOT_STEERABLE):
+            await stand.agent.steer_task("синий")
+        assert stand.backend.clarified == []
+        assert stand.backend.steers == []
+
+    asyncio.run(main())
+
+
 def test_steer_question_by_id_refused(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)

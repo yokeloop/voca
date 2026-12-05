@@ -2343,7 +2343,7 @@ class VocaAgent(Agent):
             id, lambda task: task.status in STEERABLE, NOT_STEERABLE
         )
         try:
-            await self.delegation.steer(task.tool_call_id, text)
+            await self.delegation.steer_running(task.tool_call_id, text)
         except NotSteerable:
             raise ToolError(NOT_STEERABLE) from None
         except DelegationError:
