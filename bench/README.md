@@ -58,7 +58,8 @@ Scripts:
   `.local/bench/decision/decision.json` and `decision-load.json`. Form
   `route` (VOCA-68) takes the cases with `route` (`d170`–`d244`, the replies
   of `corpus/agent_ru.json` without the event scenarios: `work` for `work` and
-  `x1`, `talk` for `chat`, `work` or `quick` for `e9`, `quick` for the rest)
+  `x1`, `talk` for `chat`, `work` or `quick` for `e9`, `quick` for the rest;
+  `steer` is also right for `l1`–`l9` and `x2`, VOCA-75)
   and `d245`–`d252` (VOCA-75: explicit requests to Hermes, `work` without a
   running task, `quick` with one) and asks `kind` and `route` as the agent
   does; `kind` is asked without `route`. It prints for each threshold of

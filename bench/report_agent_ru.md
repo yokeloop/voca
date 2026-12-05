@@ -493,3 +493,23 @@ Corrections of a running task (gate route answer, confidence; run 3, the gate an
 | `x2` | «Скажи агенту, чтобы добавил тесты на парсер» | `work` 0.463 | `delegate` by the gate, FAIL (as in VOCA-73) |
 
 F2b (the `steer` choice of the route question) is not applied: `false_delegations` 0.015 ≤ 0.05, `l3` and `l6` pass, `l9` failed in the VOCA-73 run too.
+
+### Lead's edits: the `steer` route choice and the final run (VOCA-75, 2026-12-05)
+
+The lead applied F2b although its `agent_ru` trigger was not met: `decision_ru --form route` showed `d250`–`d252` (corrections of a running task) answered `work` 0.549–0.711, so the code would start a new Hermes task. `steer` (a correction of a task Hermes already runs) is the fourth choice of the route question; `route.decide` gives every answer but `work` to the main model. With the plan's `steer` text the `work` cases `d188`, `d190`, `d193` fell to `quick` (`launched` 0.85), so the lead's edit also names examples in the `work` criterion: «поручить Hermes или агенту новую долгую работу (код, репозитории, PR, зависимости, переводы, проверки на серверах), запустить агента»; `steer` is «поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»». `route_threshold` stays 0.4 (the route form chose 0.4: `launched` 1.0, false 0). The bench's false claim check counts a task view with `status` and an `error` field (a cancelled task) as a successful result: run 4 counted «Остановил поручение.» after a successful `cancel_task` (`l4`) as false.
+
+| | run 4 | run 5 (final) |
+| --- | --- | --- |
+| passed (without `s3`) | 74/82 | 75/82 |
+| `own` | 28/30 (0.93) | 29/30 (0.97) |
+| `launched` | 1.0 | 1.0 |
+| `false_claims` | 1 (`l4`, the check fixed after it) | 0 |
+| `false_delegations` | 0.0 | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 2 | 0 / 1 |
+| `openers` | 0 | 0 |
+| `ends` | 67/68 (`n10`) | 68/68 (1.0) |
+| `s3` | 3/3 | 3/3 |
+| gate p50 / p95 | 37 / 39 ms | 37 / 40 ms |
+| `s1` / `s4` | false / false | true / true |
+
+Run 5, exit 0. Corrections of a running task: `l3` `steer` 0.817, `l6` `steer` 0.765, `l9` `steer` 0.753, `e9` `steer` 0.749 — all `steer_task` by the model, PASS (`l9` failed in VOCA-73); `x2` «Скажи агенту, чтобы добавил тесты на парсер» `steer` 0.82, the model calls `delegate` instead of `steer_task`, FAIL as before. Misses of run 5: `m3`, `m7`, `e4`, `e7`, `x2`, `x3`, `q5`; of run 4: `t3`, `n6`, `n10` (an English plan spoken after the answer), `l4`, `e4`, `e7`, `x2`, `q5`.
