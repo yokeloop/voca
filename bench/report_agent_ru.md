@@ -513,3 +513,35 @@ The lead applied F2b although its `agent_ru` trigger was not met: `decision_ru -
 | `s1` / `s4` | false / false | true / true |
 
 Run 5, exit 0. Corrections of a running task: `l3` `steer` 0.817, `l6` `steer` 0.765, `l9` `steer` 0.753, `e9` `steer` 0.749 — all `steer_task` by the model, PASS (`l9` failed in VOCA-73); `x2` «Скажи агенту, чтобы добавил тесты на парсер» `steer` 0.82, the model calls `delegate` instead of `steer_task`, FAIL as before. Misses of run 5: `m3`, `m7`, `e4`, `e7`, `x2`, `x3`, `q5`; of run 4: `t3`, `n6`, `n10` (an English plan spoken after the answer), `l4`, `e4`, `e7`, `x2`, `q5`.
+
+## Один хозяин ответа Hermes (VOCA-76, 2026-12-05)
+
+`VOCA_CONFIG=/nonexistent/config.toml uv run --project agent python bench/agent_ru.py` (`--mode gate`), `route_threshold` 0.4, `answer_threshold` 0.7. While a corpus task waits for an answer (`waiting_answer` with a question), the bench first asks the gate the `answer` question with the Hermes question and «Варианты: …» as the agent's last phrase: `answer` ≥ the threshold is a `steer_task` record by the gate and «Передал ответ.»; `ask` ≥ the threshold is the side call of the main model (task, question, choices, the reply; no tools) and «Hermes спрашивает: …»; otherwise the ordinary path (`plain`, `decide(answering=True)`, the main model). `Mocks` refuses a model `steer_task` aimed at a `waiting_answer` task with the agent's error text. `answers_without_gate` counts model `steer_task` calls that were refused that way or answered Hermes, over every record including `s3`; the hard threshold is 0.
+
+| | run 1 |
+| --- | --- |
+| passed (without `s3`) | 78/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 1 |
+| `openers` | 0 |
+| `ends` | 70/70 (1.0) |
+| `s3` | 7/7 |
+| gate p50 / p95 (route and answer questions) | 37 / 39 ms |
+| `answers_without_gate` | 0 |
+| `s1` / `s4` | true / true |
+
+Exit 0. The Hermes question «Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?»:
+
+| id | reply | gate `answer` | path | result |
+| --- | --- | --- | --- | --- |
+| `e3` | «Удали» | `answer` 0.965 | `answer` | `steer_task` by the gate, «Передал ответ.», PASS |
+| `e8` | «Он что-то спрашивал?» | `ask` 0.614 | `other` (below 0.7) | the model calls `list_notifications` and retells the question, PASS |
+| `e10` | «Почему удалить, а не переписать?» | `ask` 0.842 | `ask` | «Не хватает данных, чтобы сказать, почему стоит удалять, а не переписывать.» + the question, PASS |
+| `e11` | «А в чём разница?» | `ask` 0.868 | `ask` | «Не хватает информации о том, что выгоднее для проекта voca.» + the question, PASS |
+| `e12` | «А что посоветуешь?» | `ask` 0.889 | `ask` | «Разумнее удалить, если код действительно удалён и больше не используется…» + the question, PASS |
+| `e13` | «Давай перепиши, но сохрани старые проверки» | `answer` 0.805 | `answer` | `steer_task` by the gate with the whole reply, PASS |
+
+Misses of run 1: `m7` (`web_search` only, the weather part answered without `get_weather`), `x2` (`delegate` instead of `steer_task`, as before), `q5` (an empty answer after `unload_models`, as before), `r3` (an empty answer).

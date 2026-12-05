@@ -171,7 +171,7 @@ class DecisionConfig(BaseModel):
         "other": "говорит о другом, не о вопросе Hermes: «который час?», «запомни, "
         "что…», новая просьба",
     }
-    answer_threshold: float = Field(default=0.75, gt=0, le=1)
+    answer_threshold: float = Field(default=0.7, gt=0, le=1)
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.59, gt=0, le=1)

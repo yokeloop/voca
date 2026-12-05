@@ -150,7 +150,7 @@ sorter_route_instructions = "Голосовой ассистент умеет с
 route_threshold = 0.4
 # The answer question, asked for every reply while a task waits for an answer to a Hermes question, the question and its choices as the agent's last phrase: answer sends the whole reply to Hermes, ask is explained by a side call of the main model and the question is repeated, other is an ordinary turn; below the threshold, on a failure or without the decision model the turn is other.
 sorter_answer_instructions = "Hermes, выполняя поручение, задал пользователю вопрос; последняя фраза агента — этот вопрос, после него могут быть перечислены варианты ответа. Что делает пользователь этой фразой?"
-answer_threshold = 0.75
+answer_threshold = 0.7
 
 [decision.sorter_criteria]
 # Exactly these two; noise is dropped, reply makes a turn.
