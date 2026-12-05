@@ -2835,6 +2835,53 @@ def test_reconnect_after_other_reply_not_answered(
     asyncio.run(main())
 
 
+def test_reply_after_delegate_phrase_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Да": answered("answer", 0.95)})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [RunState("run_1", TaskStatus.RUNNING)]
+        stand.agent.speaker = cast(AgentSession[Any], session)
+        await asyncio.wait_for(stand.agent.delegate(ctx("call-1"), "сделай"), 1)
+        assert session.calls == [
+            ("Поручил Hermes: «сделай». Сообщу результат.", True, False)
+        ]
+        assert not await route_turn(stand.agent, said("Да"))
+        assert ("Да", "answer") not in sorter.seen
+        assert stand.backend.clarified == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_reply_after_function_call_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Да": answered("answer", 0.95)})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        ctx = stand.agent.chat_ctx.copy()
+        ctx.insert(
+            [
+                llm.FunctionCall(call_id="c1", name="list_tasks", arguments="{}"),
+                llm.FunctionCallOutput(
+                    call_id="c1", name="list_tasks", output="{}", is_error=False
+                ),
+            ]
+        )
+        await stand.agent.update_chat_ctx(ctx)
+        assert stand.agent.chat_ctx.items[-1].type == "function_call_output"
+        assert not await route_turn(stand.agent, said("Да"))
+        assert ("Да", "answer") not in sorter.seen
+        assert stand.backend.clarified == []
+
+    asyncio.run(main())
+
+
 def test_reminder_needs_free_queue(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
