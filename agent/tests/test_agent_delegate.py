@@ -24,7 +24,6 @@ from voca.conversation import agent as agent_module
 from voca.conversation.agent import (
     EVENT_PROMPT,
     EVENT_SILENCE_S,
-    QUESTION_KEY,
     QUESTION_MARK,
     QUESTION_PROMPT,
     SPEECH_LIMIT,
@@ -2194,6 +2193,17 @@ def test_spoken_question_recorded(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
+def reminded_rows(stand: Stand) -> list[dict[str, Any]]:
+    return [
+        row
+        for row in (
+            json.loads(line)
+            for line in stand.events.read_text(encoding="utf-8").splitlines()
+        )
+        if row["kind"] == "question_reminded"
+    ]
+
+
 def test_question_reminded_once_after_other(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -2202,30 +2212,69 @@ def test_question_reminded_once_after_other(
         stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
         session.agent = stand.agent
         task = asking("a1")
-        event = await ask(stand, task)
+        await ask(stand, task)
         stand.start(session)
         stand.agent.on_task_change(task)
         stand.open()
         await until(lambda: len(session.replies) == 1)
         await settle()
         assert not await route_turn(stand.agent, said("Который час?"))
-        await until(lambda: len(session.replies) == 2)
-        assert session.replies[1][0] == question_prompt(
-            notification_view(event, task, NOW)
-        )
-        [row] = [
-            row
-            for row in (
-                json.loads(line)
-                for line in stand.events.read_text(encoding="utf-8").splitlines()
-            )
-            if row["kind"] == "question_reminded"
-        ]
+        await until(lambda: len(reminded_rows(stand)) == 1)
+        assert session.calls == [(AGAIN, True, False)]
+        assert len(session.replies) == 1
+        [row] = reminded_rows(stand)
         assert (row["id"], row["request_id"]) == ("a1", "p1")
+        last = stand.agent.chat_ctx.items[-1]
+        assert isinstance(last, llm.ChatMessage)
+        assert last.text_content == AGAIN
+        assert last.extra[QUESTION_MARK] == ["a1", "p1"]
         await settle()
         assert not await route_turn(stand.agent, said("Который час?"))
         await settle()
-        assert len(session.replies) == 2
+        assert len(session.calls) == 1
+        assert len(reminded_rows(stand)) == 1
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_reminder_waits_for_turn_reply(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Который час?": answered("other")})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.agent = stand.agent
+        task = asking("a1")
+        await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        replied = False
+
+        async def sleep(_: float) -> None:
+            nonlocal replied
+            await asyncio.sleep(0)
+            if not replied:
+                replied = True
+                stand.agent.on_agent_state(
+                    AgentStateChangedEvent(old_state="listening", new_state="thinking")
+                )
+                session.events.append(("turn reply", "Сейчас 15:00."))
+                stand.agent.on_agent_state(
+                    AgentStateChangedEvent(old_state="thinking", new_state="listening")
+                )
+
+        stand.service.sleep = sleep
+        assert not await route_turn(stand.agent, said("Который час?"))
+        await until(lambda: len(reminded_rows(stand)) == 1)
+        spoken = [event for event in session.events if event[0] != "idle"]
+        assert spoken.index(("turn reply", "Сейчас 15:00.")) < spoken.index(
+            ("say", AGAIN)
+        )
+        assert len(session.replies) == 1
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -2762,7 +2811,7 @@ async def stand_sequence(
     assert await route_turn(stand.agent, said("Почему синий?"))
     assert not await route_turn(stand.agent, said("Который час?"))
     stand.agent.on_component_error("llm")
-    await until(lambda: len(session.replies) == 2)
+    await until(lambda: len(reminded_rows(stand)) == 1)
     await settle()
     assert ("Почему синий?", "answer") in sorter.seen
     assert ("Который час?", "answer") in sorter.seen
@@ -2901,29 +2950,19 @@ def test_answer_after_config_update(
     asyncio.run(main())
 
 
-def test_reminder_needs_free_queue(
+def test_reminder_needs_heard_question(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
         sorter = RouteSorter({"Который час?": answered("other")})
-        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
-        await hear(stand, asking("a1"))
-        stand.agent.asked[7] = ("a1", "p1")
-        stand.agent.queued.add(f"{QUESTION_KEY}7")
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        stand.agent.speaker = cast(AgentSession[Any], session)
+        stand.put(asking("a1"))
         assert not await route_turn(stand.agent, said("Который час?"))
+        await settle()
         assert stand.agent.reminded == set()
-        assert not [
-            row
-            for row in (
-                json.loads(line)
-                for line in stand.events.read_text(encoding="utf-8").splitlines()
-            )
-            if row["kind"] == "question_reminded"
-        ]
-        stand.agent.queued.clear()
-        assert not await route_turn(stand.agent, said("Который час?"))
-        assert stand.agent.reminded == {"p1"}
-        assert f"{QUESTION_KEY}7" in stand.agent.queued
+        assert reminded_rows(stand) == []
+        assert session.calls == []
 
     asyncio.run(main())
 
