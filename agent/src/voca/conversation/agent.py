@@ -1721,24 +1721,49 @@ class VocaAgent(Agent):
 
     def _remind_question(self, task: Task) -> None:
         request_id = open_question(task)
-        if request_id is None or request_id in self.reminded:
-            return
-        event_id = next(
-            (
-                key
-                for key, asked in self.asked.items()
-                if asked == (task.tool_call_id, request_id)
-            ),
-            None,
-        )
-        if event_id is None or not self._put(f"{QUESTION_KEY}{event_id}"):
+        if request_id is None or request_id in self.reminded or self.speaker is None:
             return
         self.reminded.add(request_id)
-        self.log.write(
-            "question_reminded",
-            id=short_id(task.tool_call_id),
-            request_id=request_id,
+        self._spawn(self._remind_later(self.speaker, task.tool_call_id, request_id))
+
+    async def _remind_later(
+        self, session: AgentSession[Any], key: str, request_id: str
+    ) -> None:
+        assert self.delegation is not None
+        while True:
+            if not await _idle(session):
+                return
+            mark = self.activity
+            await self.delegation.sleep(self.event_silence_s)
+            if self.activity == mark and self.stream is None:
+                break
+        task = await self._asked_task_of((key, request_id))
+        if task is None or task.question is None:
+            return
+        question = str(task.question.get("question") or "")
+        choices = [str(choice) for choice in task.question.get("choices") or []]
+        spoken = question_again(question, choices)
+        try:
+            handle = self._say_code(session, spoken)
+        except RuntimeError:
+            return
+        own = self.code_said
+        await handle.wait_for_playout()
+        if handle.interrupted or own is None or self.code_said != own:
+            return
+        said = llm.ChatMessage(
+            role="assistant",
+            content=[spoken],
+            extra={QUESTION_MARK: [key, request_id]},
+            created_at=own[1],
         )
+        ctx = self.chat_ctx.copy()
+        ctx.insert(said)
+        await self.update_chat_ctx(ctx)
+        if self.on_archive is not None:
+            self.on_archive([said])
+        self.last_question = (key, request_id)
+        self.log.write("question_reminded", id=short_id(key), request_id=request_id)
 
     async def _answer_hermes(self, task: Task, new_message: llm.ChatMessage) -> None:
         assert self.delegation is not None
