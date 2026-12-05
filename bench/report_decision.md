@@ -300,3 +300,24 @@ Before (the texts of 2026-12-05, `--form answer`, 3 rounds): 33/38, p50 / p95 23
 One tuning pass (a script asking the gate with variant texts over the answer cases, one round each; five variants). Kept: the instructions get «Варианты — только подсказка: своё значение вместо них — тоже ответ.»; `answer` — «…выбирает вариант или даёт своё значение вместо вариантов — называет имя, название, цвет, текст или решение…», example «давай назовём его итоги недели»; `ask` — «…просит объяснить, уточнить, повторить, сравнить варианты или посоветовать, переспрашивает с вопросительным словом…», example «какой синий?»; `other` unchanged. The variants that only widened `answer` raised the false answers (`d256` «Какой синий?» up to 0,73); naming the re-asking question in `ask` moved `d256`, `d265`, `d267` to `ask`.
 
 After (`--form answer`, 3 rounds): 37/38, p50 / p95 28 / 29 ms, `failures 0`; no `ask`/`other` case is answered `answer` at any threshold. The chosen threshold — the lowest with no false answer — is 0,4, written to `[decision].answer_threshold` (`config.py`, `config.example.toml`). `d282` `answer` 0,595, `d283` 0,558, `d284` 0,496, `d287` 0,433, `d269` 0,562 now pass the threshold; the only miss is `d273` «Пусть будет отчёт за декабрь» — `other` 0,436, an ordinary turn. `ask` cases: `d256` 0,623, `d258` 0,58, `d264` 0,409, `d265` 0,482, `d267` 0,697, `d281` 0,545 — explained by the side call at 0,4.
+
+### Examples outside the corpus and a held-out set (VOCA-76, review round 8, 2026-12-06)
+
+The criteria examples of 2026-12-06 reused corpus phrases (`d282`, `d256` and the older «второй», «давай зелёный»…), and the threshold 0,4 was picked on the same cases. Now no example of the `answer` question is a corpus phrase: `answer` — «третий», «давай жёлтый», «назови его сводка за неделю», «да, стирай», «не надо, оставь», «красный?», with question intonation only «без вопросительного слова»; `ask` — «а для чего это?», «а какой красный?», «почему именно так?», «чем они отличаются?», «скажи ещё раз, что он спросил», «а ты бы что выбрал?», «секунду, я соображу», plus «переспрашивает о варианте с вопросительным словом, сомневается или просит время подумать»; `other` — «какая погода?», «запомни, что…», новая просьба: «поручи ему ещё…». Instructions unchanged. Held-out set `d291`–`d308` (`note` «VOCA-76: отложенный набор, не участвовал в подборе»): free answers (`d291` «Пусть будет 9000» to a new port question 8080/3000, `d292` «Назови его summary.md», `d293` «Давай чёрный», `d294` «Сделай отдельную ветку под это», `d295` «Перенеси его в архив», `d296` «Пусть будет weekly.md»), `ask` (`d297`–`d300`), and `other`, including requests and value-like memory phrases with the choice questions of `d282` and `d286` (`d301`–`d306`: «Поручи ещё проверить логи», «Запомни, что отчёт сдаём в пятницу», «Запомни, что файл называется report»), `d307` «Включи музыку», `d308` «Какая завтра погода?».
+
+The first run with the new examples (held-out included, no tuning after it): 49/56; false `answer` on the tuned set `d256` 0,643, `d265` 0,7, none on the held-out set; the bench chose 0,75, where `d282` (0,575) fails. One tuning pass on the tuned set `d253`–`d290` only (three variants; the held-out rows were not used): «просит время подумать» in `ask` moved `d265` to `ask` 0,899, and «без вопросительного слова» in `answer` lifted the free answers. Final `--form answer` (3 rounds): 50/56, p50 / p95 29 / 32 ms, `failures 0`.
+
+| Threshold | Tuned: answers | Tuned: false | Held-out: answers | Held-out: false | All: false |
+| --- | --- | --- | --- | --- | --- |
+| 0,4 | 17/18 | 2 (`d256`, `d258`) | 5/6 | 1 (`d305`) | 3 |
+| 0,45 | 17/18 | 2 | 5/6 | 1 | 3 |
+| 0,5 | 16/18 | 2 | 5/6 | 0 | 2 |
+| 0,55 | 16/18 | 2 | 4/6 | 0 | 2 |
+| 0,6 | 16/18 | 1 (`d256`) | 4/6 | 0 | 1 |
+| 0,7 | 14/18 | 0 | 4/6 | 0 | 0 |
+| 0,75 | 11/18 | 0 | 4/6 | 0 | 0 |
+| 0,8 | 11/18 | 0 | 3/6 | 0 | 0 |
+| 0,9 | 10/18 | 0 | 1/6 | 0 | 0 |
+| 0,95 | 5/18 | 0 | 0/6 | 0 | 0 |
+
+The chosen threshold — the lowest with no false answer on all `ask`/`other` cases, held-out included — is 0,7 (`[decision].answer_threshold`). At 0,4 the held-out set has one false answer: `d305` «Запомни, что файл называется report» to «Как назвать новый файл с отчетом?» — `answer` 0,492. The stand free answer `d282` passes at 0,7 with `answer` 0,712 (a thin margin); `d283` 0,699, `d284` 0,64, `d287` 0,492, `d294` 0,529, `d295` 0,393 stay below it and go to an ordinary turn. The false answers below the threshold: `d256` «Какой синий?» 0,648, `d258` «А синий это какой?» 0,555, `d305` 0,492.
