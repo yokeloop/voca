@@ -191,9 +191,11 @@ def test_route_cases_from_labels() -> None:
 def test_answer_cases_and_score() -> None:
     items = bench.calls("answer", CORPUS)
     ids = [item["id"] for item, _, _ in items]
-    assert ids == ["d253", "d254", "d255", "d256", "d257", "d258", "d259"]
+    assert ids == [f"d{number}" for number in range(253, 282)]
     item, state, questions = items[0]
-    assert state["последняя фраза агента"] == "Какой цвет выбрать: красный или синий?"
+    assert state["последняя фраза агента"] == (
+        "Какой цвет выбрать: красный или синий? Варианты: красный, синий."
+    )
     assert list(questions) == ["answer"]
     scored = bench.score("answer", item, {"answer": ("answer", 0.8)})
     assert (scored["picked"], scored["confidence"], scored["passed"]) == (
@@ -203,6 +205,10 @@ def test_answer_cases_and_score() -> None:
     )
     other = bench.score("answer", item, {"answer": ("other", 0.8)})
     assert other["passed"] is False
+    asked = next(entry for entry, _, _ in items if entry["id"] == "d257")
+    assert asked["allowed"] == ["ask"]
+    scored = bench.score("answer", asked, {"answer": ("ask", 0.8)})
+    assert scored["passed"] is True
 
 
 def answer_row(expect: list[str], picked: str, confidence: float) -> dict:
@@ -221,10 +227,21 @@ def test_answer_threshold_choice() -> None:
         answer_row(["answer"], "other", 0.7),
         answer_row(["other"], "answer", 0.58),
         answer_row(["other"], "other", 0.9),
+        answer_row(["ask"], "answer", 0.58),
     ]
     table = {row["threshold"]: row for row in bench.answer_table(rows)}
     assert list(table) == list(bench.THRESHOLDS)
-    assert table[0.55] == {"threshold": 0.55, "answered": 2 / 3, "false": 0.5}
-    assert table[0.6] == {"threshold": 0.6, "answered": 2 / 3, "false": 0.0}
+    assert table[0.55] == {
+        "threshold": 0.55,
+        "answered": 2 / 3,
+        "false": 2 / 3,
+        "false_count": 2,
+    }
+    assert table[0.6] == {
+        "threshold": 0.6,
+        "answered": 2 / 3,
+        "false": 0.0,
+        "false_count": 0,
+    }
     assert bench.answer_threshold(rows) == 0.6
     assert bench.answer_threshold([answer_row(["other"], "answer", 0.99)]) is None
