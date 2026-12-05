@@ -14,6 +14,7 @@ import httpx
 
 from voca.config import DecisionConfig
 from voca.conversation.approval_stream import Waiting, reading_text
+from voca.conversation.route import answer_last
 from voca.conversation.verdict import Ask, Sorted, drop, sorter_body, sorter_state
 from voca.delegation.danger import Danger
 
@@ -194,7 +195,7 @@ def calls(
             agent_last = case["agent_last"]
         elif name == "answer" and "answer" in case:
             item = {**case, "allowed": list(case["answer"])}
-            agent_last = case["agent_last"]
+            agent_last = answer_last(case["agent_last"], case.get("choices", []))
         elif name == "stream" and (
             "stream" in case or (len(case["requests"]) == 1 and "expect" in case)
         ):
@@ -448,6 +449,7 @@ def answer_table(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
                 "threshold": threshold,
                 "answered": taken / len(answers) if answers else 0.0,
                 "false": false / len(other) if other else 0.0,
+                "false_count": false,
             }
         )
     return table
@@ -504,7 +506,7 @@ def print_answer(form: dict[str, Any]) -> None:
     for row in form["table"]:
         print(
             f"answer threshold {row['threshold']}: answered {row['answered']:.3f} "
-            f"false {row['false']:.3f}",
+            f"false {row['false']:.3f} ({row['false_count']})",
             flush=True,
         )
     print(f"answer threshold chosen {form['threshold']}", flush=True)

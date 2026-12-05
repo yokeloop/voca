@@ -315,8 +315,12 @@ def test_route_criteria_must_be_complete(
     "text",
     [
         '[decision.sorter_answer_criteria]\nanswer = "a"\n',
-        ('[decision.sorter_answer_criteria]\nanswer = "a"\nother = "o"\nmore = "m"\n'),
-        '[decision.sorter_answer_criteria]\nanswer = "a"\nother = " "\n',
+        '[decision.sorter_answer_criteria]\nanswer = "a"\nother = "o"\n',
+        (
+            '[decision.sorter_answer_criteria]\nanswer = "a"\nask = "q"\nother = "o"\n'
+            'more = "m"\n'
+        ),
+        '[decision.sorter_answer_criteria]\nanswer = "a"\nask = "q"\nother = " "\n',
         '[decision]\nsorter_answer_instructions = ""\n',
         "[decision]\nanswer_threshold = 0\n",
         "[decision]\nanswer_threshold = 1.5\n",
@@ -329,7 +333,7 @@ def test_answer_criteria_must_be_complete(
     prompt = decision.sorter_prompt()
     assert prompt.answer_instructions == decision.sorter_answer_instructions
     assert prompt.answer_criteria == decision.sorter_answer_criteria
-    assert list(decision.sorter_answer_criteria) == ["answer", "other"]
+    assert list(decision.sorter_answer_criteria) == ["answer", "ask", "other"]
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
         Settings()

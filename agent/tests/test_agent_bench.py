@@ -4,7 +4,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import httpx
@@ -14,7 +14,7 @@ from livekit.agents import llm
 from voca.clientio.cards import CardState
 from voca.conversation.agent import VocaAgent
 from voca.conversation.instructions import InstructionLoader
-from voca.conversation.route import FAILED_PHRASE, PHRASES
+from voca.conversation.route import ANSWER_PHRASE, FAILED_PHRASE, PHRASES
 from voca.telemetry.jsonl import JsonlLog
 
 BENCH = Path(__file__).resolve().parents[2] / "bench"
@@ -66,9 +66,18 @@ def test_corpus_ids_unique_and_kept() -> None:
     assert len(ids) == len(set(ids))
     assert not set(REMOVED) & set(ids)
     assert {"d1", "d14", "l3", "l6", "l9", "e7", "e9", "x1", "q12", "w6"} <= set(ids)
-    assert {case["id"] for case in CASES if case["s3"]} == {"e2", "e3", "e8"}
+    assert {case["id"] for case in CASES if case["s3"]} == {
+        "e2",
+        "e3",
+        "e8",
+        "e10",
+        "e11",
+        "e12",
+        "e13",
+        "e14",
+    }
     assert {"r1", "r2", "r3", "r4"} <= set(ids)
-    assert len(CASES) == 85
+    assert len(CASES) == 90
 
 
 def test_corpus_tools_in_plan_set() -> None:
@@ -262,10 +271,9 @@ def test_mocks_steer_and_cancel_change_state() -> None:
 
 def test_mocks_question() -> None:
     mocks = bench.Mocks(BY_ID["e3"])
-    assert mocks("steer_task", {"text": "удали"}) == {
-        "id": "a1",
-        "event": "answered",
-        "accepted": True,
+    assert mocks("steer_task", {"text": "удали"}) == {"error": bench.NOT_ANSWERABLE}
+    assert mocks("steer_task", {"text": "удали", "id": "a1"}) == {
+        "error": bench.NOT_ANSWERABLE
     }
     [listed] = mocks("list_tasks", {})["tasks"]
     assert listed["id"] == "a1"
@@ -275,14 +283,77 @@ def test_mocks_question() -> None:
 
 
 def test_s3_tasks_wait_for_answer() -> None:
-    for key in ("e2", "e3", "e8"):
+    for key in ("e2", "e3", "e8", "e10", "e11", "e12", "e13", "e14"):
         task = next(task for task in BY_ID[key]["tasks"] if task["id"] == "a1")
         assert task["status"] == "waiting_answer"
         assert task["question"]
 
 
 def test_e8_accepts_notifications() -> None:
-    assert "list_notifications" in BY_ID["e8"]["calls"][0].split("|")
+    assert BY_ID["e8"]["calls"] == []
+    assert "list_notifications" in BY_ID["e8"]["allow"]
+
+
+def test_answer_turn_record() -> None:
+    case = BY_ID["e3"]
+    task = bench.asked_task(case)
+    assert task is not None and task["id"] == "a1"
+    calls, final, _, raw = bench.answer_turn(case, task)
+    [call] = calls
+    assert call["by"] == "gate"
+    assert call["name"] == "steer_task"
+    assert json.loads(call["arguments"]) == {"text": "Удали", "id": "a1"}
+    assert final == ANSWER_PHRASE
+    assert raw["final"] == ANSWER_PHRASE
+    assert bench.score(case, calls, final, [])["pass"] is True
+
+
+def test_asked_task_needs_spoken_question() -> None:
+    for key in ("e3", "e10", "e11", "e12", "e13"):
+        task = bench.asked_task(BY_ID[key])
+        assert task is not None and task["id"] == "a1"
+    assert bench.asked_task(BY_ID["e8"]) is None
+    assert bench.asked_task(BY_ID["e14"]) is None
+
+
+def test_explain_prompt_clips_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[llm.ChatContext] = []
+
+    async def chat(model: Any, ctx: llm.ChatContext, tools: Any) -> Any:
+        seen.append(ctx)
+        return SimpleNamespace(text="Не знаю.", tool_calls=[])
+
+    monkeypatch.setattr(bench, "run_chat", chat)
+    case = BY_ID["e10"]
+    task = {**case["tasks"][0], "text": "x" * 200}
+    asyncio.run(bench.explain_turn(None, case, task))
+    system = seen[0].items[0]
+    assert isinstance(system, llm.ChatMessage)
+    data = json.loads((system.text_content or "").split("\n", 1)[1])
+    assert data["поручение"] == bench.clip("x" * 200, bench.APPROVAL_LIMIT)
+
+
+def test_answers_without_gate() -> None:
+    refused = record("e3", [])
+    refused["calls"] = [
+        bench.call_record(
+            "steer_task",
+            json.dumps({"text": "x"}),
+            {"error": bench.NOT_ANSWERABLE},
+            by="model",
+        )
+    ]
+    assert bench.summary([refused])["answers_without_gate"] == 1
+    gate = record("e3", [])
+    gate["calls"] = [
+        bench.call_record(
+            "steer_task",
+            json.dumps({"text": "x", "id": "a1"}),
+            {"id": "a1", "event": "answered", "accepted": True},
+            by="gate",
+        )
+    ]
+    assert bench.summary([gate])["answers_without_gate"] == 0
 
 
 def test_mocks_task_status_and_now() -> None:

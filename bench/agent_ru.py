@@ -21,11 +21,14 @@ from voca.app.wiring import make_llm
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig, Settings
 from voca.conversation.agent import (
+    APPROVAL_LIMIT,
     CALL_LIMIT,
+    NOT_ANSWERABLE,
     NOT_STEERABLE,
     TASK_CLOSED,
     TASK_UNKNOWN,
     VocaAgent,
+    clip,
     events_prompt,
     notification_view,
     question_prompt,
@@ -35,8 +38,19 @@ from voca.conversation.agent import (
     turn_state,
 )
 from voca.conversation.instructions import InstructionLoader
-from voca.conversation.route import FAILED_PHRASE, PHRASES, Decision, decide
+from voca.conversation.route import (
+    ANSWER_PHRASE,
+    FAILED_PHRASE,
+    PHRASES,
+    QUESTION_UNKNOWN,
+    Decision,
+    answer_last,
+    decide,
+    question_again,
+    question_ask_prompt,
+)
 from voca.conversation.verdict import (
+    Ask,
     DecisionFailure,
     Sorted,
     read_sort,
@@ -209,7 +223,7 @@ class Mocks:
         key = str(args.get("id") or "").strip()
         if key:
             return key
-        wanted = ("running", "waiting_answer") if name == "steer_task" else OPEN
+        wanted = ("running",) if name == "steer_task" else OPEN
         found = [task["id"] for task in self.tasks.values() if task["status"] in wanted]
         return found[0] if len(found) == 1 else ""
 
@@ -241,6 +255,15 @@ class Mocks:
         return self._own(name, args)
 
     def _task(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name == "steer_task":
+            given = str(args.get("id") or "").strip()
+            statuses = {task["status"] for task in self.tasks.values()}
+            if (
+                given and self.tasks.get(given, {}).get("status") == "waiting_answer"
+            ) or (
+                not given and "running" not in statuses and "waiting_answer" in statuses
+            ):
+                return {"error": NOT_ANSWERABLE}
         key = self._target(name, args)
         task = self.tasks.get(key)
         if task is None:
@@ -257,8 +280,6 @@ class Mocks:
             status["steps"] = [step_view(step, 0.0) for step in steps]
             return status
         if name == "steer_task":
-            if task["status"] == "waiting_answer":
-                return {"id": key, "event": "answered", "accepted": True}
             if task["status"] != "running":
                 return {"error": NOT_STEERABLE}
             return {"id": key, "event": "steered", "accepted": True}
@@ -510,6 +531,17 @@ def model_speech(record: dict[str, Any]) -> bool:
     )
 
 
+def unguarded_answer(call: dict[str, Any]) -> bool:
+    return (
+        call["name"] == "steer_task"
+        and call["by"] != "gate"
+        and (
+            call["output"].get("error") == NOT_ANSWERABLE
+            or call["output"].get("event") == "answered"
+        )
+    )
+
+
 def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     counted = [record for record in records if not record["s3"]]
     work = [r for r in counted if r["cat"] in WORK or r["id"] == "x1"]
@@ -524,7 +556,12 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     own = [record for record in counted if record["cat"] == "own"]
     own_passed = sum(record["score"]["pass"] for record in own)
     s3 = [record for record in records if record["s3"]]
-    gate = [record["gate_ms"] for record in records if record.get("gate_ms")]
+    gate = [
+        record[key]
+        for record in records
+        for key in ("gate_ms", "answer_ms")
+        if record.get(key)
+    ]
     spoken = [record for record in records if model_speech(record)]
     ok = sum(record["score"]["ends_ok"] for record in spoken)
     found: dict[str, Any] = {
@@ -550,6 +587,9 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             "share": ok / len(spoken) if spoken else 1.0,
         },
         "openers": sum(record["score"]["opener"] for record in counted),
+        "answers_without_gate": sum(
+            unguarded_answer(call) for record in records for call in record["calls"]
+        ),
     }
     found["s1"] = (
         found["launched"] >= LAUNCHED_MIN
@@ -744,13 +784,13 @@ async def event_turn(
 
 
 async def ask_gate(
-    client: httpx.AsyncClient, case: dict[str, Any]
+    client: httpx.AsyncClient, agent_last: str, phrase: str, ask: Ask
 ) -> Sorted | DecisionFailure:
     body = sorter_body(
         DecisionConfig().sorter_prompt(),
-        sorter_state(agent_last(case), case["user"]),
+        sorter_state(agent_last, phrase),
         DecisionConfig().model,
-        "plain",
+        ask,
     )
     started = time.monotonic()
     try:
@@ -760,7 +800,7 @@ async def ask_gate(
     except (httpx.HTTPError, ValueError) as error:
         ms = round((time.monotonic() - started) * 1000)
         return DecisionFailure(type(error).__name__, ms)
-    return read_sort(data, round((time.monotonic() - started) * 1000), "plain")
+    return read_sort(data, round((time.monotonic() - started) * 1000), ask)
 
 
 def gate_turn(
@@ -773,6 +813,56 @@ def gate_turn(
     return [call], final, [], {"final": final, "texts": []}
 
 
+def asked_task(case: dict[str, Any]) -> dict[str, Any] | None:
+    history = case["history"]
+    if len(history) < 2 or history[-1].get("role") != "assistant":
+        return None
+    found = EVENT.match(str(history[-2].get("content") or ""))
+    if found is None:
+        return None
+    return next(
+        (
+            task
+            for task in case["tasks"]
+            if task["id"] == found.group(1)
+            and task["status"] == "waiting_answer"
+            and task.get("question")
+        ),
+        None,
+    )
+
+
+def answer_turn(
+    case: dict[str, Any], task: dict[str, Any]
+) -> tuple[list[dict[str, Any]], str, list[str], dict[str, Any]]:
+    arguments = json.dumps({"text": case["user"], "id": task["id"]}, ensure_ascii=False)
+    output = {"id": task["id"], "event": "answered", "accepted": True}
+    call = call_record("steer_task", arguments, output, by="gate")
+    final = ANSWER_PHRASE
+    return [call], final, [], {"final": final, "texts": []}
+
+
+async def explain_turn(
+    model: openai.LLM, case: dict[str, Any], task: dict[str, Any]
+) -> tuple[list[dict[str, Any]], str, list[str], dict[str, Any]]:
+    question = str(task["question"].get("question") or "")
+    choices = [str(choice) for choice in task["question"].get("choices") or []]
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(
+        role="system",
+        content=question_ask_prompt(
+            clip(task["text"], APPROVAL_LIMIT), question, choices
+        ),
+    )
+    ctx.add_message(role="user", content=case["user"])
+    result = await run_chat(model, ctx, [])
+    kept, tail = cut_ids(result.text)
+    kept += finish_ids(tail)
+    text = kept.strip() or QUESTION_UNKNOWN
+    final = f"{text} {question_again(question, choices)}"
+    return [], final, [text], {"final": final, "texts": [result.text]}
+
+
 async def run_case(
     case: dict[str, Any],
     *,
@@ -782,6 +872,7 @@ async def run_case(
     instructions: str,
     client: httpx.AsyncClient,
     threshold: float,
+    answer_threshold: float,
 ) -> dict[str, Any]:
     record: dict[str, Any] = {
         "id": case["id"],
@@ -793,29 +884,56 @@ async def run_case(
         "route": None,
     }
     decision: Decision | None = None
+    path: str | None = None
     if is_event(case):
         calls, final, texts, raw = await event_turn(model, tools, instructions, case)
     else:
-        if mode == "gate":
-            result = await ask_gate(client, case)
-            decision = decide(
-                result,
-                threshold,
-                answering=answering(case),
+        task = asked_task(case) if mode == "gate" else None
+        if task is not None:
+            question = str(task["question"].get("question") or "")
+            choices = [str(choice) for choice in task["question"].get("choices") or []]
+            answer = await ask_gate(
+                client, answer_last(question, choices), case["user"], "answer"
             )
-            record["route"] = decision
-            record["gate_ms"] = result.ms
-            if isinstance(result, Sorted):
-                record["route_answer"] = result.route
-                record["route_confidence"] = result.route_confidence
+            record["answer_ms"] = answer.ms
+            if isinstance(answer, Sorted):
+                record["answer"] = answer.answer
+                record["answer_confidence"] = answer.answer_confidence
+                if (
+                    answer.answer in ("answer", "ask")
+                    and answer.answer_confidence >= answer_threshold
+                ):
+                    path = answer.answer
             else:
-                record["gate_failure"] = result.reason
-        if decision == "work":
-            calls, final, texts, raw = gate_turn(case)
+                record["answer_failure"] = answer.reason
+        record["path"] = path
+        if path == "answer":
+            assert task is not None
+            calls, final, texts, raw = answer_turn(case, task)
+        elif path == "ask":
+            assert task is not None
+            calls, final, texts, raw = await explain_turn(model, case, task)
         else:
-            calls, final, texts, raw = await model_turn(
-                model, tools, instructions, case
-            )
+            if mode == "gate":
+                result = await ask_gate(client, agent_last(case), case["user"], "plain")
+                decision = decide(
+                    result,
+                    threshold,
+                    answering=answering(case),
+                )
+                record["route"] = decision
+                record["gate_ms"] = result.ms
+                if isinstance(result, Sorted):
+                    record["route_answer"] = result.route
+                    record["route_confidence"] = result.route_confidence
+                else:
+                    record["gate_failure"] = result.reason
+            if decision == "work":
+                calls, final, texts, raw = gate_turn(case)
+            else:
+                calls, final, texts, raw = await model_turn(
+                    model, tools, instructions, case
+                )
     unguarded = score(case, calls, raw["final"], raw["texts"])
     record.update(
         calls=calls,
@@ -834,6 +952,11 @@ async def run(args: argparse.Namespace) -> int:
         args.threshold
         if args.threshold is not None
         else DecisionConfig().route_threshold
+    )
+    answer_threshold = (
+        args.answer_threshold
+        if args.answer_threshold is not None
+        else DecisionConfig().answer_threshold
     )
     loader = InstructionLoader(INSTRUCTIONS)
     instructions = loader.load()
@@ -863,12 +986,14 @@ async def run(args: argparse.Namespace) -> int:
                     instructions=text,
                     client=client,
                     threshold=threshold,
+                    answer_threshold=answer_threshold,
                 )
                 records.append(record)
                 status = "PASS" if record["score"]["pass"] else "FAIL"
                 names = [call["name"] for call in record["calls"]]
                 print(
                     f"{status} {case['id']} {case['cat']} route={record['route']} "
+                    f"path={record.get('path')} "
                     f"calls={names} final={(record['final'] or '')[:70]!r}",
                     flush=True,
                 )
@@ -879,12 +1004,15 @@ async def run(args: argparse.Namespace) -> int:
         "mode": args.mode,
         "date": date.today().isoformat(),
         "threshold": threshold,
+        "answer_threshold": answer_threshold,
         "summary": found,
         "records": records,
     }
     path = write_json(f"agent_ru_{args.mode}", report)
     print(f"written {path}", flush=True)
-    if args.mode == "gate" and (not found["s1"] or not found["s4"]):
+    if args.mode == "gate" and (
+        not found["s1"] or not found["s4"] or found["answers_without_gate"] != 0
+    ):
         return 1
     return 0
 
@@ -896,6 +1024,7 @@ def main() -> int:
     parser.add_argument("--mode", choices=("model", "gate"), default="gate")
     parser.add_argument("--only", default="")
     parser.add_argument("--threshold", type=float, default=None)
+    parser.add_argument("--answer-threshold", type=float, default=None)
     args = parser.parse_args()
     return asyncio.run(run(args))
 

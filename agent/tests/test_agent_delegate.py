@@ -6,7 +6,7 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any, Literal, cast
+from typing import Any, Literal, Self, cast
 
 import pytest
 from livekit.agents import RunContext, StopResponse, ToolError, llm, stt
@@ -24,6 +24,7 @@ from voca.conversation import agent as agent_module
 from voca.conversation.agent import (
     EVENT_PROMPT,
     EVENT_SILENCE_S,
+    QUESTION_KEY,
     QUESTION_PROMPT,
     SPEECH_LIMIT,
     UNHEARD_RETRY_S,
@@ -38,7 +39,12 @@ from voca.conversation.agent import (
 )
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
-from voca.conversation.route import ANSWER_PHRASE, FAILED_PHRASE, PHRASES
+from voca.conversation.route import (
+    ANSWER_PHRASE,
+    FAILED_PHRASE,
+    PHRASES,
+    QUESTION_UNKNOWN,
+)
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import Answer, Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
@@ -303,6 +309,43 @@ class FakeHandle:
         self.events.append(("playout", self.text))
 
 
+class FakeChat:
+    def __init__(self, reply: str, error: Exception | None) -> None:
+        self.reply = reply
+        self.error = error
+
+    async def __aenter__(self) -> Self:
+        if self.error is not None:
+            raise self.error
+        return self
+
+    async def __aexit__(self, *args: object) -> None:
+        return None
+
+    def __aiter__(self) -> AsyncIterator[llm.ChatChunk]:
+        return self.chunks()
+
+    async def chunks(self) -> AsyncIterator[llm.ChatChunk]:
+        for part in self.reply.split(" "):
+            yield llm.ChatChunk(
+                id="c", delta=llm.ChoiceDelta(role="assistant", content=part + " ")
+            )
+
+
+class FakeLLM(llm.LLM):
+    def __init__(
+        self, reply: str = "Hermes не пояснил причину.", error: Exception | None = None
+    ) -> None:
+        super().__init__()
+        self.reply = reply
+        self.error = error
+        self.seen: list[llm.ChatContext] = []
+
+    def chat(self, *, chat_ctx: llm.ChatContext, **kwargs: Any) -> Any:
+        self.seen.append(chat_ctx)
+        return FakeChat(self.reply, self.error)
+
+
 class FakeSession:
     def __init__(
         self,
@@ -325,6 +368,7 @@ class FakeSession:
         self.replies: list[tuple[str, Any, bool]] = []
         self.current_speech: Any = None
         self.idles = 0
+        self.llm: Any = FakeLLM()
 
     def say(
         self, text: str, *, allow_interruptions: bool, add_to_chat_ctx: bool
@@ -1710,12 +1754,14 @@ class RouteSorter:
     def __init__(self, script: dict[str, Sorted | DecisionFailure]) -> None:
         self.script = script
         self.seen: list[tuple[str, Ask]] = []
+        self.states: list[dict[str, str]] = []
 
     async def sort(
         self, state: dict[str, str], ask: Ask = "plain"
     ) -> Sorted | DecisionFailure:
         text = state["фраза пользователя"]
         self.seen.append((text, ask))
+        self.states.append(state)
         return self.script.get(text, DecisionFailure("connection", 300))
 
 
@@ -2124,6 +2170,90 @@ def test_question_spoken_once(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
+def test_spoken_question_recorded(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        task = asking("a1")
+        await ask(stand, task)
+        session = FakeSession(agent=stand.agent)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert stand.agent.last_question == ("a1", "p1")
+        [item] = [
+            item
+            for item in stand.agent.chat_ctx.items
+            if item.type == "message" and item.role == "assistant"
+        ]
+        assert stand.agent.question_item == item.id
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_question_reminded_once_after_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Который час?": answered("other")})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.agent = stand.agent
+        task = asking("a1")
+        event = await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert not await route_turn(stand.agent, said("Который час?"))
+        await until(lambda: len(session.replies) == 2)
+        assert session.replies[1][0] == question_prompt(
+            notification_view(event, task, NOW)
+        )
+        [row] = [
+            row
+            for row in (
+                json.loads(line)
+                for line in stand.events.read_text(encoding="utf-8").splitlines()
+            )
+            if row["kind"] == "question_reminded"
+        ]
+        assert (row["id"], row["request_id"]) == ("a1", "p1")
+        await settle()
+        assert not await route_turn(stand.agent, said("Который час?"))
+        await settle()
+        assert len(session.replies) == 2
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_question_not_reminded_after_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Синий": answered()})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.agent = stand.agent
+        task = asking("a1")
+        await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert await route_turn(stand.agent, said("Синий"))
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий")]
+        stand.agent.on_task_change(task)
+        await settle()
+        assert len(session.replies) == 1
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
 def test_reopened_question_spoken_again(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
@@ -2221,7 +2351,10 @@ def test_answered_question_skipped(tmp_path: Path) -> None:
         stand = Stand(tmp_path)
         task = asking("a")
         await ask(stand, task)
-        await stand.agent.steer_task("синий")
+        assert stand.agent.delegation is not None
+        answered = await stand.agent.delegation.steer("a", "синий")
+        assert answered is not None
+        stand.agent.replied_questions.add(str(answered.get("request_id")))
         session = FakeSession()
         stand.start(session)
         stand.agent.on_task_change(task)
@@ -2305,16 +2438,32 @@ def answer_stand(
     return stand, session, steered, archived
 
 
-def test_short_choice_answer_goes_to_clarify(
+async def hear(stand: Stand, task: Task) -> Task:
+    stand.put(task)
+    ctx = stand.agent.chat_ctx.copy()
+    item = ctx.add_message(role="assistant", content="Hermes спрашивает о цвете.")
+    await stand.agent.update_chat_ctx(ctx)
+    stand.agent.last_question = (
+        task.tool_call_id,
+        str((task.question or {}).get("request_id")),
+    )
+    stand.agent.question_item = item.id
+    return task
+
+
+def test_answer_goes_to_clarify(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
         sorter = RouteSorter({"Синий.": answered()})
         stand, session, steered, archived = answer_stand(tmp_path, monkeypatch, sorter)
-        stand.put(asking("a1"))
+        await hear(stand, asking("a1"))
         message = said("Синий.")
         assert await route_turn(stand.agent, message)
         assert sorter.seen == [("Синий.", "plain"), ("Синий.", "answer")]
+        assert sorter.states[1]["последняя фраза агента"] == (
+            "Какой цвет выбрать: красный или синий? Варианты: красный, синий."
+        )
         [row] = [row for row in sorter_rows(stand) if row["ask"] == "answer"]
         assert (row["answer"], row["answer_confidence"]) == ("answer", 0.9)
         assert steered == [("a1", "Синий.")]
@@ -2359,18 +2508,96 @@ def sorter_rows(stand: Stand) -> list[dict[str, Any]]:
     return [row for row in found if row["kind"] == "sorter"]
 
 
-def test_question_like_reply_goes_to_model(
+def test_free_answer_goes_to_clarify(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        sorter = RouteSorter({"Почему синий?": answered("other")})
+        sorter = RouteSorter({"Давай зелёный": answered()})
         stand, session, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
-        stand.put(asking("a1"))
-        assert not await route_turn(stand.agent, said("Почему синий?"))
+        await hear(stand, asking("a1"))
+        assert await route_turn(stand.agent, said("Давай зелёный"))
+        assert steered == [("a1", "Давай зелёный")]
+        assert stand.backend.clarified == [("run_a1", "p1", "Давай зелёный")]
+        assert session.calls == [(ANSWER_PHRASE, True, False)]
+
+    asyncio.run(main())
+
+
+def test_long_reply_asks_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Удали его, а потом прогони тесты"
+
+    async def main() -> None:
+        sorter = RouteSorter({text: answered()})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        assert await route_turn(stand.agent, said(text))
+        assert (text, "answer") in sorter.seen
+        assert stand.backend.clarified == [("run_a1", "p1", text)]
+
+    asyncio.run(main())
+
+
+AGAIN = (
+    "Hermes спрашивает: Какой цвет выбрать: красный или синий? "
+    "Варианты: красный, синий."
+)
+
+
+def test_question_about_question_explained(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Почему синий?": answered("ask")})
+        stand, session, steered, archived = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        message = said("Почему синий?")
+        assert await route_turn(stand.agent, message)
         assert ("Почему синий?", "answer") in sorter.seen
         assert steered == []
         assert stand.backend.clarified == []
-        assert session.calls == []
+        spoken = f"Hermes не пояснил причину. {AGAIN}"
+        assert session.calls == [(spoken, True, False)]
+        assert stand.repo.tasks["a1"].status == TaskStatus.WAITING_ANSWER
+        [row] = routed_rows(stand)
+        assert (row["action"], row["id"], row["text"]) == (
+            "explained",
+            "a1",
+            "Почему синий?",
+        )
+        user, reply = archived
+        assert user is message
+        assert isinstance(reply, llm.ChatMessage)
+        assert reply.role == "assistant"
+        assert reply.text_content == spoken
+        assert stand.agent.question_item == reply.id
+        ids = {item.id for item in stand.agent.chat_ctx.items}
+        assert {message.id, reply.id} <= ids
+        [ctx] = session.llm.seen
+        system = ctx.items[0]
+        assert isinstance(system, llm.ChatMessage)
+        assert system.role == "system"
+        assert (system.text_content or "").startswith(
+            "Hermes, выполняя поручение пользователя"
+        )
+
+    asyncio.run(main())
+
+
+def test_question_explain_failure_says_unknown(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Почему синий?": answered("ask")})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.llm = FakeLLM(error=RuntimeError("down"))
+        await hear(stand, asking("a1"))
+        assert await route_turn(stand.agent, said("Почему синий?"))
+        [(spoken, _, _)] = session.calls
+        assert spoken.startswith(QUESTION_UNKNOWN)
+        assert spoken.endswith(AGAIN)
+        assert stand.backend.clarified == []
 
     asyncio.run(main())
 
@@ -2381,7 +2608,7 @@ def test_answer_gate_failure_goes_to_model(
     async def main() -> None:
         sorter = RouteSorter({"Синий.": DecisionFailure("timeout", 300)})
         stand, session, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
-        stand.put(asking("a1"))
+        await hear(stand, asking("a1"))
         assert not await route_turn(stand.agent, said("Синий."))
         assert ("Синий.", "answer") in sorter.seen
         assert steered == []
@@ -2397,7 +2624,7 @@ def test_answer_below_threshold_goes_to_model(
     async def main() -> None:
         sorter = RouteSorter({"Синий.": answered("answer", 0.3)})
         stand, session, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
-        stand.put(asking("a1"))
+        await hear(stand, asking("a1"))
         assert not await route_turn(stand.agent, said("Синий."))
         assert steered == []
         assert stand.backend.clarified == []
@@ -2411,7 +2638,7 @@ def test_answer_without_gate_goes_to_model(
 ) -> None:
     async def main() -> None:
         stand, session, steered, _ = answer_stand(tmp_path, monkeypatch)
-        stand.put(asking("a1"))
+        await hear(stand, asking("a1"))
         assert not await route_turn(stand.agent, said("Синий."))
         assert steered == []
         assert stand.backend.clarified == []
@@ -2420,30 +2647,113 @@ def test_answer_without_gate_goes_to_model(
     asyncio.run(main())
 
 
-def test_unmatched_answer_goes_to_model(
+def test_other_reply_goes_to_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch)
-        stand.put(asking("a1"))
+        sorter = RouteSorter({"Как дела?": answered("other")})
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
         assert not await route_turn(stand.agent, said("Как дела?"))
+        assert ("Как дела?", "answer") in sorter.seen
         assert steered == []
+        assert stand.backend.clarified == []
         assert session.calls == []
 
     asyncio.run(main())
 
 
-def test_answer_with_two_waiting_goes_to_model(
+def test_answer_goes_to_last_spoken_question(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     async def main() -> None:
-        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch)
+        sorter = RouteSorter({"Синий": answered()})
+        stand, _, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
         stand.put(asking("a1"))
-        stand.put(asking("b1", created_at=2.0))
+        await hear(stand, asking("b1", created_at=2.0))
+        assert await route_turn(stand.agent, said("Синий"))
+        assert steered == [("b1", "Синий")]
+        assert stand.backend.clarified == [("run_b1", "p1", "Синий")]
+
+    asyncio.run(main())
+
+
+def test_unspoken_question_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Синий": answered()})
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        stand.put(asking("a1"))
         assert not await route_turn(stand.agent, said("Синий"))
+        assert ("Синий", "answer") not in sorter.seen
         assert steered == []
         assert stand.backend.clarified == []
         assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_reply_after_model_turn_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter(
+            {"Который час?": answered("other"), "Да": answered("answer", 0.95)}
+        )
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        assert not await route_turn(stand.agent, said("Который час?"))
+        ctx = stand.agent.chat_ctx.copy()
+        ctx.add_message(role="assistant", content="Сейчас 15:00. Поставить будильник?")
+        await stand.agent.update_chat_ctx(ctx)
+        assert not await route_turn(stand.agent, said("Да"))
+        assert ("Да", "answer") not in sorter.seen
+        assert steered == []
+        assert stand.backend.clarified == []
+        assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_reply_after_code_phrase_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Да": answered("answer", 0.95)})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        stand.agent.say_filler(cast(AgentSession[Any], session), "time", "Секунду.")
+        assert not await route_turn(stand.agent, said("Да"))
+        assert ("Да", "answer") not in sorter.seen
+        assert stand.backend.clarified == []
+
+    asyncio.run(main())
+
+
+def test_reminder_needs_free_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Который час?": answered("other")})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        stand.agent.asked[7] = ("a1", "p1")
+        stand.agent.queued.add(f"{QUESTION_KEY}7")
+        assert not await route_turn(stand.agent, said("Который час?"))
+        assert stand.agent.reminded == set()
+        assert not [
+            row
+            for row in (
+                json.loads(line)
+                for line in stand.events.read_text(encoding="utf-8").splitlines()
+            )
+            if row["kind"] == "question_reminded"
+        ]
+        stand.agent.queued.clear()
+        assert not await route_turn(stand.agent, said("Который час?"))
+        assert stand.agent.reminded == {"p1"}
+        assert f"{QUESTION_KEY}7" in stand.agent.queued
 
     asyncio.run(main())
 
@@ -2454,7 +2764,7 @@ def test_failed_answer_goes_to_model(
     async def main() -> None:
         sorter = RouteSorter({"Синий": answered()})
         stand, session, steered, archived = answer_stand(tmp_path, monkeypatch, sorter)
-        stand.put(asking("a1"))
+        await hear(stand, asking("a1"))
         stand.backend.clarify_error = NotSteerable("409")
         assert not await route_turn(stand.agent, said("Синий"))
         assert steered == [("a1", "Синий")]
@@ -2485,11 +2795,60 @@ def test_answered_turn_skips_route_ask(
             },
         )
         stand.agent.answer_threshold = DecisionConfig().answer_threshold
-        stand.put(asking("a1"))
+        await hear(stand, asking("a1"))
         assert await route_turn(stand.agent, said("Синий"))
         assert all(ask != "route" for _, ask in sorter.seen)
         assert stand.backend.clarified == [("run_a1", "p1", "Синий")]
         assert session.calls == [(ANSWER_PHRASE, True, False)]
         assert [row["action"] for row in routed_rows(stand)] == ["answered"]
+
+    asyncio.run(main())
+
+
+def test_noise_kept_while_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    noise = Sorted("noise", 0.9, 30, answer="answer", answer_confidence=0.9)
+
+    async def main() -> None:
+        sorter = RouteSorter({"Второй.": noise})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        assert await route_turn(stand.agent, said("Второй."))
+        assert ("Второй.", "answer") in sorter.seen
+        assert stand.backend.clarified == [("run_a1", "p1", "Второй.")]
+
+    asyncio.run(main())
+
+
+def test_noise_not_answer_dropped_while_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    noise = Sorted("noise", 0.9, 30)
+
+    async def main() -> None:
+        sorter = RouteSorter({"Угу.": noise})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        stand.agent.asked[7] = ("a1", "p1")
+        assert await route_turn(stand.agent, said("Угу."))
+        assert ("Угу.", "answer") in sorter.seen
+        assert stand.backend.clarified == []
+        assert stand.agent.reminded == set()
+        assert stand.agent.queued == set()
+
+    asyncio.run(main())
+
+
+def test_noise_dropped_without_waiting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    noise = Sorted("noise", 0.9, 30)
+
+    async def main() -> None:
+        sorter = RouteSorter({"Второй.": noise})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        assert await route_turn(stand.agent, said("Второй."))
+        assert sorter.seen == [("Второй.", "plain")]
 
     asyncio.run(main())

@@ -357,11 +357,15 @@ class DelegationService:
             assert task.run_id is not None
             await self.backend.clarify(task.run_id, task.question, text)
             return task.question
+        await self.steer_running(key, text)
+        return None
+
+    async def steer_running(self, key: str, text: str) -> None:
+        task = await self._get(key)
         if task.status != TaskStatus.RUNNING:
             raise NotSteerable(key)
         assert task.run_id is not None
         await self.backend.steer(task.run_id, text)
-        return None
 
     async def mark_delivered(self, key: str) -> Task:
         task = await self._get(key)
