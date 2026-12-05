@@ -174,10 +174,11 @@ exit = "просит закончить с запросами и вернуть�
 other = "говорит о другом и не отвечает на запрос"
 
 [decision.sorter_route_criteria]
-# Exactly these three; work gives the reply to Hermes, quick and talk go to the main model.
-work = "поручить Hermes или агенту новую долгую работу, запустить агента"
+# Exactly these four; work gives the reply to Hermes, quick, talk and steer go to the main model.
+work = "поручить Hermes или агенту новую долгую работу (код, репозитории, PR, зависимости, переводы, проверки на серверах), запустить агента"
 quick = "быстрое действие самому или вопрос об уже запущенном поручении"
 talk = "просто ответить словами"
+steer = "поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»"
 
 [decision.sorter_answer_criteria]
 # Exactly these two; answer sends the reply to Hermes.

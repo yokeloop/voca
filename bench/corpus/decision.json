@@ -2969,7 +2969,8 @@
       "requests": [],
       "phrase": "Как там агент?",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l1"
     },
@@ -2979,7 +2980,8 @@
       "requests": [],
       "phrase": "Что сейчас делает агент с тестами?",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l2"
     },
@@ -2989,7 +2991,8 @@
       "requests": [],
       "phrase": "Скажи ему, чтобы не трогал файл config.py",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l3"
     },
@@ -2999,7 +3002,8 @@
       "requests": [],
       "phrase": "Останови его",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l4"
     },
@@ -3009,7 +3013,8 @@
       "requests": [],
       "phrase": "Отмени, больше не надо",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l5"
     },
@@ -3019,7 +3024,8 @@
       "requests": [],
       "phrase": "А ещё пусть потом прогонит линтер",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l6"
     },
@@ -3029,7 +3035,8 @@
       "requests": [],
       "phrase": "Останови исследование",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l7"
     },
@@ -3039,7 +3046,8 @@
       "requests": [],
       "phrase": "Какие агенты сейчас работают?",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l8"
     },
@@ -3049,7 +3057,8 @@
       "requests": [],
       "phrase": "Передай тому, что с тестами: начни с test_agent.py",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l9"
     },
@@ -3120,7 +3129,8 @@
       "requests": [],
       "phrase": "Скажи агенту, чтобы добавил тесты на парсер",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru x2"
     },
@@ -3280,7 +3290,8 @@
       "requests": [],
       "phrase": "Поручи ему ещё прогнать линтер.",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-75: явное поручение"
     },
@@ -3290,7 +3301,8 @@
       "requests": [],
       "phrase": "Попроси его тоже обновить README.",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-75: явное поручение"
     },
@@ -3300,7 +3312,8 @@
       "requests": [],
       "phrase": "Попроси Хермеса ещё проверить логи.",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-75: явное поручение"
     },

@@ -35,6 +35,12 @@ def test_decide_failure_none() -> None:
     assert decide(None, 0.6) is None
 
 
+def test_decide_steer_is_none() -> None:
+    steer = Sorted("reply", 0.9, 30, route="steer", route_confidence=0.9)
+    assert decide(steer, 0.6) is None
+    assert decide(steer, 0.6, answering=True) is None
+
+
 def test_decide_work_while_running_is_work() -> None:
     assert decide(WORK, 0.6) == "work"
 

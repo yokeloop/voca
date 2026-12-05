@@ -36,7 +36,12 @@ SORTER = SorterPrompt(
 ROUTE = {
     "type": "choice",
     "instructions": "Что нужно сделать?",
-    "criteria": {"work": "путь work", "quick": "путь quick", "talk": "путь talk"},
+    "criteria": {
+        "work": "путь work",
+        "quick": "путь quick",
+        "talk": "путь talk",
+        "steer": "путь steer",
+    },
 }
 NOISE = Sorted("noise", 0.9, 30)
 REPLY = Sorted("reply", 0.9, 30)
