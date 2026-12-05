@@ -1747,13 +1747,15 @@ class VocaAgent(Agent):
             handle = self._say_code(session, spoken)
         except RuntimeError:
             return
+        own = self.code_said
         await handle.wait_for_playout()
-        if handle.interrupted:
+        if handle.interrupted or own is None or self.code_said != own:
             return
         said = llm.ChatMessage(
             role="assistant",
             content=[spoken],
             extra={QUESTION_MARK: [key, request_id]},
+            created_at=own[1],
         )
         ctx = self.chat_ctx.copy()
         ctx.insert(said)

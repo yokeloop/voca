@@ -2238,6 +2238,40 @@ def test_question_reminded_once_after_other(
     asyncio.run(main())
 
 
+def test_code_phrase_during_reminder_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter(
+            {"Который час?": answered("other"), "Да": answered("answer", 0.95)}
+        )
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.agent = stand.agent
+        task = asking("a1")
+        await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        gate = asyncio.Event()
+        session.gates = [gate]
+        assert not await route_turn(stand.agent, said("Который час?"))
+        await until(lambda: (AGAIN, True, False) in session.calls)
+        stand.agent._say_code(
+            cast(AgentSession[Any], session), "Hermes просит разрешения."
+        )
+        gate.set()
+        await settle()
+        assert reminded_rows(stand) == []
+        assert not await route_turn(stand.agent, said("Да"))
+        assert ("Да", "answer") not in sorter.seen
+        assert stand.backend.clarified == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
 def test_reminder_waits_for_turn_reply(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
