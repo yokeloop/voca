@@ -25,6 +25,7 @@ from voca.conversation.agent import (
     EVENT_PROMPT,
     EVENT_SILENCE_S,
     QUESTION_KEY,
+    QUESTION_MARK,
     QUESTION_PROMPT,
     SPEECH_LIMIT,
     UNHEARD_RETRY_S,
@@ -2187,7 +2188,7 @@ def test_spoken_question_recorded(tmp_path: Path) -> None:
             for item in stand.agent.chat_ctx.items
             if item.type == "message" and item.role == "assistant"
         ]
-        assert stand.agent.question_item == item.id
+        assert item.extra[QUESTION_MARK] == ["a1", "p1"]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
@@ -2441,13 +2442,14 @@ def answer_stand(
 async def hear(stand: Stand, task: Task) -> Task:
     stand.put(task)
     ctx = stand.agent.chat_ctx.copy()
-    item = ctx.add_message(role="assistant", content="Hermes спрашивает о цвете.")
-    await stand.agent.update_chat_ctx(ctx)
-    stand.agent.last_question = (
-        task.tool_call_id,
-        str((task.question or {}).get("request_id")),
+    request_id = str((task.question or {}).get("request_id"))
+    ctx.add_message(
+        role="assistant",
+        content="Hermes спрашивает о цвете.",
+        extra={QUESTION_MARK: [task.tool_call_id, request_id]},
     )
-    stand.agent.question_item = item.id
+    await stand.agent.update_chat_ctx(ctx)
+    stand.agent.last_question = (task.tool_call_id, request_id)
     return task
 
 
@@ -2571,7 +2573,7 @@ def test_question_about_question_explained(
         assert isinstance(reply, llm.ChatMessage)
         assert reply.role == "assistant"
         assert reply.text_content == spoken
-        assert stand.agent.question_item == reply.id
+        assert reply.extra[QUESTION_MARK] == ["a1", "p1"]
         ids = {item.id for item in stand.agent.chat_ctx.items}
         assert {message.id, reply.id} <= ids
         [ctx] = session.llm.seen
@@ -2726,6 +2728,108 @@ def test_reply_after_code_phrase_not_answered(
         stand.agent.say_filler(cast(AgentSession[Any], session), "time", "Секунду.")
         assert not await route_turn(stand.agent, said("Да"))
         assert ("Да", "answer") not in sorter.seen
+        assert stand.backend.clarified == []
+
+    asyncio.run(main())
+
+
+def test_reply_after_refusal_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Да": answered("answer", 0.95)})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        stand.agent.on_component_error("llm")
+        assert not await route_turn(stand.agent, said("Да"))
+        assert ("Да", "answer") not in sorter.seen
+        assert stand.backend.clarified == []
+
+    asyncio.run(main())
+
+
+async def stand_sequence(
+    stand: Stand, sorter: RouteSorter, session: FakeSession
+) -> None:
+    session.agent = stand.agent
+    task = asking("a1")
+    await ask(stand, task)
+    stand.start(session)
+    stand.agent.on_task_change(task)
+    stand.open()
+    await until(lambda: len(session.replies) == 1)
+    await settle()
+    assert await route_turn(stand.agent, said("Почему синий?"))
+    assert not await route_turn(stand.agent, said("Который час?"))
+    stand.agent.on_component_error("llm")
+    await until(lambda: len(session.replies) == 2)
+    await settle()
+    assert ("Почему синий?", "answer") in sorter.seen
+    assert ("Который час?", "answer") in sorter.seen
+
+
+STAND_SCRIPT: dict[str, Sorted | DecisionFailure] = {
+    "Почему синий?": answered("ask", 0.788),
+    "Который час?": answered("other", 0.616),
+    "Синий.": answered("answer", 0.95),
+}
+
+
+def test_answer_after_reminder_and_refusal(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter(STAND_SCRIPT)
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await stand_sequence(stand, sorter, session)
+        assert await route_turn(stand.agent, said("Синий."))
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий.")]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_answer_after_reconnect(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter(STAND_SCRIPT)
+        stand, session, _, _ = answer_stand(tmp_path / "old", monkeypatch, sorter)
+        await stand_sequence(stand, sorter, session)
+        await stand.agent.stop_delegation()
+        restored = llm.ChatContext.from_dict(
+            stand.agent.chat_ctx.to_dict(
+                exclude_function_call=False,
+                exclude_timestamp=False,
+                exclude_config_update=True,
+            )
+        )
+        again = Stand(tmp_path / "new", chat_ctx=restored)
+        again.repo = stand.repo
+        again.backend = stand.backend
+        again.service.repo = stand.repo
+        again.service.backend = stand.backend
+        again.agent.sorter = sorter
+        again.agent.answer_threshold = DecisionConfig().answer_threshold
+        assert again.agent.last_question is None
+        assert await route_turn(again.agent, said("Синий."))
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий.")]
+
+    asyncio.run(main())
+
+
+def test_reconnect_after_other_reply_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Да": answered("answer", 0.95)})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        ctx = stand.agent.chat_ctx.copy()
+        ctx.add_message(role="assistant", content="Сейчас 15:00. Поставить будильник?")
+        await stand.agent.update_chat_ctx(ctx)
+        stand.agent.last_question = None
+        assert not await route_turn(stand.agent, said("Да"))
         assert stand.backend.clarified == []
 
     asyncio.run(main())
