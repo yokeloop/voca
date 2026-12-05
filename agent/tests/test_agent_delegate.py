@@ -2811,6 +2811,8 @@ def test_answer_after_reconnect(
         again.service.backend = stand.backend
         again.agent.sorter = sorter
         again.agent.answer_threshold = DecisionConfig().answer_threshold
+        again.agent._chat_ctx.insert(llm.AgentConfigUpdate(instructions="Агент."))
+        assert again.agent.chat_ctx.items[-1].type == "agent_config_update"
         assert again.agent.last_question is None
         assert await route_turn(again.agent, said("Синий."))
         assert stand.backend.clarified == [("run_a1", "p1", "Синий.")]
@@ -2878,6 +2880,23 @@ def test_reply_after_function_call_not_answered(
         assert not await route_turn(stand.agent, said("Да"))
         assert ("Да", "answer") not in sorter.seen
         assert stand.backend.clarified == []
+
+    asyncio.run(main())
+
+
+def test_answer_after_config_update(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Синий": answered()})
+        stand, _, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        await hear(stand, asking("a1"))
+        ctx = stand.agent.chat_ctx.copy()
+        ctx.insert(llm.AgentConfigUpdate(instructions="Агент."))
+        await stand.agent.update_chat_ctx(ctx)
+        assert stand.agent.chat_ctx.items[-1].type == "agent_config_update"
+        assert await route_turn(stand.agent, said("Синий"))
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий")]
 
     asyncio.run(main())
 

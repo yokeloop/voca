@@ -1672,10 +1672,10 @@ class VocaAgent(Agent):
 
     def _live_question(self) -> tuple[str, str] | None:
         for item in reversed(self.chat_ctx.items):
-            if item.type == "message" and item.role == "user":
-                continue
-            if item.type != "message" or item.role != "assistant":
+            if item.type in ("function_call", "function_call_output"):
                 return None
+            if item.type != "message" or item.role != "assistant":
+                continue
             if self.code_said is not None and self.code_said[1] > item.created_at:
                 return None
             mark = item.extra.get(QUESTION_MARK)
