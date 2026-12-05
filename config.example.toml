@@ -154,7 +154,7 @@ answer_threshold = 0.7
 # The lower edge of the band where an answer of the answer question is checked by a side call of the main model
 # (the question, the choices and the reply, no tools, 8 s): answer goes to Hermes, ask is explained, anything else
 # is other.
-answer_check_low = 0.4
+answer_check_low = 0.3
 
 [decision.sorter_criteria]
 # Exactly these two; noise is dropped, reply makes a turn.

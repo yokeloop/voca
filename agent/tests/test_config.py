@@ -336,7 +336,7 @@ def test_answer_criteria_must_be_complete(
     assert prompt.answer_instructions == decision.sorter_answer_instructions
     assert prompt.answer_criteria == decision.sorter_answer_criteria
     assert list(decision.sorter_answer_criteria) == ["answer", "ask", "other"]
-    assert decision.answer_check_low == 0.4
+    assert decision.answer_check_low == 0.3
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
         Settings()

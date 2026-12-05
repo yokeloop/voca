@@ -178,7 +178,7 @@ class DecisionConfig(BaseModel):
         "что…», новая просьба: «поручи ему ещё…»",
     }
     answer_threshold: float = Field(default=0.7, gt=0, le=1)
-    answer_check_low: float = Field(default=0.4, gt=0, le=1)
+    answer_check_low: float = Field(default=0.3, gt=0, le=1)
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.59, gt=0, le=1)

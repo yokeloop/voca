@@ -198,7 +198,7 @@ a section) are no longer read.
   `answer_threshold` (0.7: the confidence of an `answer` answer needed to send
   the whole reply to Hermes in code, and of an `ask` answer needed to explain
   the question by a side call; below it the turn is ordinary),
-  `answer_check_low` (0.4, at most `answer_threshold`: from it up to the
+  `answer_check_low` (0.3, at most `answer_threshold`: from it up to the
   threshold an `answer` answer is checked by a side call of the main model,
   whose JSON choice decides); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
   0.59: the confidence of an `approve` or `deny` answer in the stream needed

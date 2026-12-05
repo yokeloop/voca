@@ -2911,7 +2911,7 @@ def test_check_only_in_band(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> 
         sorter = RouteSorter(
             {
                 "Синий": answered("answer", 0.9),
-                "Что-то": answered("answer", 0.3),
+                "Что-то": answered("answer", 0.25),
                 "Который час?": answered("other", 0.6),
             }
         )
