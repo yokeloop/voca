@@ -191,7 +191,7 @@ def test_route_cases_from_labels() -> None:
 def test_answer_cases_and_score() -> None:
     items = bench.calls("answer", CORPUS)
     ids = [item["id"] for item, _, _ in items]
-    assert ids == [f"d{number}" for number in range(253, 291)]
+    assert ids == [f"d{number}" for number in range(253, 309)]
     item, state, questions = items[0]
     assert state["последняя фраза агента"] == (
         "Какой цвет выбрать: красный или синий? Варианты: красный, синий."
