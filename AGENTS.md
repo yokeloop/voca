@@ -204,11 +204,12 @@ a section) are no longer read.
   fails while the agent speaks, a reply with fewer words and no keep word is
   dropped). Empty texts and a missing or an unknown criterion are refused.
   The keys removed in VOCA-61 — `sorter_relation_instructions`,
-  `sorter_relation_criteria`, `sorter_answer_instructions`,
-  `sorter_answer_criteria`, `sorter_target_instructions`,
+  `sorter_relation_criteria`, `sorter_target_instructions`,
   `sorter_target_request`, `sorter_target_unclear`, `threshold_deny` and
   `clarify_limit` — are unknown keys now: a config that still has them is
-  refused until they are deleted. The question texts live
+  refused until they are deleted; VOCA-75 reintroduced
+  `sorter_answer_instructions` and `sorter_answer_criteria` for the `answer`
+  question. The question texts live
   here; the phrases of the notification stream and the one-turn record about
   results the agent gives the main model are code constants. The model file is not here: `VOCA_DECISION_MODEL` for
   `scripts/decision.sh`.
