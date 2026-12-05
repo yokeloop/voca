@@ -525,6 +525,7 @@ class VocaAgent(Agent):
         self.replied_questions: set[str] = set()
         self.asked: dict[int, tuple[str, str]] = {}
         self.last_question: tuple[str, str] | None = None
+        self.reminded: set[str] = set()
         self.timers: set[int] = set()
         self.pressed: dict[str, str] = {}
         self.thresholds = thresholds or Thresholds()
@@ -951,6 +952,7 @@ class VocaAgent(Agent):
             return False
         await handle.wait_for_playout()
         if handle.exception() is None and heard(handle):
+            self.last_question = (task.tool_call_id, event.request_id)
             return None
         if handle.exception() is not None:
             logging.getLogger("voca.tasks").warning(
@@ -1665,6 +1667,28 @@ class VocaAgent(Agent):
             await self._answer_hermes(task, new_message)
         elif choice == "ask":
             await self._explain_turn(task, new_message, question, choices)
+        self._remind_question(task)
+
+    def _remind_question(self, task: Task) -> None:
+        request_id = open_question(task)
+        if request_id is None or request_id in self.reminded:
+            return
+        self.reminded.add(request_id)
+        event_id = next(
+            (
+                key
+                for key, asked in self.asked.items()
+                if asked == (task.tool_call_id, request_id)
+            ),
+            None,
+        )
+        if event_id is not None:
+            self._put(f"{QUESTION_KEY}{event_id}")
+            self.log.write(
+                "question_reminded",
+                id=short_id(task.tool_call_id),
+                request_id=request_id,
+            )
 
     async def _answer_hermes(self, task: Task, new_message: llm.ChatMessage) -> None:
         assert self.delegation is not None

@@ -2169,6 +2169,84 @@ def test_question_spoken_once(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
+def test_spoken_question_recorded(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        task = asking("a1")
+        await ask(stand, task)
+        session = FakeSession(agent=stand.agent)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert stand.agent.last_question == ("a1", "p1")
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_question_reminded_once_after_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Который час?": answered("other")})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.agent = stand.agent
+        task = asking("a1")
+        event = await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert not await route_turn(stand.agent, said("Который час?"))
+        await until(lambda: len(session.replies) == 2)
+        assert session.replies[1][0] == question_prompt(
+            notification_view(event, task, NOW)
+        )
+        [row] = [
+            row
+            for row in (
+                json.loads(line)
+                for line in stand.events.read_text(encoding="utf-8").splitlines()
+            )
+            if row["kind"] == "question_reminded"
+        ]
+        assert (row["id"], row["request_id"]) == ("a1", "p1")
+        await settle()
+        assert not await route_turn(stand.agent, said("Который час?"))
+        await settle()
+        assert len(session.replies) == 2
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_question_not_reminded_after_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Синий": answered()})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.agent = stand.agent
+        task = asking("a1")
+        await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert await route_turn(stand.agent, said("Синий"))
+        assert stand.backend.clarified == [("run_a1", "p1", "Синий")]
+        stand.agent.on_task_change(task)
+        await settle()
+        assert len(session.replies) == 1
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
 def test_reopened_question_spoken_again(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
