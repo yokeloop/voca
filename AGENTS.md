@@ -195,7 +195,7 @@ a section) are no longer read.
   `sorter_answer_instructions` and `sorter_answer_criteria` (exactly `answer`,
   `ask`, `other`: asked for every reply while a task waits for an answer to a
   Hermes question, the question and its choices as the agent's last phrase),
-  `answer_threshold` (0.7: the confidence of an `answer` answer needed to send
+  `answer_threshold` (0.4: the confidence of an `answer` answer needed to send
   the whole reply to Hermes in code, and of an `ask` answer needed to explain
   the question by a side call; below it the turn is ordinary); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
   0.59: the confidence of an `approve` or `deny` answer in the stream needed

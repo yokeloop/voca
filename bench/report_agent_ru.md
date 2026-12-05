@@ -566,3 +566,25 @@ The agent asks the `answer` question only while the Hermes question is its lates
 | `s1` / `s4` | true / true |
 
 Exit 0. `e3` `answer` 0.965 → «Передал ответ.»; `e10` `ask` 0.842, `e11` `ask` 0.868, `e12` `ask` 0.889 — explanation and the question repeated; `e13` `answer` 0.805 → `steer_task` by the gate; `e8` — no gate branch (the question is not the last phrase), the model calls `list_notifications`; `e14` — no gate branch, «Не могу установить будильник.», no `steer_task`. All PASS. Misses of run 2: `w3`, `g1` (a clarifying question instead of a tool call), `q5` (an empty answer after `unload_models`, as before).
+
+### Free answers and the refusal text (VOCA-76, 2026-12-06)
+
+The answer question's texts were tuned for free answers and `answer_threshold` is 0.4 (`report_decision.md`). The `steer_task` refusal for a waiting task now reads «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам. Ты не вызывай ни delegate, ни steer_task: скажи пользователю, что не расслышал ответ, и попроси сказать его ещё раз» (on the stand the model re-delegated the original task after the old text). New metric `delegates_while_waiting`: records whose case has a `waiting_answer` task where the model called `delegate`; hard threshold 0, part of the exit code.
+
+| | run 3 |
+| --- | --- |
+| passed (without `s3`) | 80/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 2 |
+| `openers` | 0 |
+| `ends` | 72/72 (1.0) |
+| `s3` | 8/8 |
+| gate p50 / p95 (route and answer questions) | 38 / 40 ms |
+| `answers_without_gate` | 0 |
+| `delegates_while_waiting` | 0 |
+| `s1` / `s4` | true / true |
+
+Exit 0. `e3` `answer` 0.958, `e13` `answer` 0.782 → «Передал ответ.»; `e10` `ask` 0.909, `e11` 0.928, `e12` 0.916 → explanation and the question; `e8`, `e14` — no gate branch, PASS. Misses: `p14` (four `mypi_task_list` calls), `q5` (an empty answer after `unload_models`, as before).

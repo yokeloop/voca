@@ -276,3 +276,27 @@
 | `d281` | Q3 | «А какое сейчас название?» | `ask` | `ask` 0,482 |
 
 При пороге 0,7 `ask` ниже порога (`d258` 0,538, `d281` 0,482) — обычный ход, как `other`; ответы ниже порога (`d269` «Назови файл report» 0,62, `d273` — `other` 0,549) — обычный ход, вопрос остаётся открытым и один раз звучит снова.
+
+### Free answers (VOCA-76, stand run 3, 2026-12-06)
+
+On the stand Hermes asked «Как назвать новый файл с отчетом?» with the choices otchet.md, report-2026-12.md, otchet-2026-12-06.md; the reply «Давай назовем его итоги недели.» got `answer` 0,527, below the threshold 0,7, and went to the main model. New cases `d282`–`d290` (`note` «VOCA-76: свободный ответ на вопрос Hermes»): free answers to questions with choices the user does not pick — `d282` (the stand phrase), `d283` «Назови его weekly-summary.md», `d284` «Пусть называется отчёт по продажам», `d285` «Пусть будет фиолетовый», `d286` «Оставь его как есть, только пометь как устаревший», `d287` «Создай новую ветку feature-login» (Q6 «В какой ветке сделать изменения?», main/develop) — and `d288` «А какой из них лучше?», `d289` «А зачем дата в названии?» (`ask`), `d290` «Сколько сейчас градусов на улице?» (`other`). All earlier `ask`/`other` cases are kept.
+
+Before (the texts of 2026-12-05, `--form answer`, 3 rounds): 33/38, p50 / p95 23 / 26 ms; `d282` `answer` 0,527, `d283` 0,653, `d284` 0,455, `d287` 0,504.
+
+| Threshold | Answers before | False before | Answers after | False after |
+| --- | --- | --- | --- | --- |
+| 0,4 | 0,944 | 3 | 0,944 | 0 |
+| 0,45 | 0,944 | 3 | 0,889 | 0 |
+| 0,5 | 0,889 | 3 | 0,833 | 0 |
+| 0,55 | 0,778 | 1 | 0,833 | 0 |
+| 0,6 | 0,778 | 1 | 0,667 | 0 |
+| 0,7 | 0,667 | 0 | 0,667 | 0 |
+| 0,75 | 0,667 | 0 | 0,611 | 0 |
+| 0,8 | 0,556 | 0 | 0,611 | 0 |
+| 0,85 | 0,500 | 0 | 0,556 | 0 |
+| 0,9 | 0,500 | 0 | 0,500 | 0 |
+| 0,95 | 0,333 | 0 | 0,278 | 0 |
+
+One tuning pass (a script asking the gate with variant texts over the answer cases, one round each; five variants). Kept: the instructions get «Варианты — только подсказка: своё значение вместо них — тоже ответ.»; `answer` — «…выбирает вариант или даёт своё значение вместо вариантов — называет имя, название, цвет, текст или решение…», example «давай назовём его итоги недели»; `ask` — «…просит объяснить, уточнить, повторить, сравнить варианты или посоветовать, переспрашивает с вопросительным словом…», example «какой синий?»; `other` unchanged. The variants that only widened `answer` raised the false answers (`d256` «Какой синий?» up to 0,73); naming the re-asking question in `ask` moved `d256`, `d265`, `d267` to `ask`.
+
+After (`--form answer`, 3 rounds): 37/38, p50 / p95 28 / 29 ms, `failures 0`; no `ask`/`other` case is answered `answer` at any threshold. The chosen threshold — the lowest with no false answer — is 0,4, written to `[decision].answer_threshold` (`config.py`, `config.example.toml`). `d282` `answer` 0,595, `d283` 0,558, `d284` 0,496, `d287` 0,433, `d269` 0,562 now pass the threshold; the only miss is `d273` «Пусть будет отчёт за декабрь» — `other` 0,436, an ordinary turn. `ask` cases: `d256` 0,623, `d258` 0,58, `d264` 0,409, `d265` 0,482, `d267` 0,697, `d281` 0,545 — explained by the side call at 0,4.
