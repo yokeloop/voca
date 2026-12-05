@@ -85,7 +85,7 @@ Scripts:
   `Mocks` builds `now` and the `task_status` answer through
   `voca.delegation.sse`. The `waiting_answer` tasks of the corpus carry
   `question`; `Mocks` refuses `steer_task` aimed at them (by `id`, or without
-  `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам. Ты не вызывай ни delegate, ни steer_task: скажи пользователю, что не расслышал ответ, и попроси сказать его ещё раз» and
+  `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни steer_task: скажи только, что агент сейчас повторит вопрос Hermes» and
   shows the question in `list_tasks`, `task_status` and `list_notifications`.
   The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
   bench with VOCA names (90 scenarios). `--mode model` runs every scenario through the

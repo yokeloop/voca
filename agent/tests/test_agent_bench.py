@@ -339,7 +339,7 @@ def test_delegates_while_waiting() -> None:
     gate = record("e3", [])
     gate["waiting"] = True
     gate["calls"] = [
-        bench.call_record("steer_task", json.dumps({"text": "x"}), {}, by="gate")
+        bench.call_record("delegate", json.dumps({"task": "x"}), {}, by="gate")
     ]
     plain = record("d1", ["delegate"])
     found = bench.summary([waiting, gate, plain])

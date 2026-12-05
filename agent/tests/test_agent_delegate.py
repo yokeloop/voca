@@ -24,6 +24,7 @@ from voca.conversation import agent as agent_module
 from voca.conversation.agent import (
     EVENT_PROMPT,
     EVENT_SILENCE_S,
+    NOT_ANSWERABLE,
     QUESTION_MARK,
     QUESTION_PROMPT,
     SPEECH_LIMIT,
@@ -2267,6 +2268,69 @@ def test_code_phrase_during_reminder_not_answered(
         assert not await route_turn(stand.agent, said("Да"))
         assert ("Да", "answer") not in sorter.seen
         assert stand.backend.clarified == []
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_refused_answer_reminds_and_routes_repeat(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter(
+            {
+                "Давай итоги недели": answered("other", 0.6),
+                "Итоги недели.": answered(),
+            }
+        )
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.agent = stand.agent
+        task = asking("a1")
+        await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        stand.agent.reminded.add("p1")
+        assert not await route_turn(stand.agent, said("Давай итоги недели"))
+        await settle()
+        assert reminded_rows(stand) == []
+        with pytest.raises(ToolError, match=NOT_ANSWERABLE):
+            await stand.agent.steer_task("итоги недели")
+        ctx = stand.agent.chat_ctx.copy()
+        ctx.add_message(role="assistant", content="Сейчас агент повторит вопрос.")
+        await stand.agent.update_chat_ctx(ctx)
+        await until(lambda: len(reminded_rows(stand)) == 1)
+        assert session.calls == [(AGAIN, True, False)]
+        assert await route_turn(stand.agent, said("Итоги недели."))
+        assert ("Итоги недели.", "answer") in sorter.seen
+        assert stand.backend.clarified == [("run_a1", "p1", "Итоги недели.")]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_refusal_during_pending_reminder_speaks_once(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Давай итоги недели": answered("other", 0.6)})
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.agent = stand.agent
+        task = asking("a1")
+        await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert not await route_turn(stand.agent, said("Давай итоги недели"))
+        with pytest.raises(ToolError, match=NOT_ANSWERABLE):
+            await stand.agent.steer_task("итоги недели")
+        await until(lambda: len(reminded_rows(stand)) == 1)
+        await settle()
+        assert session.calls == [(AGAIN, True, False)]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

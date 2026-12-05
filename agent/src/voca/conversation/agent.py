@@ -150,8 +150,8 @@ TASK_CLOSED = "Поручение уже завершено"
 NOT_STEERABLE = "Поручение сейчас не принимает уточнений"
 NOT_ANSWERABLE = (
     "Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент "
-    "передаёт сам. Ты не вызывай ни delegate, ни steer_task: скажи пользователю, "
-    "что не расслышал ответ, и попроси сказать его ещё раз"
+    "передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни "
+    "steer_task: скажи только, что агент сейчас повторит вопрос Hermes"
 )
 ACTION_FAILED = "Не удалось связаться с Hermes"
 APPROVAL_LIMIT = 60
@@ -528,6 +528,7 @@ class VocaAgent(Agent):
         self.asked: dict[int, tuple[str, str]] = {}
         self.last_question: tuple[str, str] | None = None
         self.reminded: set[str] = set()
+        self.reminding: set[str] = set()
         self.timers: set[int] = set()
         self.pressed: dict[str, str] = {}
         self.thresholds = thresholds or Thresholds()
@@ -1722,49 +1723,66 @@ class VocaAgent(Agent):
 
     def _remind_question(self, task: Task) -> None:
         request_id = open_question(task)
-        if request_id is None or request_id in self.reminded or self.speaker is None:
+        if (
+            request_id is None
+            or request_id in self.reminded
+            or request_id in self.reminding
+            or self.speaker is None
+        ):
             return
         self.reminded.add(request_id)
+        self.reminding.add(request_id)
         self._spawn(self._remind_later(self.speaker, task.tool_call_id, request_id))
+
+    def _refuse_answer(self, tasks: list[Task]) -> NoReturn:
+        for task in tasks:
+            request_id = open_question(task)
+            if request_id is not None:
+                self.reminded.discard(request_id)
+                self._remind_question(task)
+        raise ToolError(NOT_ANSWERABLE)
 
     async def _remind_later(
         self, session: AgentSession[Any], key: str, request_id: str
     ) -> None:
         assert self.delegation is not None
-        while True:
-            if not await _idle(session):
-                return
-            mark = self.activity
-            await self.delegation.sleep(self.event_silence_s)
-            if self.activity == mark and self.stream is None:
-                break
-        task = await self._asked_task_of((key, request_id))
-        if task is None or task.question is None:
-            return
-        question = str(task.question.get("question") or "")
-        choices = [str(choice) for choice in task.question.get("choices") or []]
-        spoken = question_again(question, choices)
         try:
-            handle = self._say_code(session, spoken)
-        except RuntimeError:
-            return
-        own = self.code_said
-        await handle.wait_for_playout()
-        if handle.interrupted or own is None or self.code_said != own:
-            return
-        said = llm.ChatMessage(
-            role="assistant",
-            content=[spoken],
-            extra={QUESTION_MARK: [key, request_id]},
-            created_at=own[1],
-        )
-        ctx = self.chat_ctx.copy()
-        ctx.insert(said)
-        await self.update_chat_ctx(ctx)
-        if self.on_archive is not None:
-            self.on_archive([said])
-        self.last_question = (key, request_id)
-        self.log.write("question_reminded", id=short_id(key), request_id=request_id)
+            while True:
+                if not await _idle(session):
+                    return
+                mark = self.activity
+                await self.delegation.sleep(self.event_silence_s)
+                if self.activity == mark and self.stream is None:
+                    break
+            task = await self._asked_task_of((key, request_id))
+            if task is None or task.question is None:
+                return
+            question = str(task.question.get("question") or "")
+            choices = [str(choice) for choice in task.question.get("choices") or []]
+            spoken = question_again(question, choices)
+            try:
+                handle = self._say_code(session, spoken)
+            except RuntimeError:
+                return
+            own = self.code_said
+            await handle.wait_for_playout()
+            if handle.interrupted or own is None or self.code_said != own:
+                return
+            said = llm.ChatMessage(
+                role="assistant",
+                content=[spoken],
+                extra={QUESTION_MARK: [key, request_id]},
+                created_at=own[1],
+            )
+            ctx = self.chat_ctx.copy()
+            ctx.insert(said)
+            await self.update_chat_ctx(ctx)
+            if self.on_archive is not None:
+                self.on_archive([said])
+            self.last_question = (key, request_id)
+            self.log.write("question_reminded", id=short_id(key), request_id=request_id)
+        finally:
+            self.reminding.discard(request_id)
 
     async def _answer_hermes(self, task: Task, new_message: llm.ChatMessage) -> None:
         assert self.delegation is not None
@@ -2407,11 +2425,12 @@ class VocaAgent(Agent):
             raise ToolError(DELEGATE_UNAVAILABLE)
         found = await self.delegation.repo.list_open()
         asking = [task for task in found if task.status == TaskStatus.WAITING_ANSWER]
-        if id and any(task.tool_call_id.startswith(id) for task in asking):
-            raise ToolError(NOT_ANSWERABLE)
+        named = [task for task in asking if id and task.tool_call_id.startswith(id)]
+        if named:
+            self._refuse_answer(named)
         if found and not any(task.status in STEERABLE for task in found):
             if asking:
-                raise ToolError(NOT_ANSWERABLE)
+                self._refuse_answer(asking)
             raise ToolError(NOT_STEERABLE)
         task = await self._pick_task(
             id, lambda task: task.status in STEERABLE, NOT_STEERABLE
