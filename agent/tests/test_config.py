@@ -253,7 +253,6 @@ def test_decision_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     "text",
     [
         '[decision.sorter_answer_criteria]\napprove = "a"\n',
-        '[decision]\nsorter_answer_instructions = "x"\n',
         '[decision]\nsorter_target_request = "запрос {n}"\n',
         '[decision.sorter_read_criteria]\nread = "r"\n',
         '[decision.sorter_read_criteria]\nread = "r"\nother = " "\n',
@@ -285,12 +284,15 @@ def test_decision_rejected(
 @pytest.mark.parametrize(
     "text",
     [
-        '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n',
+        '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\ntalk = "t"\n',
         (
             '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n'
-            'talk = "t"\nother = "o"\n'
+            'talk = "t"\nsteer = "s"\nother = "o"\n'
         ),
-        '[decision.sorter_route_criteria]\nwork = "w"\nquick = " "\ntalk = "t"\n',
+        (
+            '[decision.sorter_route_criteria]\nwork = "w"\nquick = " "\n'
+            'talk = "t"\nsteer = "s"\n'
+        ),
         '[decision]\nsorter_route_instructions = ""\n',
         "[decision]\nroute_threshold = 0\n",
         "[decision]\nroute_threshold = 1.5\n",
@@ -303,7 +305,31 @@ def test_route_criteria_must_be_complete(
     prompt = decision.sorter_prompt()
     assert prompt.route_instructions == decision.sorter_route_instructions
     assert prompt.route_criteria == decision.sorter_route_criteria
-    assert list(decision.sorter_route_criteria) == ["work", "quick", "talk"]
+    assert list(decision.sorter_route_criteria) == ["work", "quick", "talk", "steer"]
+    write_config(tmp_path, monkeypatch, text)
+    with pytest.raises(pydantic.ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[decision.sorter_answer_criteria]\nanswer = "a"\n',
+        ('[decision.sorter_answer_criteria]\nanswer = "a"\nother = "o"\nmore = "m"\n'),
+        '[decision.sorter_answer_criteria]\nanswer = "a"\nother = " "\n',
+        '[decision]\nsorter_answer_instructions = ""\n',
+        "[decision]\nanswer_threshold = 0\n",
+        "[decision]\nanswer_threshold = 1.5\n",
+    ],
+)
+def test_answer_criteria_must_be_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    decision = Settings().decision
+    prompt = decision.sorter_prompt()
+    assert prompt.answer_instructions == decision.sorter_answer_instructions
+    assert prompt.answer_criteria == decision.sorter_answer_criteria
+    assert list(decision.sorter_answer_criteria) == ["answer", "other"]
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
         Settings()

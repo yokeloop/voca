@@ -51,8 +51,6 @@ from voca.conversation.approval_stream import (
     Waiting,
     ask_prompt,
     confirm_text,
-    exit_asked,
-    next_asked,
     notice_text,
     reading_text,
     step,
@@ -71,7 +69,6 @@ from voca.conversation.compaction import (
 )
 from voca.conversation.context import Item, approx_tokens, split_turns, trim_chat_ctx
 from voca.conversation.descriptions import describe
-from voca.conversation.explicit import request, tool_for
 from voca.conversation.glue import FACT_PREFIXES, Entry, glue
 from voca.conversation.instructions import InstructionLoader, InstructionSet
 from voca.conversation.memory import compose, read_memory
@@ -122,9 +119,8 @@ from voca.delegation.service import DelegationService
 from voca.delegation.sse import now_of, step_view
 from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, view
 from voca.speech.calls import TextCall, finish_calls, scan_calls
-from voca.speech.claims import cut_claims, finish_claims
+from voca.speech.ids import cut_ids, finish_ids
 from voca.speech.markup import scan
-from voca.speech.opener import strip_opener
 from voca.telemetry.jsonl import JsonlLog
 
 REFUSALS = {"stt": "не расслышал", "llm": "не могу ответить сейчас"}
@@ -389,76 +385,22 @@ def entries(ctx: llm.ChatContext) -> list[Entry]:
     return found
 
 
-def unanswered(ctx: llm.ChatContext) -> list[str]:
-    texts: list[str] = []
-    first = True
-    for item in reversed(ctx.items):
-        if item.type == "message" and item.role == "system":
-            continue
-        if first and not (item.type == "message" and item.role == "user"):
-            return []
-        first = False
-        if item.type == "message" and item.role == "user":
-            if item.text_content:
-                texts.append(item.text_content)
-        elif item.type in ("function_call", "function_call_output") and (
-            item.call_id.startswith(FACT_PREFIXES)
-        ):
-            continue
-        else:
-            break
-    texts.reverse()
-    return texts
-
-
 CODE_PREFIXES = (*FACT_PREFIXES, "route_", "answer_")
 
 
 @dataclass(frozen=True)
 class TurnState:
     calls: int
-    confirmed: frozenset[str]
 
 
 def turn_state(ctx: llm.ChatContext) -> TurnState:
     calls = 0
-    confirmed: set[str] = set()
     for item in reversed(ctx.items):
         if item.type == "message" and item.role == "user":
             break
         if item.type == "function_call" and not item.call_id.startswith(CODE_PREFIXES):
             calls += 1
-        elif (
-            item.type == "function_call_output"
-            and not item.is_error
-            and not item.call_id.startswith("delivery_")
-        ):
-            confirmed.add(item.name)
-    return TurnState(calls, frozenset(confirmed))
-
-
-@dataclass(frozen=True)
-class Forced:
-    tool: str
-    text: str
-    tools: list[llm.Tool]
-
-
-async def forcing(
-    ctx: llm.ChatContext,
-    tools: list[llm.Tool],
-    running: Callable[[], Awaitable[bool]],
-) -> Forced | None:
-    found = request(unanswered(ctx))
-    if found is None:
-        return None
-    name = tool_for(found, running=await running() if found.more else False)
-    picked: list[llm.Tool] = [
-        t for t in tools if isinstance(t, llm.FunctionTool) and t.id == name
-    ]
-    if name is None or not picked:
-        return None
-    return Forced(name, found.text, picked)
+    return TurnState(calls)
 
 
 def talking(session: AgentSession[Any], voiced: SpeechHandle | None) -> bool:
@@ -528,6 +470,7 @@ class VocaAgent(Agent):
         load_words: frozenset[str] = frozenset(),
         wake_word: str = "загрузи",
         route_threshold: float | None = None,
+        answer_threshold: float | None = None,
         tools: list[llm.Tool] | None = None,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
@@ -606,6 +549,7 @@ class VocaAgent(Agent):
         self.wake_word = wake_word
         self.code_said: tuple[str, float] | None = None
         self.route_threshold = route_threshold
+        self.answer_threshold = answer_threshold
         self.on_archive: OnArchive | None = None
         self.route_said: str | None = None
 
@@ -1443,6 +1387,9 @@ class VocaAgent(Agent):
             if result.route is not None:
                 answers["route"] = result.route
                 answers["route_confidence"] = result.route_confidence
+            if result.answer is not None:
+                answers["answer"] = result.answer
+                answers["answer_confidence"] = result.answer_confidence
             self.log.write(
                 "sorter",
                 branch=branch,
@@ -1541,7 +1488,7 @@ class VocaAgent(Agent):
         cached: tuple[str, Sorted | DecisionFailure, Ask] | None = None
         if self.sorter is not None and not streamed:
             text = new_message.text_content or ""
-            ask: Ask = "read" if pairs and request([text]) is None else "plain"
+            ask: Ask = "read" if pairs else "plain"
             passed, self.passed = self.passed, []
             cached = next((p for p in passed if p[0] == text and p[2] == ask), None)
             if (
@@ -1563,6 +1510,11 @@ class VocaAgent(Agent):
                 cached is not None
                 and isinstance(cached[1], Sorted)
                 and cached[1].read == "read"
+                and not (
+                    cached[1].route == "work"
+                    and self.route_threshold is not None
+                    and cached[1].route_confidence >= self.route_threshold
+                )
             ):
                 await self._open_stream(pairs)
                 raise StopResponse()
@@ -1603,8 +1555,6 @@ class VocaAgent(Agent):
             decision = decide(
                 result,
                 self.route_threshold,
-                text,
-                running=await self._running(),
                 answering=await self._answering(),
             )
             if decision == "steer":
@@ -1680,6 +1630,21 @@ class VocaAgent(Agent):
         task = waiting[0]
         choices = [str(choice) for choice in waiting[0].question.get("choices") or []]
         if answer_choice(text, choices) is None:
+            return
+        if self.sorter is None or self.answer_threshold is None:
+            return
+        _, result = await self._sort(
+            text,
+            "hook",
+            speaking=False,
+            ask="answer",
+            agent_last=str(waiting[0].question.get("question") or ""),
+        )
+        if (
+            not isinstance(result, Sorted)
+            or result.answer != "answer"
+            or result.answer_confidence < self.answer_threshold
+        ):
             return
         key = short_id(task.tool_call_id)
         try:
@@ -1946,19 +1911,6 @@ class VocaAgent(Agent):
             stream.confirming = False
             await self._stream_next(None)
             raise StopResponse()
-        if exit_asked(text):
-            self.log.write(
-                "approval_stream", action="exit", event_id=current, text=text
-            )
-            self._stream_close(EXIT_TEXT)
-            raise StopResponse()
-        if next_asked(text):
-            self.log.write(
-                "approval_stream", action="skip", event_id=current, text=text
-            )
-            stream.confirming = False
-            await self._stream_next(None)
-            raise StopResponse()
         result: Sorted | DecisionFailure = DecisionFailure("disabled", 0)
         if self.sorter is not None:
             _, result = await self._sort(
@@ -1990,7 +1942,6 @@ class VocaAgent(Agent):
         )
         action = step(
             stream,
-            text,
             result.move,
             result.move_confidence,
             event.danger or Danger.HIGH,
@@ -2247,12 +2198,6 @@ class VocaAgent(Agent):
             self.in_tool.discard(key)
         return json.dumps(task_view(final), ensure_ascii=False)
 
-    async def _running(self) -> bool:
-        if self.delegation is None:
-            return False
-        found = await self.delegation.repo.list_open()
-        return any(task.status in STEERABLE for task in found)
-
     async def _answering(self) -> bool:
         if self.delegation is None:
             return False
@@ -2368,12 +2313,6 @@ class VocaAgent(Agent):
         if turn.calls >= CALL_LIMIT and model_settings.tool_choice != "none":
             model_settings = replace(model_settings, tool_choice="none")
             self.log.write("tool_limit", calls=turn.calls, dropped=[])
-        if self.delegation is not None and model_settings.tool_choice != "none":
-            forced = await forcing(chat_ctx, tools, self._running)
-            if forced is not None:
-                tools = forced.tools
-                model_settings = replace(model_settings, tool_choice="required")
-                self.log.write("forced", tool=forced.tool, text=forced.text)
         names: frozenset[str] = (
             frozenset()
             if model_settings.tool_choice == "none"
@@ -2384,7 +2323,6 @@ class VocaAgent(Agent):
         inside = False
         held = ""
         said = ""
-        opened = False
         async for item in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
             if isinstance(item, str):
                 content = item
@@ -2411,11 +2349,7 @@ class VocaAgent(Agent):
             executed = self._text_calls(found, names, left)
             left -= len(executed)
             calls += executed
-            text, said, cut = cut_claims(said + text, turn.confirmed)
-            self._claims_cut(cut)
-            if not opened and text.strip():
-                text = self._opener_cut(text)
-                opened = bool(text)
+            text, said = cut_ids(said + text)
             if isinstance(item, str) and not calls:
                 if text:
                     yield text
@@ -2436,10 +2370,7 @@ class VocaAgent(Agent):
                 ),
             )
         said += text + finish_calls(rest, known)
-        text, cut = finish_claims(said, turn.confirmed)
-        self._claims_cut(cut)
-        if not opened and text.strip():
-            text = self._opener_cut(text)
+        text = finish_ids(said)
         if text:
             yield text
 
@@ -2461,13 +2392,3 @@ class VocaAgent(Agent):
                     )
                 )
         return calls
-
-    def _claims_cut(self, cut: list[str]) -> None:
-        for sentence in cut:
-            self.log.write("claim_cut", text=sentence)
-
-    def _opener_cut(self, text: str) -> str:
-        rest, cut = strip_opener(text)
-        if cut is not None:
-            self.log.write("opener_cut", text=cut)
-        return rest

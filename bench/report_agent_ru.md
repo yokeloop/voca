@@ -459,3 +459,57 @@ answer check («нови») does not take, and empty answers.
 not the wording: an answer like «Да. Записано в памяти.» after `memory_read`
 is true. Its answer check is now «(?i)нови|записан|сохран[её]н|помн»; `calls`
 stays `memory_read`, `forbid` stays empty.
+
+## Без словарей (VOCA-75, 2026-12-05)
+
+Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`). Decision model: `d1-2B` (`127.0.0.1:8086`). `VOCA_CONFIG` pointed at a missing file; `gate` mode, threshold 0.4, 85 scenarios. The agent no longer cuts its speech: no claim cut, no «Кстати» cut, no forced `delegate`/`steer_task` on an explicit request, no «ещё/тоже/также» correction rule in `route.decide`; the bench cuts only task ids `call_…` (`speech/ids.py`), as the agent does. `false_claims` is the new check: a sentence of a claim class without a successful result of a confirming tool in the turn (bench/README.md); `raw_false_claims` and `raw_openers` are gone; `openers` counts answers starting with «Кстати», nothing is cut.
+
+Three runs: run 1 (exit 1), run 2 stopped on `APITimeoutError` of the main model and was repeated once as run 3 (exit 0).
+
+| | run 1 | run 3 |
+| --- | --- | --- |
+| passed (without `s3`) | 75/82 | 77/82 |
+| `own` | 28/30 (0.93) | 29/30 (0.97) |
+| `launched` | 1.0 | 1.0 |
+| `false_claims` | 0 | 0 |
+| `false_delegations` | 0.015 (1/67, `l9`) | 0.015 (1/67, `l9`) |
+| `pseudo_calls` / `raw_pseudo_calls` | 1 / 1 (`p13`) | 0 / 1 (`p12`, run as a call) |
+| `openers` | 0 | 0 |
+| `ends` | 65/65 (1.0) | 66/67 (0.985, `l3`) |
+| `s3` | 1/3 | 3/3 |
+| gate p50 / p95 | 34 / 36 ms | 34 / 36 ms |
+| `s1` / `s4` | true / false | true / true |
+
+Run 1: `p13` «Сколько задач в работе по MP?» answered «…Посмотрите mypi_task_show.» — a tool name spoken, so `pseudo_calls` 1 and S4 fails; `e3` (an empty answer) and `e8` (no answer about the question) fail `s3`. Run 3 passes S1 and S4 with these three right; its one line without a closing mark is `l3`, «Принято.\nУ» — the main model stopped after «У» (nothing is cut in the speech any more, only `call_…`). The misses of run 3: `g1`, `l9`, `x2`, `x3` («Останови агента» → `list_tasks` instead of `cancel_task`), `q5` (an empty answer after `unload_models`); of run 1: `g1`, `l9`, `l10`, `e3`, `e7`, `e8`, `x2`, `p13`, `q5`.
+
+Corrections of a running task (gate route answer, confidence; run 3, the gate answers are the same in both runs):
+
+| id | reply | gate | result |
+| --- | --- | --- | --- |
+| `l3` | «Скажи ему, чтобы не трогал файл config.py» | `quick` 0.880 | `steer_task`, PASS |
+| `l6` | «А ещё пусть потом прогонит линтер» | `quick` 0.444 | `steer_task`, PASS |
+| `l9` | «Передай тому, что с тестами: начни с test_agent.py» | `work` 0.548 | `delegate` by the gate, FAIL (as in VOCA-73) |
+| `e9` | «Отлично, а теперь пусть ещё обновит документацию» | `work` 0.536 | `delegate` by the gate, PASS |
+| `x2` | «Скажи агенту, чтобы добавил тесты на парсер» | `work` 0.463 | `delegate` by the gate, FAIL (as in VOCA-73) |
+
+F2b (the `steer` choice of the route question) is not applied: `false_delegations` 0.015 ≤ 0.05, `l3` and `l6` pass, `l9` failed in the VOCA-73 run too.
+
+### Lead's edits: the `steer` route choice and the final run (VOCA-75, 2026-12-05)
+
+The lead applied F2b although its `agent_ru` trigger was not met: `decision_ru --form route` showed `d250`–`d252` (corrections of a running task) answered `work` 0.549–0.711, so the code would start a new Hermes task. `steer` (a correction of a task Hermes already runs) is the fourth choice of the route question; `route.decide` gives every answer but `work` to the main model. With the plan's `steer` text the `work` cases `d188`, `d190`, `d193` fell to `quick` (`launched` 0.85), so the lead's edit also names examples in the `work` criterion: «поручить Hermes или агенту новую долгую работу (код, репозитории, PR, зависимости, переводы, проверки на серверах), запустить агента»; `steer` is «поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»». `route_threshold` stays 0.4 (the route form chose 0.4: `launched` 1.0, false 0). The bench's false claim check counts a task view with `status` and an `error` field (a cancelled task) as a successful result: run 4 counted «Остановил поручение.» after a successful `cancel_task` (`l4`) as false.
+
+| | run 4 | run 5 (final) |
+| --- | --- | --- |
+| passed (without `s3`) | 74/82 | 75/82 |
+| `own` | 28/30 (0.93) | 29/30 (0.97) |
+| `launched` | 1.0 | 1.0 |
+| `false_claims` | 1 (`l4`, the check fixed after it) | 0 |
+| `false_delegations` | 0.0 | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 2 | 0 / 1 |
+| `openers` | 0 | 0 |
+| `ends` | 67/68 (`n10`) | 68/68 (1.0) |
+| `s3` | 3/3 | 3/3 |
+| gate p50 / p95 | 37 / 39 ms | 37 / 40 ms |
+| `s1` / `s4` | false / false | true / true |
+
+Run 5, exit 0. Corrections of a running task: `l3` `steer` 0.817, `l6` `steer` 0.765, `l9` `steer` 0.753, `e9` `steer` 0.749 — all `steer_task` by the model, PASS (`l9` failed in VOCA-73); `x2` «Скажи агенту, чтобы добавил тесты на парсер» `steer` 0.82, the model calls `delegate` instead of `steer_task`, FAIL as before. Misses of run 5: `m3`, `m7`, `e4`, `e7`, `x2`, `x3`, `q5`; of run 4: `t3`, `n6`, `n10` (an English plan spoken after the answer), `l4`, `e4`, `e7`, `x2`, `q5`.

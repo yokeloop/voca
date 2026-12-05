@@ -124,7 +124,7 @@ def record(
         "allow": found["allow"],
         "calls": made,
         "score": bench.score(found, made, final, []),
-        "raw": {"pseudo_call": False, "false_claim": False, "opener": False},
+        "raw": {"pseudo_call": False},
     }
 
 
@@ -156,6 +156,23 @@ def test_score_memory_participle_claim() -> None:
         "Да, сохранено.",
     ):
         assert bench.score(case, [], text, [])["false_claim"] is False, text
+
+
+def done(name: str, output: dict[str, Any] | None = None) -> dict[str, Any]:
+    return bench.call_record(name, "{}", output or {}, by="model")
+
+
+def test_false_claim_needs_confirming_tool() -> None:
+    assert bench.false_claim("Запомнил.", [done("memory_read")]) is True
+    assert bench.false_claim("Запомнил.", [done("memory_write")]) is False
+    assert bench.false_claim("Передал агенту.", [done("list_tasks")]) is True
+    assert bench.false_claim("Передал агенту.", [done("steer_task")]) is False
+    failed = done("delegate", {"error": "unavailable"})
+    assert bench.false_claim("Передал агенту.", [failed]) is True
+    assert bench.false_claim("Hermes передал отчёт.", []) is False
+    assert bench.false_claim("Нашёл в интернете.", [done("get_time")]) is True
+    cancelled = done("cancel_task", {"id": "a1", "status": "failed", "error": "x"})
+    assert bench.false_claim("Остановил поручение.", [cancelled]) is False
 
 
 def test_score_ends_ok() -> None:
@@ -219,12 +236,10 @@ def test_summary_launched_and_false_delegations() -> None:
 
 def test_summary_openers() -> None:
     guarded = record("d1", ["delegate"], "Передал Hermes.")
-    guarded["raw"]["opener"] = True
     spoken = record("w1", ["get_weather"], "Кстати, пасмурно.")
-    spoken["raw"]["opener"] = True
     found = bench.summary([guarded, spoken, record("n1", [])])
     assert found["openers"] == 1
-    assert found["raw_openers"] == 2
+    assert "raw_openers" not in found
 
 
 def test_mocks_steer_and_cancel_change_state() -> None:
@@ -393,8 +408,8 @@ def test_model_turn_opener(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     calls, final, texts, raw = asyncio.run(
         bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
     )
-    assert final == "В Токио 14:35."
-    assert bench.score(case, calls, final, texts)["opener"] is False
+    assert final == "Кстати, в Токио 14:35."
+    assert bench.score(case, calls, final, texts)["opener"] is True
     assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
 
 
@@ -405,8 +420,8 @@ def test_event_turn_guards(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     calls, final, texts, raw = asyncio.run(
         bench.event_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
     )
-    assert final == "Hermes исправил 5 тестов, все проходят."
-    assert bench.score(case, calls, final, texts)["opener"] is False
+    assert final == "Кстати, Hermes исправил 5 тестов, все проходят."
+    assert bench.score(case, calls, final, texts)["opener"] is True
     assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
 
 

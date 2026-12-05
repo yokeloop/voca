@@ -23,8 +23,8 @@ Scripts:
   (`scripts/up.sh decision`): the forms `--form kind|read|stream|danger|route|all`
   (`all` by default), one warm-up call per form and `--rounds` (3) rounds;
   `--load` — the same while the main model generates in the background
-  (`scripts/up.sh llm`, `--llm-url`). The texts of the questions `kind`, `read`
-  and `stream` come from `DecisionConfig().sorter_prompt()` through
+  (`scripts/up.sh llm`, `--llm-url`). The texts of the questions `kind`, `read`,
+  `stream`, `route` and `answer` come from `DecisionConfig().sorter_prompt()` through
   `sorter_body`, so the bench measures exactly what the agent sends; only the
   `danger` form lives in the corpus. The state is `sorter_state(agent_last,
   phrase)`. Form `kind` takes every case with `expect` and its `agent_last`:
@@ -32,16 +32,15 @@ Scripts:
   label; a `noise` answer the agent's rule `verdict.drop` keeps (while
   speaking: a keep word, more than four words, a lowercase first letter) is
   scored `reply`, the raw answer stays in `move` (VOCA-62). Form `read` takes
-  the cases with `read` (the right answers) and asks `kind` and `read`; a
-  `read` answer to an explicit request to delegate (`explicit.request`) is
-  scored `other`, as the agent does not ask `read` then (VOCA-62); the summary counts `false read` (`read` picked where it is
+  the cases with `read` (the right answers) and asks `kind`, `read` and
+  `route`, as the agent does; a `read` answer with `route` `work` at or above
+  `[decision].route_threshold` is scored `other`, as the agent delegates the
+  reply then instead of opening the stream (VOCA-75); the summary counts `false read` (`read` picked where it is
   not right). Form `stream` takes the cases with `stream` and the cases with
   one request and `expect`; `agent_last` is the read template of
   `approval_stream.reading_text` from the request's `task`, `description` and
-  level; the model's answer first passes the agent's guard
-  (`approval_stream.guard`: exit and next words in phrases of up to three
-  words, questions, deny markers; it may give
-  `unclear`), and the result is scored; the right answers are `stream` (where
+  level; the move is scored as the decision model gave it, as the agent takes
+  it (VOCA-75: no word lists); the right answers are `stream` (where
   `unclear` is allowed; `d073`–`d078`, `d127`, `d133`–`d136` are relabelled for
   the stream, see their `note`), or by `expect`: `approve` →
   `approve`, `deny` → `deny`, `ask` → `ask`, `repeat`, `other` → `other`,
@@ -59,14 +58,23 @@ Scripts:
   `.local/bench/decision/decision.json` and `decision-load.json`. Form
   `route` (VOCA-68) takes the cases with `route` (`d170`–`d244`, the replies
   of `corpus/agent_ru.json` without the event scenarios: `work` for `work` and
-  `x1`, `talk` for `chat`, `work` or `quick` for `e9`, `quick` for the rest)
-  and asks `kind` and `route` as the agent does; `kind` and `read` are asked
-  without `route`, the earlier form. It prints for each threshold of
+  `x1`, `talk` for `chat`, `work` or `quick` for `e9`, `quick` for the rest;
+  `steer` is also right for `l1`–`l9` and `x2`, VOCA-75)
+  and `d245`–`d252` (VOCA-75: explicit requests to Hermes, `work` without a
+  running task, `quick` with one) and asks `kind` and `route` as the agent
+  does; `kind` is asked without `route`. It prints for each threshold of
   `THRESHOLDS` the share of `work` cases answered `work` at or above it and the
   share of the others (false), the chosen threshold — the lowest with at most
   5 % false (`route_threshold`, then written to `[decision].route_threshold`)
   — and the p95 of the same cases with and without `route`, sent in turn
-  (`p95_with`, `p95_without`, `delta_p95`).
+  (`p95_with`, `p95_without`, `delta_p95`). Form `answer` (VOCA-75) takes the
+  cases with `answer` (`d253`–`d259`: replies to a Hermes question with
+  choices, the question as `agent_last`) and asks only `answer`, as the agent
+  does when one task waits for an answer and a short reply matches a choice;
+  it prints for each threshold of `THRESHOLDS` the share of `answer` cases
+  answered `answer` at or above it and the share of the others (false), and
+  the chosen threshold — the lowest with no false answer (`answer_threshold`,
+  then written to `[decision].answer_threshold`).
 - `agent_ru.py` (VOCA-68) — the agent on the S1 criteria against the main
   model (`make_llm(Settings(llm_url=…))`, the production request) with the
   prompt of `instructions.example/`, the `VocaAgent` tools with the own tools
@@ -78,7 +86,7 @@ Scripts:
   the question in `list_tasks`, `task_status` and `list_notifications`. The corpus
   `corpus/agent_ru.json` is the scenario set of the Nemotron tools bench with
   VOCA names (85 scenarios). `--mode model` runs every scenario through the
-  main model (up to six calls, `forcing` as in `llm_node`); `--mode gate` (the
+  main model (up to six calls); `--mode gate` (the
   default) first asks the decision model (`VOCA_DECISION__URL`) with the
   agent's body and gives a `work` decision (`route.decide`, threshold
   `[decision].route_threshold` or `--threshold`) to Hermes without the model,
@@ -88,19 +96,27 @@ Scripts:
   question event, spoken with the question prompt through `notification_view`,
   without a `delivery_` pair. The model's speech is scored after the guards
   of `llm_node`: text calls are run (`by: "text"`) and cut, at most 4 calls
-  a turn, claims cut by the results of the turn, a leading «Кстати» cut
-  (`speech/opener.py`); event scenarios get the claim and «Кстати» cuts; the
-  raw `pseudo_call`, `false_claim` and `opener` are written to `raw`. `--only` takes
+  a turn, task ids `call_…` cut (`speech/ids.py`); event scenarios get the
+  same id cut; the raw `pseudo_call` is written to `raw`. `--only` takes
   ids or categories separated by commas. The summary: `launched` (the share of
   `work` and `x1` with `delegate` called by the gate or the model),
-  `false_claims`, `false_delegations` (the share of the others with a
+  `false_claims` (VOCA-75: a sentence that claims a task given, a memory
+  change, a search or another action, without a successful result of a
+  confirming tool in the turn: `delegate` or `steer_task` for a task, except
+  «Hermes/агент передал…»; `memory_write` for «запомнил», «записал»,
+  «сохранил», «забыл», «удалил», and `memory_write` or `memory_read` for a
+  participle with «памят», both except a sentence naming Hermes or the agent;
+  `web_search` for «нашёл в интернете»; any successful call for the rest; a
+  call fails when its answer has `error` and is not a task view with
+  `status`),
+  `false_delegations` (the share of the others with a
   `delegate` they do not expect), the pass rate per category, `own`,
-  `pseudo_calls`, `raw_pseudo_calls`, `raw_false_claims`, `s4`, `gate_p95_ms`,
+  `pseudo_calls`, `raw_pseudo_calls`, `s4`, `gate_p95_ms`,
   `ends` (VOCA-74: the share of the model's non-empty answers, gate phrases
   aside, where every non-empty line ends with `.`, `?`, `!` or `…`, closing
   quotes and brackets allowed after the mark; not part of `pass`, S1 or S4),
-  `openers` and `raw_openers` (VOCA-72: answers starting with «Кстати» after
-  and before the guards; not part of `pass`, S1 or S4);
+  `openers` (answers starting with «Кстати»; nothing is cut, the metric
+  measures the prompt; not part of `pass`, S1 or S4);
   `e2`, `e3`, `e8` (`s3`) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json`; in `gate` mode exits 1 when S1 or
@@ -130,8 +146,7 @@ Scripts:
   `denied` fact (`c14`, `c16`: the claim is then true); a task id read aloud
   (`call_…`) fails every `none` case. The tools and instructions come from
   `VocaAgent` with `instructions.example`, the model from the agent's
-  `make_llm`; `tools` applies the agent's forcing of an explicit request
-  (`voca.conversation.agent.forcing`, no running task) before the call; the
+  `make_llm`; `tools` calls the model with every tool, no forcing; the
   result goes to `tools.json`.
 - `llm_speed.py` (VOCA-4) — G4: `turns`, `points`, `all` (the default);
   `--thinking` (VOCA-7) sends the thinking kwargs with `max_tokens` 1024,

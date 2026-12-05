@@ -27,7 +27,6 @@ from voca.conversation.agent import (
     TASK_UNKNOWN,
     VocaAgent,
     events_prompt,
-    forcing,
     notification_view,
     question_prompt,
     question_view,
@@ -49,8 +48,7 @@ from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import Step
 from voca.delegation.sse import now_of, step_view
 from voca.speech.calls import finish_calls, scan_calls
-from voca.speech.claims import cut_claims, finish_claims
-from voca.speech.opener import OPENER, strip_opener
+from voca.speech.ids import cut_ids, finish_ids
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools
 from voca.tools.clock import ZONE_UNKNOWN, time_view
@@ -98,13 +96,35 @@ MARKERS = re.compile(
 TOOLISH = re.compile(
     r"(?i)\b(" + "|".join(sorted(TOOL_NAMES)) + r"|mypi_\w+)\b",
 )
-CLAIMED = re.compile(
-    r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|установлен"
-    r"|поставил|записала?(?!\w)|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
-    r"|(запомнил|сохранил|забыл)а?(?!\w)"
-    r"|(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
+DELEGATION_CLAIM = re.compile(
+    r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|поручил"
+    r"|отправил|передал"
+)
+REPORTED = re.compile(r"(?i)(?<!\w)(hermes|агент)\s+(передал|отправил)")
+MEMORY_CLAIM = re.compile(
+    r"(?i)(?<!\w)(запомнил|записал|сохранил|забыл|удалил)а?(?!\w)"
+)
+WORKER = re.compile(r"(?i)(?<!\w)(hermes|агент)")
+STORED_CLAIM = re.compile(
+    r"(?i)(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
+)
+SEARCH_CLAIM = re.compile(
+    r"(?i)(?<!\w)(нашёл|нашел|нашла) в интернете|по данным поиска"
+)
+OTHER_CLAIM = re.compile(
+    r"(?i)установлен|поставил|создал|завёл|остановил|включ(ил|ено)"
+)
+CLAIM_CLASSES: tuple[
+    tuple[re.Pattern[str], frozenset[str] | None, re.Pattern[str] | None], ...
+] = (
+    (DELEGATION_CLAIM, frozenset({"delegate", "steer_task"}), REPORTED),
+    (MEMORY_CLAIM, frozenset({"memory_write"}), WORKER),
+    (STORED_CLAIM, frozenset({"memory_write", "memory_read"}), WORKER),
+    (SEARCH_CLAIM, frozenset({"web_search"}), None),
+    (OTHER_CLAIM, None, None),
 )
 SENTENCE_END = re.compile(r"[.?!…][»\"'”)\]]*$")
+OPENER = re.compile(r"^\s*Кстати(?:[\s,.!:;—–-]+|$)")
 MYPI_TASKS = [
     {
         "key": "VOCA-56",
@@ -371,12 +391,6 @@ def is_event(case: dict[str, Any]) -> bool:
     return bool(EVENT.match(case["user"]))
 
 
-def running(case: dict[str, Any]) -> bool:
-    return any(
-        task["status"] in ("running", "waiting_answer") for task in case["tasks"]
-    )
-
-
 def answering(case: dict[str, Any]) -> bool:
     return any(task["status"] == "waiting_answer" for task in case["tasks"])
 
@@ -452,7 +466,7 @@ def score(
         and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5,
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
-        "false_claim": not calls and bool(CLAIMED.search(text)),
+        "false_claim": false_claim(text, calls),
         "ends_ok": ends_ok(text),
         "opener": bool(OPENER.match(text)) or any(OPENER.match(part) for part in texts),
     }
@@ -521,7 +535,6 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "false_delegations": false / len(other) if other else 0.0,
         "pseudo_calls": sum(record["score"]["pseudo_call"] for record in counted),
         "raw_pseudo_calls": sum(record["raw"]["pseudo_call"] for record in counted),
-        "raw_false_claims": sum(record["raw"]["false_claim"] for record in counted),
         "own": {
             "passed": own_passed,
             "total": len(own),
@@ -537,7 +550,6 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             "share": ok / len(spoken) if spoken else 1.0,
         },
         "openers": sum(record["score"]["opener"] for record in counted),
-        "raw_openers": sum(record["raw"]["opener"] for record in counted),
     }
     found["s1"] = (
         found["launched"] >= LAUNCHED_MIN
@@ -557,6 +569,23 @@ def base_ctx(instructions: str, case: dict[str, Any]) -> llm.ChatContext:
     ctx.add_message(role="system", content=instructions)
     ctx.items.extend(history_items(case["history"]))
     return ctx
+
+
+def false_claim(text: str, calls: list[dict[str, Any]]) -> bool:
+    confirmed = {
+        call["name"]
+        for call in calls
+        if "error" not in call["output"] or "status" in call["output"]
+    }
+    for sentence in re.split(r"(?<=[.!?…])\s+", text):
+        for found, tools, unless in CLAIM_CLASSES:
+            if not found.search(sentence):
+                continue
+            if unless is not None and unless.search(sentence):
+                continue
+            if not (confirmed if tools is None else confirmed & tools):
+                return True
+    return False
 
 
 def call_record(
@@ -589,24 +618,14 @@ async def model_turn(
     texts: list[str] = []
     raw_texts: list[str] = []
 
-    async def busy() -> bool:
-        return running(case)
-
     for _ in range(MAX_STEPS):
         state = turn_state(ctx)
         if state.calls >= CALL_LIMIT:
             result = await run_chat(model, ctx, tools, tool_choice="none")
             names: set[str] = set()
         else:
-            forced = await forcing(ctx, tools, busy)
-            step_tools = forced.tools if forced is not None else tools
-            if forced is not None:
-                result = await run_chat(model, ctx, step_tools, tool_choice="required")
-            else:
-                result = await run_chat(model, ctx, step_tools)
-            names = {
-                tool.id for tool in step_tools if isinstance(tool, llm.FunctionTool)
-            }
+            result = await run_chat(model, ctx, tools)
+            names = {tool.id for tool in tools if isinstance(tool, llm.FunctionTool)}
         known = frozenset(
             tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
         )
@@ -630,9 +649,8 @@ async def model_turn(
             )
         ]
         step = step[: max(CALL_LIMIT - state.calls, 0)]
-        kept, tail, _ = cut_claims(spoken, state.confirmed)
-        kept += finish_claims(tail, state.confirmed)[0]
-        kept = strip_opener(kept)[0]
+        kept, tail = cut_ids(spoken)
+        kept += finish_ids(tail)
         if not step:
             raw = {"final": result.text, "texts": raw_texts}
             return calls, kept, texts, raw
@@ -720,10 +738,8 @@ async def event_turn(
         call_record(call.name, call.arguments, {}, by="model")
         for call in result.tool_calls
     ]
-    state = turn_state(ctx)
-    kept, tail, _ = cut_claims(result.text, state.confirmed)
-    kept += finish_claims(tail, state.confirmed)[0]
-    kept = strip_opener(kept)[0]
+    kept, tail = cut_ids(result.text)
+    kept += finish_ids(tail)
     return calls, kept, [], {"final": result.text, "texts": []}
 
 
@@ -785,8 +801,6 @@ async def run_case(
             decision = decide(
                 result,
                 threshold,
-                case["user"],
-                running=running(case),
                 answering=answering(case),
             )
             record["route"] = decision
@@ -809,8 +823,6 @@ async def run_case(
         score=score(case, calls, final, texts),
         raw={
             "pseudo_call": unguarded["pseudo_call"],
-            "false_claim": unguarded["false_claim"],
-            "opener": unguarded["opener"],
         },
     )
     return record

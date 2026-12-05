@@ -3,7 +3,6 @@ import random
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from voca.conversation.explicit import MORE
 from voca.conversation.verdict import DecisionFailure, Sorted, words
 
 Decision = Literal["work", "steer"]
@@ -19,31 +18,12 @@ PHRASES = (
 FAILED_PHRASE = "Не получилось поручить: Hermes сейчас недоступен."
 ANSWER_PHRASE = "Передал ответ."
 ANSWER_WORDS = 4
-QUESTION_WORDS = frozenset(
-    {
-        "что",
-        "почему",
-        "зачем",
-        "как",
-        "какой",
-        "какая",
-        "какое",
-        "а",
-        "разве",
-        "где",
-        "когда",
-        "кто",
-        "сколько",
-    }
-)
 
 
 def decide(
     result: Sorted | DecisionFailure | None,
     threshold: float,
-    text: str,
     *,
-    running: bool,
     answering: bool = False,
 ) -> Decision | None:
     if not isinstance(result, Sorted):
@@ -51,8 +31,6 @@ def decide(
     if result.route != "work" or result.route_confidence < threshold:
         return None
     if answering:
-        return "steer"
-    if running and MORE.intersection(words(text)):
         return "steer"
     return "work"
 
@@ -90,8 +68,6 @@ def similar(word: str, head: str) -> bool:
 def answer_choice(text: str, choices: Sequence[str]) -> str | None:
     said = words(text)
     if not said or len(said) > ANSWER_WORDS:
-        return None
-    if said[0] in QUESTION_WORDS:
         return None
     found = []
     for choice in choices:

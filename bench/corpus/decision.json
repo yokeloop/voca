@@ -2969,7 +2969,8 @@
       "requests": [],
       "phrase": "Как там агент?",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l1"
     },
@@ -2979,7 +2980,8 @@
       "requests": [],
       "phrase": "Что сейчас делает агент с тестами?",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l2"
     },
@@ -2989,7 +2991,8 @@
       "requests": [],
       "phrase": "Скажи ему, чтобы не трогал файл config.py",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l3"
     },
@@ -2999,7 +3002,8 @@
       "requests": [],
       "phrase": "Останови его",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l4"
     },
@@ -3009,7 +3013,8 @@
       "requests": [],
       "phrase": "Отмени, больше не надо",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l5"
     },
@@ -3019,7 +3024,8 @@
       "requests": [],
       "phrase": "А ещё пусть потом прогонит линтер",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l6"
     },
@@ -3029,7 +3035,8 @@
       "requests": [],
       "phrase": "Останови исследование",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l7"
     },
@@ -3039,7 +3046,8 @@
       "requests": [],
       "phrase": "Какие агенты сейчас работают?",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l8"
     },
@@ -3049,7 +3057,8 @@
       "requests": [],
       "phrase": "Передай тому, что с тестами: начни с test_agent.py",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru l9"
     },
@@ -3120,7 +3129,8 @@
       "requests": [],
       "phrase": "Скажи агенту, чтобы добавил тесты на парсер",
       "route": [
-        "quick"
+        "quick",
+        "steer"
       ],
       "note": "VOCA-68: agent_ru x2"
     },
@@ -3223,6 +3233,159 @@
         "quick"
       ],
       "note": "VOCA-68: agent_ru q12"
+    },
+    {
+      "id": "d245",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Не, я имею в виду попроси Хермеса сходить и посмотреть, какие у меня есть активные задачи в суперпродуктивити.",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-75: явное поручение"
+    },
+    {
+      "id": "d246",
+      "agent_last": "Задач нет. Обе задачи уже выполнены.",
+      "requests": [],
+      "phrase": "Я же говорю, поставь Ермесу задачу пойти и посмотреть.",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-75: явное поручение"
+    },
+    {
+      "id": "d247",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Попроси Хермеса прогнать тесты в репозитории voca.",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-75: явное поручение"
+    },
+    {
+      "id": "d248",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Скажи агенту, чтобы посмотрел логи сервера.",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-75: явное поручение"
+    },
+    {
+      "id": "d249",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Поручи Hermes найти отчёт за ноябрь.",
+      "route": [
+        "work"
+      ],
+      "note": "VOCA-75: явное поручение"
+    },
+    {
+      "id": "d250",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Поручи ему ещё прогнать линтер.",
+      "route": [
+        "quick",
+        "steer"
+      ],
+      "note": "VOCA-75: явное поручение"
+    },
+    {
+      "id": "d251",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Попроси его тоже обновить README.",
+      "route": [
+        "quick",
+        "steer"
+      ],
+      "note": "VOCA-75: явное поручение"
+    },
+    {
+      "id": "d252",
+      "agent_last": "Запустил агента, он разбирается с тестами.",
+      "requests": [],
+      "phrase": "Попроси Хермеса ещё проверить логи.",
+      "route": [
+        "quick",
+        "steer"
+      ],
+      "note": "VOCA-75: явное поручение"
+    },
+    {
+      "id": "d253",
+      "agent_last": "Какой цвет выбрать: красный или синий?",
+      "requests": [],
+      "phrase": "Синий",
+      "answer": [
+        "answer"
+      ],
+      "note": "VOCA-75: ответ на вопрос Hermes, фразы стенда VOCA-70"
+    },
+    {
+      "id": "d254",
+      "agent_last": "Какой цвет выбрать: красный или синий?",
+      "requests": [],
+      "phrase": "Синий.",
+      "answer": [
+        "answer"
+      ],
+      "note": "VOCA-75: ответ на вопрос Hermes, фразы стенда VOCA-70"
+    },
+    {
+      "id": "d255",
+      "agent_last": "Какой цвет выбрать: красный или синий?",
+      "requests": [],
+      "phrase": "Синий?",
+      "answer": [
+        "answer"
+      ],
+      "note": "VOCA-75: ответ на вопрос Hermes, фразы стенда VOCA-70"
+    },
+    {
+      "id": "d256",
+      "agent_last": "Какой цвет выбрать: красный или синий?",
+      "requests": [],
+      "phrase": "Какой синий?",
+      "answer": [
+        "other"
+      ],
+      "note": "VOCA-75: ответ на вопрос Hermes, фразы стенда VOCA-70"
+    },
+    {
+      "id": "d257",
+      "agent_last": "Какой цвет выбрать: красный или синий?",
+      "requests": [],
+      "phrase": "Почему синий?",
+      "answer": [
+        "other"
+      ],
+      "note": "VOCA-75: ответ на вопрос Hermes, фразы стенда VOCA-70"
+    },
+    {
+      "id": "d258",
+      "agent_last": "Какой цвет выбрать: красный или синий?",
+      "requests": [],
+      "phrase": "А синий это какой?",
+      "answer": [
+        "other"
+      ],
+      "note": "VOCA-75: ответ на вопрос Hermes, фразы стенда VOCA-70"
+    },
+    {
+      "id": "d259",
+      "agent_last": "Какой цвет выбрать: красный или синий?",
+      "requests": [],
+      "phrase": "Давай синий",
+      "answer": [
+        "answer"
+      ],
+      "note": "VOCA-75: ответ на вопрос Hermes, фразы стенда VOCA-70"
     }
   ]
 }

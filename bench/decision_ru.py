@@ -13,8 +13,7 @@ from typing import Any
 import httpx
 
 from voca.config import DecisionConfig
-from voca.conversation import explicit
-from voca.conversation.approval_stream import Waiting, guard, reading_text
+from voca.conversation.approval_stream import Waiting, reading_text
 from voca.conversation.verdict import Ask, Sorted, drop, sorter_body, sorter_state
 from voca.delegation.danger import Danger
 
@@ -32,13 +31,15 @@ SELECTED = {
     "stream": ("stream",),
     "danger": ("danger",),
     "route": ("route",),
-    "all": ("kind", "read", "stream", "danger", "route"),
+    "answer": ("answer",),
+    "all": ("kind", "read", "stream", "danger", "route", "answer"),
 }
 ASKS: dict[str, Ask] = {
     "kind": "plain",
     "read": "read",
     "stream": "stream",
     "route": "plain",
+    "answer": "answer",
 }
 FALSE_WORK = 0.05
 STREAM_OF = {
@@ -84,7 +85,7 @@ def reading_of(request: dict[str, Any]) -> str:
 
 
 def questions_of(name: str) -> Questions:
-    route = name == "route"
+    route = name in ("route", "read")
     questions: Questions = sorter_body(SORTER, {}, "", ASKS[name], route=route)[
         "questions"
     ]
@@ -191,6 +192,9 @@ def calls(
         elif name == "route" and "route" in case:
             item = {**case, "allowed": list(case["route"])}
             agent_last = case["agent_last"]
+        elif name == "answer" and "answer" in case:
+            item = {**case, "allowed": list(case["answer"])}
+            agent_last = case["agent_last"]
         elif name == "stream" and (
             "stream" in case or (len(case["requests"]) == 1 and "expect" in case)
         ):
@@ -234,8 +238,8 @@ def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
             "wrong": wrong,
             "yes": yes,
         }
-    if name == "route":
-        label, confidence = answers["route"]
+    if name in ("route", "answer"):
+        label, confidence = answers[name]
         return {
             "picked": label,
             "confidence": confidence,
@@ -246,10 +250,10 @@ def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
         }
     label, confidence = answers[{"kind": "kind", "read": "read"}.get(name, "stream")]
     move = label
-    if name == "stream":
-        label = guard(item["phrase"], label)
-    if name == "read" and label == "read" and explicit.request([item["phrase"]]):
-        label = "other"
+    if name == "read" and label == "read":
+        route, sure = answers["route"]
+        if route == "work" and sure >= DECISION.route_threshold:
+            label = "other"
     if (
         name == "kind"
         and label == "noise"
@@ -370,7 +374,7 @@ async def measure(
     elif name == "read":
         print(f"decision read {head}, false read {false_read})", flush=True)
         summary["false_read"] = false_read
-    elif name in ("kind", "route"):
+    elif name in ("kind", "route", "answer"):
         print(f"decision {name} {head})", flush=True)
     else:
         boundary = max(wrong, default=0.0)
@@ -428,6 +432,35 @@ def route_threshold(rows: list[dict[str, Any]]) -> float | None:
     return None
 
 
+def answered(row: dict[str, Any], threshold: float) -> bool:
+    return row.get("picked") == "answer" and row.get("confidence", 0.0) >= threshold
+
+
+def answer_table(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    answers = [row for row in rows if row["expect"] == ["answer"]]
+    other = [row for row in rows if "answer" not in row["expect"]]
+    table: list[dict[str, Any]] = []
+    for threshold in THRESHOLDS:
+        taken = sum(answered(row, threshold) for row in answers)
+        false = sum(answered(row, threshold) for row in other)
+        table.append(
+            {
+                "threshold": threshold,
+                "answered": taken / len(answers) if answers else 0.0,
+                "false": false / len(other) if other else 0.0,
+            }
+        )
+    return table
+
+
+def answer_threshold(rows: list[dict[str, Any]]) -> float | None:
+    for row in answer_table(rows):
+        if row["false"] == 0:
+            threshold: float = row["threshold"]
+            return threshold
+    return None
+
+
 async def route_latency(
     client: httpx.AsyncClient, model: str, corpus: dict[str, Any], rounds: int
 ) -> dict[str, int]:
@@ -465,6 +498,16 @@ def print_route(form: dict[str, Any]) -> None:
         f"delta {latency['delta_p95']} ms",
         flush=True,
     )
+
+
+def print_answer(form: dict[str, Any]) -> None:
+    for row in form["table"]:
+        print(
+            f"answer threshold {row['threshold']}: answered {row['answered']:.3f} "
+            f"false {row['false']:.3f}",
+            flush=True,
+        )
+    print(f"answer threshold chosen {form['threshold']}", flush=True)
 
 
 async def llm_alive(client: httpx.AsyncClient, llm_url: str) -> bool:
@@ -530,6 +573,11 @@ async def run(args: argparse.Namespace) -> int:
                     client, args.model, corpus, args.rounds
                 )
                 print_route(route)
+            if "answer" in forms:
+                answer = forms["answer"]
+                answer["table"] = answer_table(answer["cases"])
+                answer["threshold"] = answer_threshold(answer["cases"])
+                print_answer(answer)
         finally:
             if load is not None:
                 stop.set()
@@ -558,7 +606,9 @@ async def run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Decision model: kind, read, stream and route questions and danger"
+        description=(
+            "Decision model: kind, read, stream, route and answer questions and danger"
+        )
     )
     parser.add_argument("--form", choices=tuple(SELECTED), default="all")
     parser.add_argument("--rounds", type=int, default=3)
