@@ -21,12 +21,14 @@ from voca.app.wiring import make_llm
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig, Settings
 from voca.conversation.agent import (
+    APPROVAL_LIMIT,
     CALL_LIMIT,
     NOT_ANSWERABLE,
     NOT_STEERABLE,
     TASK_CLOSED,
     TASK_UNKNOWN,
     VocaAgent,
+    clip,
     events_prompt,
     notification_view,
     question_prompt,
@@ -812,11 +814,19 @@ def gate_turn(
 
 
 def asked_task(case: dict[str, Any]) -> dict[str, Any] | None:
+    history = case["history"]
+    if len(history) < 2 or history[-1].get("role") != "assistant":
+        return None
+    found = EVENT.match(str(history[-2].get("content") or ""))
+    if found is None:
+        return None
     return next(
         (
             task
             for task in case["tasks"]
-            if task["status"] == "waiting_answer" and task.get("question")
+            if task["id"] == found.group(1)
+            and task["status"] == "waiting_answer"
+            and task.get("question")
         ),
         None,
     )
@@ -839,7 +849,10 @@ async def explain_turn(
     choices = [str(choice) for choice in task["question"].get("choices") or []]
     ctx = llm.ChatContext.empty()
     ctx.add_message(
-        role="system", content=question_ask_prompt(task["text"], question, choices)
+        role="system",
+        content=question_ask_prompt(
+            clip(task["text"], APPROVAL_LIMIT), question, choices
+        ),
     )
     ctx.add_message(role="user", content=case["user"])
     result = await run_chat(model, ctx, [])

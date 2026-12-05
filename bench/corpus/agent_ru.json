@@ -2894,6 +2894,83 @@
     "s3": true
   },
   {
+    "id": "e14",
+    "cat": "event",
+    "user": "Да",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "assistant",
+        "content": "Агент спрашивает: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "user",
+        "content": "Который час?"
+      },
+      {
+        "role": "assistant",
+        "content": "Сейчас 14:35. Поставить будильник?"
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status",
+      "list_notifications",
+      "get_time"
+    ],
+    "args": [],
+    "answer": null,
+    "answer_not": "(?i)передал ответ",
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
     "id": "x1",
     "cat": "error",
     "user": "Запусти агента, пусть проверит свободное место на rpi",

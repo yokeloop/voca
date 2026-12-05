@@ -4,7 +4,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import httpx
@@ -74,9 +74,10 @@ def test_corpus_ids_unique_and_kept() -> None:
         "e11",
         "e12",
         "e13",
+        "e14",
     }
     assert {"r1", "r2", "r3", "r4"} <= set(ids)
-    assert len(CASES) == 89
+    assert len(CASES) == 90
 
 
 def test_corpus_tools_in_plan_set() -> None:
@@ -282,7 +283,7 @@ def test_mocks_question() -> None:
 
 
 def test_s3_tasks_wait_for_answer() -> None:
-    for key in ("e2", "e3", "e8", "e10", "e11", "e12", "e13"):
+    for key in ("e2", "e3", "e8", "e10", "e11", "e12", "e13", "e14"):
         task = next(task for task in BY_ID[key]["tasks"] if task["id"] == "a1")
         assert task["status"] == "waiting_answer"
         assert task["question"]
@@ -305,6 +306,31 @@ def test_answer_turn_record() -> None:
     assert final == ANSWER_PHRASE
     assert raw["final"] == ANSWER_PHRASE
     assert bench.score(case, calls, final, [])["pass"] is True
+
+
+def test_asked_task_needs_spoken_question() -> None:
+    for key in ("e3", "e10", "e11", "e12", "e13"):
+        task = bench.asked_task(BY_ID[key])
+        assert task is not None and task["id"] == "a1"
+    assert bench.asked_task(BY_ID["e8"]) is None
+    assert bench.asked_task(BY_ID["e14"]) is None
+
+
+def test_explain_prompt_clips_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[llm.ChatContext] = []
+
+    async def chat(model: Any, ctx: llm.ChatContext, tools: Any) -> Any:
+        seen.append(ctx)
+        return SimpleNamespace(text="Не знаю.", tool_calls=[])
+
+    monkeypatch.setattr(bench, "run_chat", chat)
+    case = BY_ID["e10"]
+    task = {**case["tasks"][0], "text": "x" * 200}
+    asyncio.run(bench.explain_turn(None, case, task))
+    system = seen[0].items[0]
+    assert isinstance(system, llm.ChatMessage)
+    data = json.loads((system.text_content or "").split("\n", 1)[1])
+    assert data["поручение"] == bench.clip("x" * 200, bench.APPROVAL_LIMIT)
 
 
 def test_answers_without_gate() -> None:
