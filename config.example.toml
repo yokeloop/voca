@@ -148,9 +148,8 @@ threshold_high = 0.59
 sorter_route_instructions = "Голосовой ассистент умеет сам быстро: погода, время, короткий поиск, задачи и входящие mypi, память о пользователе: запомнить, забыть, вспомнить, проверить запись, а также узнать статус уже запущенного поручения Hermes, передать ему сообщение или остановить его. Долгую работу (код, репозитории, файлы, серверы, логи, глубокое исследование, длинные тексты, планы) он поручает Hermes. Что нужно сделать по фразе пользователя?"
 # The confidence of a work answer needed to give the reply to Hermes without the main model.
 route_threshold = 0.4
-# The answer question, asked only when one task waits for an answer and a short reply matches one of its choices:
-# is the reply an answer to Hermes; below the threshold the turn goes to the main model.
-sorter_answer_instructions = "Hermes задал пользователю вопрос с вариантами ответа; последняя фраза агента — этот вопрос. Что делает пользователь этой фразой?"
+# The answer question, asked for every reply while a task waits for an answer to a Hermes question, the question and its choices as the agent's last phrase: answer sends the whole reply to Hermes, ask is explained by a side call of the main model and the question is repeated, other is an ordinary turn; below the threshold, on a failure or without the decision model the turn is other.
+sorter_answer_instructions = "Hermes, выполняя поручение, задал пользователю вопрос; последняя фраза агента — этот вопрос, после него могут быть перечислены варианты ответа. Что делает пользователь этой фразой?"
 answer_threshold = 0.75
 
 [decision.sorter_criteria]
@@ -181,9 +180,10 @@ talk = "просто ответить словами"
 steer = "поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»"
 
 [decision.sorter_answer_criteria]
-# Exactly these two; answer sends the reply to Hermes.
-answer = "отвечает на вопрос Hermes: называет или выбирает вариант, даже одним словом и с вопросительной интонацией: «второй», «давай первый», «первый?»"
-other = "спрашивает о вариантах, переспрашивает или говорит о другом: «а чем они отличаются?», «почему этот?», «какой из них лучше?»"
+# Exactly these three; only answer sends the reply to Hermes.
+answer = "отвечает на вопрос Hermes: выбирает вариант или называет свой ответ, соглашается, отказывается или просит пропустить, даже одним словом и с вопросительной интонацией: «второй», «давай зелёный», «да, удаляй», «пропусти», «синий?»"
+ask = "спрашивает о самом вопросе Hermes, а не отвечает: просит объяснить, повторить, сравнить варианты или посоветовать, сомневается: «а зачем?», «почему этот?», «а в чём разница?», «повтори вопрос», «а что посоветуешь?»"
+other = "говорит о другом, не о вопросе Hermes: «который час?», «запомни, что…», новая просьба"
 
 # [tools]
 # The main model's own tools. Without this section only get_time is on (local time, zoneinfo, no network);

@@ -10,8 +10,8 @@ Read = Literal["read", "other"]
 READS: tuple[Read, ...] = ("read", "other")
 Route = Literal["work", "quick", "talk", "steer"]
 ROUTES: tuple[Route, ...] = ("work", "quick", "talk", "steer")
-Answer = Literal["answer", "other"]
-ANSWERS: tuple[Answer, ...] = ("answer", "other")
+Answer = Literal["answer", "ask", "other"]
+ANSWERS: tuple[Answer, ...] = ("answer", "ask", "other")
 Ask = Literal["plain", "read", "stream", "route", "answer"]
 
 

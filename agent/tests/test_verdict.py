@@ -153,7 +153,11 @@ def test_body_answer_ask_only_answer() -> None:
                 "answer": {
                     "type": "choice",
                     "instructions": "Отвечает ли на вопрос Hermes?",
-                    "criteria": {"answer": "ответ answer", "other": "ответ other"},
+                    "criteria": {
+                        "answer": "ответ answer",
+                        "ask": "ответ ask",
+                        "other": "ответ other",
+                    },
                 }
             },
         }
@@ -229,6 +233,10 @@ def test_read_sort_answer() -> None:
     data = {"answers": {"answer": choice("answer", 0.8)}}
     assert read_sort(data, 40, ask="answer") == Sorted(
         None, 0.0, 40, answer="answer", answer_confidence=0.8
+    )
+    asked = {"answers": {"answer": choice("ask", 0.7)}}
+    assert read_sort(asked, 40, ask="answer") == Sorted(
+        None, 0.0, 40, answer="ask", answer_confidence=0.7
     )
     assert read_sort(sort_answer("reply"), 40, ask="answer") == DecisionFailure(
         "bad_answer", 40
