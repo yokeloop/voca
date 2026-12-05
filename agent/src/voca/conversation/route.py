@@ -1,10 +1,9 @@
 import json
-import os
 import random
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from voca.conversation.verdict import DecisionFailure, Sorted, words
+from voca.conversation.verdict import DecisionFailure, Sorted
 
 Decision = Literal["work", "steer"]
 
@@ -18,7 +17,6 @@ PHRASES = (
 )
 FAILED_PHRASE = "Не получилось поручить: Hermes сейчас недоступен."
 ANSWER_PHRASE = "Передал ответ."
-ANSWER_WORDS = 4
 QUESTION_UNKNOWN = "Не знаю, Hermes этого не пояснил."
 QUESTION_ASK_PROMPT = (
     "Hermes, выполняя поручение пользователя, задал ему вопрос, он ниже в JSON "
@@ -84,23 +82,6 @@ def question_again(question: str, choices: Sequence[str]) -> str:
 def question_ask_prompt(task: str, question: str, choices: Sequence[str]) -> str:
     data = {"поручение": task, "вопрос": question, "варианты": list(choices)}
     return f"{QUESTION_ASK_PROMPT}\n{json.dumps(data, ensure_ascii=False)}"
-
-
-def similar(word: str, head: str) -> bool:
-    common = len(os.path.commonprefix([word, head]))
-    return common >= 4 and common >= min(len(word), len(head)) - 2
-
-
-def answer_choice(text: str, choices: Sequence[str]) -> str | None:
-    said = words(text)
-    if not said or len(said) > ANSWER_WORDS:
-        return None
-    found = []
-    for choice in choices:
-        heads = words(choice)
-        if heads and any(similar(word, heads[0]) for word in said):
-            found.append(choice)
-    return found[0] if len(found) == 1 else None
 
 
 RECENT_FILLERS = 5

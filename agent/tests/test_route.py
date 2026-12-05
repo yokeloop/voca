@@ -7,7 +7,6 @@ from voca.conversation.route import (
     PAIRS,
     PHRASES,
     QUESTION_ASK_PROMPT,
-    answer_choice,
     answer_last,
     decide,
     pick,
@@ -103,31 +102,6 @@ def test_pick_never_repeats_last() -> None:
         assert last != PHRASES[2]
         assert last in PHRASES
     assert FAILED_PHRASE not in PHRASES
-
-
-CHOICES = ["удалить (Recommended)", "переписать"]
-
-
-def test_answer_choice_matches_word_forms() -> None:
-    assert answer_choice("Удали", CHOICES) == "удалить (Recommended)"
-    assert answer_choice("перепиши.", CHOICES) == "переписать"
-    assert answer_choice("Давай, перепиши его", CHOICES) == "переписать"
-    assert answer_choice("Синий?", ["Синий", "Красный"]) == "Синий"
-
-
-def test_answer_choice_no_match() -> None:
-    assert answer_choice("как дела", CHOICES) is None
-    assert answer_choice("уд", CHOICES) is None
-    assert answer_choice("Удали его, а потом прогони тесты", CHOICES) is None
-    assert answer_choice("Удали", []) is None
-
-
-def test_answer_choice_keeps_question_prefix() -> None:
-    assert answer_choice("Почему синий?", ["Синий", "Красный"]) == "Синий"
-
-
-def test_answer_choice_ambiguous() -> None:
-    assert answer_choice("удали", ["удалить", "удалить всё"]) is None
 
 
 def test_answer_last() -> None:
