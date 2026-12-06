@@ -37,6 +37,7 @@ from voca.app.wiring import (
     make_tools,
 )
 from voca.clientio.actions import bind_actions
+from voca.clientio.browser import BrowserRpc
 from voca.clientio.cards import CardState
 from voca.clientio.history import HistoryChannel, send_on_wait
 from voca.clientio.metrics import bind_metrics
@@ -173,6 +174,7 @@ async def entrypoint(ctx: JobContext) -> None:
         approval_reminder_s=settings.delegation.approval_reminder_s,
         memory_path=settings.memory.path,
         models=models,
+        browser=BrowserRpc(ctx.room, lambda: session.room_io.linked_participant),
         load_words=settings.models.words(),
         wake_word=settings.models.load_words[0],
         route_threshold=settings.decision.route_threshold,

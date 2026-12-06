@@ -94,6 +94,8 @@ TOOL_NAMES = frozenset(
         "list_notifications",
         "unload_models",
         "load_models",
+        "mute_microphone",
+        "leave_room",
         "get_time",
         "get_weather",
         "web_search",
@@ -381,7 +383,7 @@ class Mocks:
                 "chars": 96,
                 "max_chars": 2200,
             }
-        if name in ("unload_models", "load_models"):
+        if name in ("unload_models", "load_models", "mute_microphone", "leave_room"):
             return {"ok": True}
         if name == "list_notifications":
             return {
