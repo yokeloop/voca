@@ -1450,11 +1450,20 @@ def test_clip() -> None:
 def test_clip_short_preamble_keeps_words() -> None:
     lines = "\n".join(f"- строка {n} без точки в конце" for n in range(100))
     digest = f"Готово, вот сводка.\n{lines}"
-    cut = clip(digest, EVENT_RESULT_LIMIT)
-    assert EVENT_RESULT_LIMIT // 2 <= len(cut) <= EVENT_RESULT_LIMIT + 1
+    cut = clip(digest, EVENT_RESULT_LIMIT, words=True)
+    assert EVENT_RESULT_LIMIT // 2 <= len(cut) <= EVENT_RESULT_LIMIT
     assert " ".join(digest.split()).startswith(cut)
+    assert clip(digest, EVENT_RESULT_LIMIT) == "Готово, вот сводка."
+    task = finished("a", digest)
+    event = Event("a", EventKind.RESULT, "", EventState.ARRIVED, 0.0, 0.0, id=1)
+    for view in (
+        notification_view(event, task, 0.0, result_limit=EVENT_RESULT_LIMIT),
+        task_view(task, result_limit=EVENT_RESULT_LIMIT),
+    ):
+        assert view["result"] == cut
+    assert notification_view(event, task, 0.0)["result"] == "Готово, вот сводка."
     text = " ".join(sentence(letter, 700) for letter in "абв")
-    kept = clip(text, EVENT_RESULT_LIMIT)
+    kept = clip(text, EVENT_RESULT_LIMIT, words=True)
     assert kept == " ".join(sentence(letter, 700) for letter in "аб")
 
 

@@ -208,13 +208,13 @@ def refusal(component: str, *, tts_down: bool) -> str | None:
     return REFUSALS.get(component)
 
 
-def clip(text: str, limit: int = SPEECH_LIMIT) -> str:
+def clip(text: str, limit: int = SPEECH_LIMIT, words: bool = False) -> str:
     text = " ".join(text.split())
     if len(text) <= limit:
         return text
     head = text[: limit + 1]
     found = re.match(r".*[.!?…](?= )", head)
-    if found is not None and len(found.group(0).rstrip()) >= limit // 2:
+    if found is not None and (not words or len(found.group(0).rstrip()) >= limit // 2):
         return found.group(0).rstrip()
     space = head.rfind(" ")
     return (head[:space] if space > 0 else text[:limit]).rstrip()
@@ -250,7 +250,9 @@ def task_view(
         "status": task.status.value,
     }
     if task.status == TaskStatus.SUCCEEDED:
-        view["result"] = clip(task.result or "", result_limit)
+        view["result"] = clip(
+            task.result or "", result_limit, words=result_limit == EVENT_RESULT_LIMIT
+        )
     elif task.status == TaskStatus.FAILED:
         view["error"] = FAILURE_REASONS.get(task.error or "", FAILURE_DEFAULT)
     if task.status == TaskStatus.WAITING_ANSWER and task.question is not None:
@@ -298,7 +300,9 @@ def notification_view(
     if event.kind == EventKind.APPROVAL:
         view["danger"] = None if event.danger is None else event.danger.value
     elif event.kind == EventKind.RESULT:
-        view["result"] = clip(task.result or "", result_limit)
+        view["result"] = clip(
+            task.result or "", result_limit, words=result_limit == EVENT_RESULT_LIMIT
+        )
     elif event.kind == EventKind.QUESTION:
         view.update(question_view(task.question or {}))
     else:
