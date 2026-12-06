@@ -1730,7 +1730,11 @@ class VocaAgent(Agent):
                     new_message.text_content or "",
                     result.answer_confidence,
                 )
-                if verdict in ("answer", "ask"):
+                if (
+                    verdict in ("answer", "ask")
+                    and self._live_question() == live
+                    and await self._asked_task_of(live) is not None
+                ):
                     choice = verdict
             if choice == "answer":
                 await self._answer_hermes(task, new_message)
@@ -1754,10 +1758,17 @@ class VocaAgent(Agent):
         self.reminding.add(request_id)
         self._spawn(self._remind_later(self.speaker, task.tool_call_id, request_id))
 
+    def _heard(self, key: str, request_id: str) -> bool:
+        return (key, request_id) == self.last_question or any(
+            item.type == "message"
+            and item.extra.get(QUESTION_MARK) == [key, request_id]
+            for item in self.chat_ctx.items
+        )
+
     def _refuse_answer(self, tasks: list[Task]) -> NoReturn:
         for task in tasks:
             request_id = open_question(task)
-            if request_id is not None:
+            if request_id is not None and self._heard(task.tool_call_id, request_id):
                 self.reminded.discard(request_id)
                 self._remind_question(task)
         raise ToolError(NOT_ANSWERABLE)
@@ -1809,7 +1820,9 @@ class VocaAgent(Agent):
         text = new_message.text_content or ""
         key = short_id(task.tool_call_id)
         try:
-            answered = await self.delegation.steer(task.tool_call_id, text)
+            answered = await self.delegation.steer(
+                task.tool_call_id, text, open_question(task)
+            )
         except DelegationError:
             logging.getLogger("voca.tasks").warning("answer not sent: %s", key)
             return
@@ -1862,6 +1875,7 @@ class VocaAgent(Agent):
     ) -> Answer:
         started = time.monotonic()
         verdict: Answer = "other"
+        reason: str | None = "error"
         model = self.session.llm
         if isinstance(model, llm.LLM):
             ctx = llm.ChatContext.empty()
@@ -1878,17 +1892,22 @@ class VocaAgent(Agent):
                         async for chunk in stream:
                             if chunk.delta is not None and chunk.delta.content:
                                 parts.append(chunk.delta.content)
+                found, rest, inside = scan("".join(parts), False)
+                read = read_check(found if inside else found + rest)
+                verdict = read or "other"
+                reason = None if read is not None else "unparsed"
+            except TimeoutError:
+                logging.getLogger("voca.tasks").warning("answer check timed out")
+                reason = "timeout"
             except Exception:
                 logging.getLogger("voca.tasks").warning(
                     "answer check failed", exc_info=True
                 )
-                parts = []
-            found, rest, inside = scan("".join(parts), False)
-            verdict = read_check(found if inside else found + rest) or "other"
         self.log.write(
             "answer_check",
             gate_confidence=confidence,
             verdict=verdict,
+            reason=reason,
             ms=round((time.monotonic() - started) * 1000),
         )
         return verdict

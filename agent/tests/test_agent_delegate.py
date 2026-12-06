@@ -2580,9 +2580,11 @@ def answer_stand(
     steered: list[tuple[str, str]] = []
     steer = stand.service.steer
 
-    async def recording(key: str, text: str) -> dict[str, Any] | None:
+    async def recording(
+        key: str, text: str, request_id: str | None = None
+    ) -> dict[str, Any] | None:
         steered.append((key, text))
-        return await steer(key, text)
+        return await steer(key, text, request_id)
 
     monkeypatch.setattr(stand.service, "steer", recording)
     return stand, session, steered, archived
@@ -2858,7 +2860,11 @@ def test_band_checked_answer_goes_to_clarify(
         assert isinstance(user, llm.ChatMessage)
         assert user.text_content == "Назови его итоги"
         [row] = check_rows(stand)
-        assert (row["gate_confidence"], row["verdict"]) == (0.55, "answer")
+        assert (row["gate_confidence"], row["verdict"], row["reason"]) == (
+            0.55,
+            "answer",
+            None,
+        )
         assert isinstance(row["ms"], int)
 
     asyncio.run(main())
@@ -2881,16 +2887,17 @@ def test_band_checked_ask_is_explained(
 
 
 @pytest.mark.parametrize(
-    "fake",
+    ("fake", "reason"),
     [
-        FakeLLM('{"choice": "other"}'),
-        FakeLLM("Да, это ответ."),
-        FakeLLM('```json\n{"choice": "answer"}\n```'),
-        FakeLLM(error=TimeoutError()),
+        (FakeLLM('{"choice": "other"}'), None),
+        (FakeLLM("Да, это ответ."), "unparsed"),
+        (FakeLLM('```json\n{"choice": "answer"}\n```'), "unparsed"),
+        (FakeLLM(error=TimeoutError()), "timeout"),
+        (FakeLLM(error=RuntimeError("down")), "error"),
     ],
 )
 def test_band_check_not_answer_goes_to_model(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: FakeLLM
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake: FakeLLM, reason: str | None
 ) -> None:
     async def main() -> None:
         sorter = RouteSorter({"Назови его итоги": answered("answer", 0.55)})
@@ -2901,7 +2908,88 @@ def test_band_check_not_answer_goes_to_model(
         assert steered == []
         assert stand.backend.clarified == []
         [row] = check_rows(stand)
-        assert row["verdict"] == "other"
+        assert (row["verdict"], row["reason"]) == ("other", reason)
+
+    asyncio.run(main())
+
+
+class ChangingLLM(FakeLLM):
+    def __init__(self, stand: Stand) -> None:
+        super().__init__('{"choice": "answer"}')
+        self.stand = stand
+
+    def chat(self, *, chat_ctx: llm.ChatContext, **kwargs: Any) -> Any:
+        self.stand.put(asking("a1", request_id="p2"))
+        return super().chat(chat_ctx=chat_ctx, **kwargs)
+
+
+def test_question_changed_during_check_not_answered(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        sorter = RouteSorter({"Назови его итоги": answered("answer", 0.55)})
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch, sorter)
+        session.llm = ChangingLLM(stand)
+        await hear(stand, asking("a1"))
+        assert not await route_turn(stand.agent, said("Назови его итоги"))
+        assert steered == []
+        assert stand.backend.clarified == []
+
+    asyncio.run(main())
+
+
+class ChangingSorter(RouteSorter):
+    def __init__(self, stand: Stand, script: dict[str, Sorted | DecisionFailure]):
+        super().__init__(script)
+        self.stand = stand
+
+    async def sort(
+        self, state: dict[str, str], ask: Ask = "plain"
+    ) -> Sorted | DecisionFailure:
+        if ask == "answer":
+            self.stand.put(asking("a1", request_id="p2"))
+        return await super().sort(state, ask)
+
+
+def test_stale_answer_never_clarifies_new_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, steered, _ = answer_stand(tmp_path, monkeypatch)
+        sorter = ChangingSorter(stand, {"Синий": answered()})
+        stand.agent.sorter = sorter
+        stand.agent.sorter_prompt = DecisionConfig().sorter_prompt()
+        stand.agent.answer_threshold = DecisionConfig().answer_threshold
+        await hear(stand, asking("a1"))
+        assert not await route_turn(stand.agent, said("Синий"))
+        assert steered == [("a1", "Синий")]
+        assert stand.backend.clarified == []
+        assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_refusal_does_not_repeat_unheard_question(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand, session, _, _ = answer_stand(tmp_path, monkeypatch)
+        session.agent = stand.agent
+        task = asking("a1")
+        await ask(stand, task)
+        stand.start(session)
+        stand.agent.on_task_change(task)
+        await settle()
+        with pytest.raises(ToolError, match=NOT_ANSWERABLE):
+            await stand.agent.steer_task("синий")
+        await settle()
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await settle()
+        assert session.calls == []
+        assert len(session.replies) == 1
+        assert reminded_rows(stand) == []
+        await stand.agent.stop_delegation()
 
     asyncio.run(main())
 
