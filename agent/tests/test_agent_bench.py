@@ -511,6 +511,7 @@ class FakeChat:
         self.results = results
         self.choices: list[Any] = []
         self.conn_options: list[Any] = []
+        self.contexts: list[Any] = []
 
     async def __call__(
         self,
@@ -521,6 +522,7 @@ class FakeChat:
         conn_options: Any = None,
     ) -> Any:
         self.choices.append(tool_choice)
+        self.contexts.append(ctx)
         self.conn_options.append(conn_options)
         return self.results[min(len(self.choices), len(self.results)) - 1]
 
@@ -587,6 +589,21 @@ def test_event_turn_guards(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     assert final == "Кстати, Hermes исправил 5 тестов, все проходят."
     assert bench.score(case, calls, final, texts)["opener"] is True
     assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
+
+
+def test_event_turn_sends_full_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeChat([chat("99 коммитов, последний — VOCA-78.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["e23"]
+    asyncio.run(bench.event_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case))
+    system = fake.contexts[-1].items[-1]
+    assert system.role == "system"
+    [view] = json.loads((system.text_content or "").split("\n", 1)[1])["events"]
+    full = " ".join(case["tasks"][0]["result"].split())
+    assert view["result"] == full
+    assert "99 коммитов" in view["result"]
 
 
 class FakeComplete:

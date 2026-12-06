@@ -146,6 +146,7 @@ SPEECH_LIMIT = 300
 UNHEARD_RETRY_S = 2.0
 RECENT_LIMIT = 5
 TOOL_RESULT_LIMIT = SPEECH_LIMIT
+EVENT_RESULT_LIMIT = 2000
 CALL_LIMIT = 4
 EMPTY_REPLY = "Не получилось ответить, повторите, пожалуйста."
 FAILURE_REASONS = {
@@ -240,14 +241,16 @@ def short_id(key: str) -> str:
     return key
 
 
-def task_view(task: Task, denied: bool = False) -> dict[str, Any]:
+def task_view(
+    task: Task, denied: bool = False, result_limit: int = TOOL_RESULT_LIMIT
+) -> dict[str, Any]:
     view: dict[str, Any] = {
         "id": short_id(task.tool_call_id),
         "text": clip(task.text, APPROVAL_LIMIT),
         "status": task.status.value,
     }
     if task.status == TaskStatus.SUCCEEDED:
-        view["result"] = clip(task.result or "", TOOL_RESULT_LIMIT)
+        view["result"] = clip(task.result or "", result_limit)
     elif task.status == TaskStatus.FAILED:
         view["error"] = FAILURE_REASONS.get(task.error or "", FAILURE_DEFAULT)
     if task.status == TaskStatus.WAITING_ANSWER and task.question is not None:
@@ -281,7 +284,9 @@ def heard(handle: SpeechHandle) -> bool:
     )
 
 
-def notification_view(event: Event, task: Task, now: float) -> dict[str, Any]:
+def notification_view(
+    event: Event, task: Task, now: float, result_limit: int = TOOL_RESULT_LIMIT
+) -> dict[str, Any]:
     view: dict[str, Any] = {
         "id": str(event.id),
         "task": short_id(event.tool_call_id),
@@ -293,7 +298,7 @@ def notification_view(event: Event, task: Task, now: float) -> dict[str, Any]:
     if event.kind == EventKind.APPROVAL:
         view["danger"] = None if event.danger is None else event.danger.value
     elif event.kind == EventKind.RESULT:
-        view["result"] = clip(task.result or "", TOOL_RESULT_LIMIT)
+        view["result"] = clip(task.result or "", result_limit)
     elif event.kind == EventKind.QUESTION:
         view.update(question_view(task.question or {}))
     else:
@@ -924,9 +929,11 @@ class VocaAgent(Agent):
         keys = [task.tool_call_id for task in tasks]
         spoken = list(keys)
         views = [
-            notification_view(events[task.tool_call_id], task, now)
+            notification_view(
+                events[task.tool_call_id], task, now, result_limit=EVENT_RESULT_LIMIT
+            )
             if task.tool_call_id in events
-            else task_view(task)
+            else task_view(task, result_limit=EVENT_RESULT_LIMIT)
             for task in tasks
         ]
         for task in tasks:

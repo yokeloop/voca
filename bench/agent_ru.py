@@ -24,6 +24,7 @@ from voca.config import DecisionConfig, Settings
 from voca.conversation.agent import (
     APPROVAL_LIMIT,
     CALL_LIMIT,
+    EVENT_RESULT_LIMIT,
     NOT_ANSWERABLE,
     NOT_STEERABLE,
     TASK_CLOSED,
@@ -858,7 +859,10 @@ async def event_turn(
                 ),
             ]
         )
-        ctx.add_message(role="system", content=events_prompt([task_view(task)]))
+        ctx.add_message(
+            role="system",
+            content=events_prompt([task_view(task, result_limit=EVENT_RESULT_LIMIT)]),
+        )
     result = await run_chat(
         model, ctx, tools, tool_choice="none", conn_options=LLM_CONN_OPTIONS
     )

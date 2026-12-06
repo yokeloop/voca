@@ -23,11 +23,13 @@ from voca.config import DecisionConfig
 from voca.conversation import agent as agent_module
 from voca.conversation.agent import (
     EVENT_PROMPT,
+    EVENT_RESULT_LIMIT,
     EVENT_SILENCE_S,
     NOT_ANSWERABLE,
     QUESTION_MARK,
     QUESTION_PROMPT,
     SPEECH_LIMIT,
+    TOOL_RESULT_LIMIT,
     UNHEARD_RETRY_S,
     VocaAgent,
     clip,
@@ -37,6 +39,7 @@ from voca.conversation.agent import (
     question_prompt,
     records,
     result_outcome,
+    task_view,
 )
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
@@ -1636,7 +1639,7 @@ def test_event_record_uses_notification_view(tmp_path: Path) -> None:
         stand.open()
         await until(lambda: len(session.replies) == 1)
         (event,) = stand.repo.events.values()
-        view = notification_view(event, task, NOW)
+        view = notification_view(event, task, NOW, result_limit=EVENT_RESULT_LIMIT)
         assert view["kind"] == "result"
         assert isinstance(view["id"], str)
         assert session.replies[0][0] == events_prompt([view])
@@ -1645,6 +1648,48 @@ def test_event_record_uses_notification_view(tmp_path: Path) -> None:
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
+
+
+DIGEST = (
+    "Готово, вот сводка.\n\n## Итог\n"
+    + "- работа по задачам потока шла всю неделю без остановок и сбоев\n" * 5
+    + "- **99 коммитов** в main, последний — слияние VOCA-78\n"
+    + "- открыт один PR, он ждёт ручной проверки инженера\n" * 18
+)
+
+
+def test_event_reply_has_full_result(tmp_path: Path) -> None:
+    async def main(result: str) -> str:
+        stand = Stand(tmp_path / str(len(result)))
+        task = finished("a", result)
+        await stand.repo.save(task, NOW, arrival(task, NOW))
+        session = FakeSession()
+        stand.start(session)
+        stand.agent.enqueue(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await stand.agent.stop_delegation()
+        body = session.replies[0][0].split("\n", 1)[1]
+        found: str = json.loads(body)["events"][0]["result"]
+        return found
+
+    assert " ".join(DIGEST.split()).index("99 коммитов") > TOOL_RESULT_LIMIT
+    assert 1200 < len(DIGEST) < 1400
+    assert asyncio.run(main(DIGEST)) == " ".join(DIGEST.split())
+    long = asyncio.run(main("слово " * 600))
+    assert TOOL_RESULT_LIMIT < len(long) <= EVENT_RESULT_LIMIT
+
+
+def test_tool_views_keep_tool_limit() -> None:
+    task = finished("a", "слово " * 3800)
+    event = Event("a", EventKind.RESULT, "", EventState.ARRIVED, 0.0, 0.0, id=1)
+    assert len(notification_view(event, task, 0.0)["result"]) <= TOOL_RESULT_LIMIT
+    assert len(task_view(task)["result"]) <= TOOL_RESULT_LIMIT
+    for view in (
+        notification_view(event, task, 0.0, result_limit=EVENT_RESULT_LIMIT),
+        task_view(task, result_limit=EVENT_RESULT_LIMIT),
+    ):
+        assert TOOL_RESULT_LIMIT < len(view["result"]) <= EVENT_RESULT_LIMIT
 
 
 def test_interrupted_reply_keeps_event_open(tmp_path: Path) -> None:
