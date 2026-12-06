@@ -237,6 +237,8 @@ def test_decision_defaults() -> None:
         "exit",
         "other",
     }
+    assert prompt.call_instructions == decision.sorter_call_instructions
+    assert set(prompt.call_criteria) == {"call", "other"}
 
 
 def test_decision_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -337,6 +339,28 @@ def test_answer_criteria_must_be_complete(
     assert prompt.answer_criteria == decision.sorter_answer_criteria
     assert list(decision.sorter_answer_criteria) == ["answer", "ask", "other"]
     assert decision.answer_check_low == 0.3
+    write_config(tmp_path, monkeypatch, text)
+    with pytest.raises(pydantic.ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[decision.sorter_call_criteria]\ncall = "c"\n',
+        '[decision.sorter_call_criteria]\ncall = "c"\nother = "o"\nmore = "m"\n',
+        '[decision.sorter_call_criteria]\ncall = "c"\nother = " "\n',
+        '[decision]\nsorter_call_instructions = ""\n',
+    ],
+)
+def test_call_criteria_must_be_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    decision = Settings().decision
+    prompt = decision.sorter_prompt()
+    assert prompt.call_instructions == decision.sorter_call_instructions
+    assert prompt.call_criteria == decision.sorter_call_criteria
+    assert list(decision.sorter_call_criteria) == ["call", "other"]
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
         Settings()

@@ -5,6 +5,7 @@ import pytest
 from voca.config import DecisionConfig
 from voca.conversation.verdict import (
     ANSWERS,
+    CALLS,
     KINDS,
     MOVES,
     READS,
@@ -32,6 +33,8 @@ SORTER = SorterPrompt(
     route_criteria={name: f"путь {name}" for name in ROUTES},
     answer_instructions="Отвечает ли на вопрос Hermes?",
     answer_criteria={name: f"ответ {name}" for name in ANSWERS},
+    call_instructions="Позвал ли агента?",
+    call_criteria={name: f"зов {name}" for name in CALLS},
 )
 ROUTE = {
     "type": "choice",

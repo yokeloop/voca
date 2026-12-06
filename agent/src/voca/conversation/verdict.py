@@ -12,6 +12,8 @@ Route = Literal["work", "quick", "talk", "steer"]
 ROUTES: tuple[Route, ...] = ("work", "quick", "talk", "steer")
 Answer = Literal["answer", "ask", "other"]
 ANSWERS: tuple[Answer, ...] = ("answer", "ask", "other")
+Call = Literal["call", "other"]
+CALLS: tuple[Call, ...] = ("call", "other")
 Ask = Literal["plain", "read", "stream", "route", "answer"]
 
 
@@ -36,6 +38,8 @@ class SorterPrompt:
     route_criteria: dict[str, str]
     answer_instructions: str
     answer_criteria: dict[str, str]
+    call_instructions: str
+    call_criteria: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -51,6 +55,8 @@ class Sorted:
     route_confidence: float = 0.0
     answer: Answer | None = None
     answer_confidence: float = 0.0
+    call: Call | None = None
+    call_confidence: float = 0.0
 
 
 class Sorter(Protocol):

@@ -155,6 +155,8 @@ answer_threshold = 0.7
 # (the question, the choices and the reply, no tools, 8 s): answer goes to Hermes, ask is explained, anything else
 # is other.
 answer_check_low = 0.3
+# The call question, asked together with kind and route only when the caller requests it, the agent's names as the state line «имя агента»: did the user address the agent by name; the criteria are [decision.sorter_call_criteria].
+sorter_call_instructions = "Голосового ассистента зовут по имени; его имена — в состоянии, в строке «имя агента». Фраза пользователя распознана из речи, рядом могут говорить другие люди. Обращается ли пользователь этой фразой к ассистенту по имени?"
 
 [decision.sorter_criteria]
 # Exactly these two; noise is dropped, reply makes a turn.
@@ -188,6 +190,11 @@ steer = "поправка к поручению, которое Hermes уже в
 answer = "отвечает на вопрос Hermes: выбирает вариант или даёт своё значение вместо вариантов — называет имя, название, цвет, текст или решение, соглашается, отказывается или просит пропустить, даже одним словом и с вопросительной интонацией без вопросительного слова: «третий», «давай жёлтый», «назови его сводка за неделю», «да, стирай», «не надо, оставь», «красный?»"
 ask = "спрашивает о самом вопросе Hermes, а не отвечает: просит объяснить, уточнить, повторить, сравнить варианты или посоветовать, переспрашивает о варианте с вопросительным словом, сомневается или просит время подумать: «а для чего это?», «а какой красный?», «почему именно так?», «чем они отличаются?», «скажи ещё раз, что он спросил», «а ты бы что выбрал?», «секунду, я соображу»"
 other = "говорит о другом, не о вопросе Hermes: «какая погода?», «запомни, что…», новая просьба: «поручи ему ещё…»"
+
+[decision.sorter_call_criteria]
+# Exactly these two; call means the user addressed the agent by name.
+call = "обращается к ассистенту по имени из строки «имя агента»: зовёт его, просит или спрашивает его; имя стоит как обращение — в начале или в конце фразы, или фраза — одно имя"
+other = "не обращается к ассистенту: называет его имя в разговоре о нём или о проекте, говорит о нём в третьем лице, или имени во фразе нет"
 
 # [tools]
 # The main model's own tools. Without this section only get_time is on (local time, zoneinfo, no network);

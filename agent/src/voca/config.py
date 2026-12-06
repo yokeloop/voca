@@ -21,6 +21,7 @@ from pydantic_settings import (
 from voca.conversation.approval_stream import Thresholds
 from voca.conversation.verdict import (
     ANSWERS,
+    CALLS,
     KINDS,
     MOVES,
     READS,
@@ -179,6 +180,18 @@ class DecisionConfig(BaseModel):
     }
     answer_threshold: float = Field(default=0.7, gt=0, le=1)
     answer_check_low: float = Field(default=0.3, gt=0, le=1)
+    sorter_call_instructions: str = (
+        "Голосового ассистента зовут по имени; его имена — в состоянии, в строке "
+        "«имя агента». Фраза пользователя распознана из речи, рядом могут говорить "
+        "другие люди. Обращается ли пользователь этой фразой к ассистенту по имени?"
+    )
+    sorter_call_criteria: dict[str, str] = {
+        "call": "обращается к ассистенту по имени из строки «имя агента»: зовёт его, "
+        "просит или спрашивает его; имя стоит как обращение — в начале или в конце "
+        "фразы, или фраза — одно имя",
+        "other": "не обращается к ассистенту: называет его имя в разговоре о нём или "
+        "о проекте, говорит о нём в третьем лице, или имени во фразе нет",
+    }
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.59, gt=0, le=1)
@@ -205,6 +218,8 @@ class DecisionConfig(BaseModel):
             raise ValueError(
                 "decision.sorter_answer_criteria: нужны " + ", ".join(ANSWERS)
             )
+        if set(self.sorter_call_criteria) != set(CALLS):
+            raise ValueError("decision.sorter_call_criteria: нужны " + ", ".join(CALLS))
         texts = {
             "url": self.url,
             "model": self.model,
@@ -233,6 +248,11 @@ class DecisionConfig(BaseModel):
                 f"sorter_answer_criteria.{name}": text
                 for name, text in self.sorter_answer_criteria.items()
             },
+            "sorter_call_instructions": self.sorter_call_instructions,
+            **{
+                f"sorter_call_criteria.{name}": text
+                for name, text in self.sorter_call_criteria.items()
+            },
         }
         for name, text in texts.items():
             if not text.strip():
@@ -259,6 +279,8 @@ class DecisionConfig(BaseModel):
             route_criteria=dict(self.sorter_route_criteria),
             answer_instructions=self.sorter_answer_instructions,
             answer_criteria=dict(self.sorter_answer_criteria),
+            call_instructions=self.sorter_call_instructions,
+            call_criteria=dict(self.sorter_call_criteria),
         )
 
     def thresholds(self) -> Thresholds:
