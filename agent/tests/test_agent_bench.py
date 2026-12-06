@@ -12,6 +12,7 @@ import pytest
 from livekit.agents import llm
 
 from tests.test_agent_approval import FakeLLM
+from voca.app.wiring import LLM_CONN_OPTIONS
 from voca.clientio.cards import CardState
 from voca.conversation.agent import VocaAgent
 from voca.conversation.instructions import InstructionLoader
@@ -326,7 +327,9 @@ def test_asked_task_needs_spoken_question() -> None:
 def test_explain_prompt_clips_task(monkeypatch: pytest.MonkeyPatch) -> None:
     seen: list[llm.ChatContext] = []
 
-    async def chat(model: Any, ctx: llm.ChatContext, tools: Any) -> Any:
+    async def chat(
+        model: Any, ctx: llm.ChatContext, tools: Any, conn_options: Any = None
+    ) -> Any:
         seen.append(ctx)
         return SimpleNamespace(text="Не знаю.", tool_calls=[])
 
@@ -374,6 +377,8 @@ def test_summary_empty_finals() -> None:
     spoken = record("e15", ["get_time"], "Сейчас 14:35.")
     found = bench.summary([empty, spoken, record("e18", [], "")])
     assert found["empty_finals"] == {"e15": 1, "e18": 1}
+    assert found["retries"] == 0
+    assert found["llm_errors"] == 0
 
 
 def test_answers_without_gate() -> None:
@@ -467,11 +472,18 @@ class FakeChat:
     def __init__(self, results: list[Any]) -> None:
         self.results = results
         self.choices: list[Any] = []
+        self.conn_options: list[Any] = []
 
     async def __call__(
-        self, model: Any, ctx: Any, tools: Any, tool_choice: Any = None
+        self,
+        model: Any,
+        ctx: Any,
+        tools: Any,
+        tool_choice: Any = None,
+        conn_options: Any = None,
     ) -> Any:
         self.choices.append(tool_choice)
+        self.conn_options.append(conn_options)
         return self.results[min(len(self.choices), len(self.results)) - 1]
 
 
@@ -548,13 +560,59 @@ def test_call_limit_in_bench(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
     ]
     fake = FakeChat([chat("", two)])
     monkeypatch.setattr(bench, "run_chat", fake)
-    calls, final, _, _ = asyncio.run(
+    calls, final, _, raw = asyncio.run(
         bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t3"])
     )
     assert len(calls) == 4
-    assert len(fake.choices) == 3
-    assert fake.choices[2] == "none"
+    assert len(fake.choices) == 4
+    assert fake.choices[3] == "none"
     assert final == ""
+    assert raw["retries"] == 1
+
+
+def test_model_turn_retries_empty(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeChat([chat(""), chat("В Токио 14:35.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    _, final, _, raw = asyncio.run(
+        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t1"])
+    )
+    assert final == "В Токио 14:35."
+    assert raw["retries"] == 1
+    assert len(fake.choices) == 2
+    assert fake.conn_options == [LLM_CONN_OPTIONS, LLM_CONN_OPTIONS]
+
+
+def test_model_turn_empty_twice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeChat([chat("")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["t1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
+    )
+    assert final == ""
+    assert raw["retries"] == 1
+    assert len(fake.choices) == 2
+    assert bench.score(case, calls, final, texts)["empty_final"] is True
+
+
+def test_model_turn_call_not_retried(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call = llm.FunctionToolCall(
+        name="get_time", arguments='{"timezone": "Asia/Tokyo"}', call_id=""
+    )
+    fake = FakeChat([chat("", [call]), chat("В Токио 14:35.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    _, final, _, raw = asyncio.run(
+        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t1"])
+    )
+    assert final == "В Токио 14:35."
+    assert raw["retries"] == 0
+    assert len(fake.choices) == 2
 
 
 def test_summary_s4() -> None:
