@@ -141,6 +141,8 @@ UNHEARD_RETRY_S = 2.0
 RECENT_LIMIT = 5
 TOOL_RESULT_LIMIT = SPEECH_LIMIT
 CALL_LIMIT = 4
+EMPTY_RETRIES = 1
+EMPTY_REPLY = "Не получилось ответить, повторите, пожалуйста."
 FAILURE_REASONS = {
     TIMEOUT: "не дождался результата",
     GATEWAY_RESTART: "Hermes перезапускался",
@@ -414,6 +416,14 @@ def turn_state(ctx: llm.ChatContext) -> TurnState:
         if item.type == "function_call" and not item.call_id.startswith(CODE_PREFIXES):
             calls += 1
     return TurnState(calls)
+
+
+def answered(item: llm.ChatChunk | str | FlushSentinel) -> bool:
+    if isinstance(item, str):
+        return bool(item.strip())
+    if isinstance(item, llm.ChatChunk) and item.delta is not None:
+        return bool(item.delta.tool_calls) or bool((item.delta.content or "").strip())
+    return False
 
 
 def talking(session: AgentSession[Any], voiced: SpeechHandle | None) -> bool:
@@ -2598,10 +2608,31 @@ class VocaAgent(Agent):
         model_settings: ModelSettings,
     ) -> AsyncGenerator[llm.ChatChunk | str | FlushSentinel]:
         turn = turn_state(chat_ctx)
-        known = frozenset(t.id for t in tools if isinstance(t, llm.FunctionTool))
+        asked = model_settings.tool_choice
         if turn.calls >= CALL_LIMIT and model_settings.tool_choice != "none":
             model_settings = replace(model_settings, tool_choice="none")
             self.log.write("tool_limit", calls=turn.calls, dropped=[])
+        for attempt in range(EMPTY_RETRIES + 1):
+            spoke = False
+            async for item in self._llm_attempt(chat_ctx, tools, model_settings, turn):
+                spoke = spoke or answered(item)
+                yield item
+            if spoke:
+                if attempt:
+                    self.log.write("llm_retry", reason="empty", recovered=True)
+                return
+        self.log.write("llm_retry", reason="empty", recovered=False)
+        if asked != "none":
+            yield EMPTY_REPLY
+
+    async def _llm_attempt(
+        self,
+        chat_ctx: llm.ChatContext,
+        tools: list[llm.Tool],
+        model_settings: ModelSettings,
+        turn: TurnState,
+    ) -> AsyncGenerator[llm.ChatChunk | str | FlushSentinel]:
+        known = frozenset(t.id for t in tools if isinstance(t, llm.FunctionTool))
         names: frozenset[str] = (
             frozenset()
             if model_settings.tool_choice == "none"

@@ -11,7 +11,7 @@ from livekit.agents.utils import is_given
 from livekit.agents.voice import Agent, ModelSettings
 
 from voca.clientio.cards import CardState
-from voca.conversation.agent import VocaAgent, turn_state
+from voca.conversation.agent import EMPTY_REPLY, VocaAgent, turn_state
 from voca.conversation.instructions import InstructionLoader
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.service import DelegationService
@@ -272,10 +272,10 @@ def test_text_call_unknown_tool_cut(
         monkeypatch, tmp_path, [content_chunk("set_timer{minutes:5}")], tools=[get_time]
     )
     assert calls_of(out) == []
-    assert text_of(out) == ""
+    assert text_of(out) == EMPTY_REPLY
     assert [
         (row["name"], row["executed"]) for row in rows_of(tmp_path, "text_call")
-    ] == [("set_timer", False)]
+    ] == [("set_timer", False), ("set_timer", False)]
 
 
 def test_text_call_cut_when_tool_choice_none(
@@ -304,7 +304,7 @@ def test_limit_sets_tool_choice_none(
     assert seen[0].tool_choice == "none"
     assert [row["calls"] for row in rows_of(tmp_path, "tool_limit")] == [4]
     assert calls_of(out) == []
-    assert text_of(out) == ""
+    assert text_of(out) == EMPTY_REPLY
 
 
 def test_limit_trims_native_calls(
@@ -416,3 +416,104 @@ def test_paren_call_cut_when_tool_choice_none(
     assert [
         (row["name"], row["executed"]) for row in rows_of(tmp_path, "text_call")
     ] == [("get_time", False)]
+
+
+def run_attempts(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    attempts: list[list[llm.ChatChunk | str]],
+    settings: ModelSettings | None = None,
+    tools: list[llm.Tool] | None = None,
+) -> tuple[list[llm.ChatChunk | str], int]:
+    count = 0
+
+    async def fake(
+        agent: Agent, chat_ctx: Any, tools: Any, model_settings: Any
+    ) -> AsyncIterator[llm.ChatChunk | str]:
+        nonlocal count
+        items = attempts[count]
+        count += 1
+        for item in items:
+            yield item
+
+    monkeypatch.setattr(Agent.default, "llm_node", fake)
+    agent = make_agent(tmp_path)
+
+    async def main() -> list[llm.ChatChunk | str]:
+        node = agent.llm_node(
+            user_ctx("Который час?"), tools or [], settings or ModelSettings()
+        )
+        assert isinstance(node, AsyncIterable)
+        return [item async for item in node]
+
+    out = asyncio.run(main())
+    agent.log.close()
+    return out, count
+
+
+def retries_of(tmp_path: Path) -> list[tuple[str, bool]]:
+    return [(row["reason"], row["recovered"]) for row in rows_of(tmp_path, "llm_retry")]
+
+
+def test_empty_turn_retried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    usage_chunk = llm.ChatChunk(id="c", usage=USAGE)
+    out, count = run_attempts(
+        monkeypatch,
+        tmp_path,
+        [[usage_chunk], [content_chunk("Сейчас 14:35.")]],
+    )
+    assert count == 2
+    assert text_of(out) == "Сейчас 14:35."
+    assert retries_of(tmp_path) == [("empty", True)]
+
+
+def test_empty_turn_twice_says_phrase(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, count = run_attempts(
+        monkeypatch, tmp_path, [[], []], settings=ModelSettings(), tools=[get_time]
+    )
+    assert count == 2
+    assert text_of(out) == EMPTY_REPLY
+    assert retries_of(tmp_path) == [("empty", False)]
+
+
+def test_empty_turn_twice_silent_when_tool_choice_none(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, count = run_attempts(
+        monkeypatch, tmp_path, [[], []], settings=ModelSettings(tool_choice="none")
+    )
+    assert count == 2
+    assert text_of(out) == ""
+    assert retries_of(tmp_path) == [("empty", False)]
+
+
+def test_call_not_retried(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    chunk = llm.ChatChunk(
+        id="c",
+        delta=llm.ChoiceDelta(
+            role="assistant",
+            tool_calls=[
+                llm.FunctionToolCall(name="get_time", arguments="{}", call_id="n1"),
+            ],
+        ),
+    )
+    out, count = run_attempts(monkeypatch, tmp_path, [[chunk]], tools=[get_time])
+    assert count == 1
+    assert len(calls_of(out)) == 1
+    assert rows_of(tmp_path, "llm_retry") == []
+
+
+def test_cut_markup_counts_as_empty(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    out, count = run_attempts(
+        monkeypatch,
+        tmp_path,
+        [[content_chunk("set_timer{minutes:5}")], [content_chunk("Сейчас 14:35.")]],
+        tools=[get_time],
+    )
+    assert count == 2
+    assert text_of(out) == "Сейчас 14:35."
+    assert retries_of(tmp_path) == [("empty", True)]
