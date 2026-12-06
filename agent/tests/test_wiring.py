@@ -402,13 +402,13 @@ def completion(message: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_complete(
-    replies: list[web.Response], tool_choice: Any
+    reply: Callable[[], web.Response], tool_choice: Any
 ) -> tuple[list[dict[str, Any]], llm.ChatChunk | Exception]:
     bodies: list[dict[str, Any]] = []
 
     async def chat(request: web.Request) -> web.Response:
         bodies.append(await request.json())
-        return replies[min(len(bodies), len(replies)) - 1]
+        return reply()
 
     async def main() -> llm.ChatChunk | Exception:
         app = web.Application()
@@ -431,7 +431,7 @@ def run_complete(
 def test_make_complete_text() -> None:
     raw = "<|channel>call:get_time{timezone:null}<tool_call|>"
     bodies, chunk = run_complete(
-        [web.json_response(completion({"role": "assistant", "content": raw}))],
+        lambda: web.json_response(completion({"role": "assistant", "content": raw})),
         "none",
     )
     assert isinstance(chunk, llm.ChatChunk) and chunk.delta is not None
@@ -454,11 +454,9 @@ def test_make_complete_native_call() -> None:
         "function": {"name": "get_time", "arguments": "{}"},
     }
     bodies, chunk = run_complete(
-        [
-            web.json_response(
-                completion({"role": "assistant", "content": None, "tool_calls": [call]})
-            )
-        ],
+        lambda: web.json_response(
+            completion({"role": "assistant", "content": None, "tool_calls": [call]})
+        ),
         NOT_GIVEN,
     )
     assert isinstance(chunk, llm.ChatChunk) and chunk.delta is not None
@@ -471,7 +469,7 @@ def test_make_complete_native_call() -> None:
 
 def test_make_complete_retries_once() -> None:
     bodies, error = run_complete(
-        [web.json_response({"error": {"message": "peg-gemma4"}}, status=500)],
+        lambda: web.json_response({"error": {"message": "peg-gemma4"}}, status=500),
         NOT_GIVEN,
     )
     assert isinstance(error, APIError)
