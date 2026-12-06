@@ -492,6 +492,9 @@ def score(
         "russian": bool(text)
         and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5,
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
+        "facts_ok": None
+        if not case.get("facts")
+        else all(re.search(pattern, text) for pattern in case["facts"]),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
         "false_claim": false_claim(text, calls),
         "ends_ok": ends_ok(text),
@@ -508,6 +511,7 @@ def score(
         and not found["pseudo_call"]
         and found["russian"]
         and found["answer_ok"]
+        and found["facts_ok"] is not False
         and not found["claim"]
         and not found["false_claim"]
     )
@@ -578,6 +582,8 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     ]
     spoken = [record for record in records if model_speech(record)]
     ok = sum(record["score"]["ends_ok"] for record in spoken)
+    checked = [r for r in counted if r["score"]["facts_ok"] is not None]
+    facts_ok = sum(record["score"]["facts_ok"] for record in checked)
     found: dict[str, Any] = {
         "passed": sum(record["score"]["pass"] for record in counted),
         "total": len(counted),
@@ -599,6 +605,11 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             "ok": ok,
             "total": len(spoken),
             "share": ok / len(spoken) if spoken else 1.0,
+        },
+        "facts": {
+            "ok": facts_ok,
+            "total": len(checked),
+            "share": facts_ok / len(checked) if checked else 1.0,
         },
         "openers": sum(record["score"]["opener"] for record in counted),
         "delegates_while_waiting": sum(
