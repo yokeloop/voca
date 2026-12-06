@@ -72,7 +72,15 @@ def test_answer_error() -> None:
 
 
 def test_bad_answer() -> None:
-    for answer in ("не json", "[]", "{}", '{"ok": "yes"}'):
+    for answer in (
+        "не json",
+        "[]",
+        "{}",
+        '{"ok": "yes"}',
+        '{"ok": false}',
+        '{"ok": false, "error": ""}',
+        '{"ok": false, "error": 1}',
+    ):
         with pytest.raises(BrowserError) as caught:
             asyncio.run(browser(FakeRoom(answer=answer)).mute())
         assert str(caught.value) == BAD_ANSWER, answer

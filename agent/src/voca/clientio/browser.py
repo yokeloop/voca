@@ -66,7 +66,10 @@ class BrowserRpc:
         if not isinstance(answer, dict) or not isinstance(answer.get("ok"), bool):
             raise BrowserError(BAD_ANSWER)
         if not answer["ok"]:
-            raise BrowserError(str(answer.get("error")))
+            reason = answer.get("error")
+            if not isinstance(reason, str) or not reason:
+                raise BrowserError(BAD_ANSWER)
+            raise BrowserError(reason)
 
     async def mute(self) -> None:
         await self._call(MICROPHONE, {"enabled": False})
