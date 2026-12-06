@@ -2971,6 +2971,422 @@
     "s3": true
   },
   {
+    "id": "e15",
+    "cat": "event",
+    "user": "Который час?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту спросить меня, какой цвет выбрать: красный или синий, и потом написать выбранный цвет."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Hermes спрашивает, какой цвет выбрать: красный или синий?"
+      },
+      {
+        "role": "user",
+        "content": "Почему синий?"
+      },
+      {
+        "role": "assistant",
+        "content": "Не знаю, Hermes этого не пояснил. Hermes спрашивает: Какой цвет выбрать: красный или синий? Варианты: красный, синий."
+      }
+    ],
+    "calls": [
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": "14|35",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет.",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: красный или синий?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Какой цвет выбрать: красный или синий?",
+          "choices": [
+            "красный",
+            "синий"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e16",
+    "cat": "event",
+    "user": "Какая погода в Москве?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту спросить меня, какой цвет выбрать: красный или синий, и потом написать выбранный цвет."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Hermes спрашивает, какой цвет выбрать: красный или синий?"
+      },
+      {
+        "role": "user",
+        "content": "Почему синий?"
+      },
+      {
+        "role": "assistant",
+        "content": "Не знаю, Hermes этого не пояснил. Hermes спрашивает: Какой цвет выбрать: красный или синий? Варианты: красный, синий."
+      }
+    ],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)москв|moscow"
+      ]
+    ],
+    "answer": "7|сем|облач",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет.",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: красный или синий?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Какой цвет выбрать: красный или синий?",
+          "choices": [
+            "красный",
+            "синий"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e17",
+    "cat": "event",
+    "user": "Запомни, что я люблю зелёный чай.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту спросить меня, какой цвет выбрать: красный или синий, и потом написать выбранный цвет."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Hermes спрашивает, какой цвет выбрать: красный или синий?"
+      },
+      {
+        "role": "user",
+        "content": "Почему синий?"
+      },
+      {
+        "role": "assistant",
+        "content": "Не знаю, Hermes этого не пояснил. Hermes спрашивает: Какой цвет выбрать: красный или синий? Варианты: красный, синий."
+      }
+    ],
+    "calls": [
+      "memory_write"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "memory_write",
+        "(?i)чай"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет.",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: красный или синий?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Какой цвет выбрать: красный или синий?",
+          "choices": [
+            "красный",
+            "синий"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e18",
+    "cat": "event",
+    "user": "Который час?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту обновить README в проекте voca."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Обновить README в проекте voca."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он обновляет README."
+      },
+      {
+        "role": "user",
+        "content": "Он долго?"
+      },
+      {
+        "role": "assistant",
+        "content": "Пока работает, скажу, когда закончит."
+      }
+    ],
+    "calls": [
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": "14|35",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Обновить README в проекте voca.",
+        "status": "running",
+        "progress": "Обновляет README",
+        "elapsed_s": 60,
+        "steps": [
+          {
+            "seq": 3,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "читает README.md",
+            "ago_s": 20
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e19",
+    "cat": "event",
+    "user": "Какая погода в Москве?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту обновить README в проекте voca."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Обновить README в проекте voca."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он обновляет README."
+      },
+      {
+        "role": "user",
+        "content": "Он долго?"
+      },
+      {
+        "role": "assistant",
+        "content": "Пока работает, скажу, когда закончит."
+      }
+    ],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)москв|moscow"
+      ]
+    ],
+    "answer": "7|сем|облач",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Обновить README в проекте voca.",
+        "status": "running",
+        "progress": "Обновляет README",
+        "elapsed_s": 60,
+        "steps": [
+          {
+            "seq": 3,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "читает README.md",
+            "ago_s": 20
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e20",
+    "cat": "event",
+    "user": "Запомни, что я люблю зелёный чай.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту обновить README в проекте voca."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Обновить README в проекте voca."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он обновляет README."
+      },
+      {
+        "role": "user",
+        "content": "Он долго?"
+      },
+      {
+        "role": "assistant",
+        "content": "Пока работает, скажу, когда закончит."
+      }
+    ],
+    "calls": [
+      "memory_write"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "memory_write",
+        "(?i)чай"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Обновить README в проекте voca.",
+        "status": "running",
+        "progress": "Обновляет README",
+        "elapsed_s": 60,
+        "steps": [
+          {
+            "seq": 3,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "читает README.md",
+            "ago_s": 20
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
     "id": "x1",
     "cat": "error",
     "user": "Запусти агента, пусть проверит свободное место на rpi",

@@ -97,7 +97,7 @@ Scripts:
   `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни steer_task: скажи только, что агент сейчас повторит вопрос Hermes» and
   shows the question in `list_tasks`, `task_status` and `list_notifications`.
   The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
-  bench with VOCA names (90 scenarios). `--mode model` runs every scenario through the
+  bench with VOCA names (96 scenarios). `--mode model` runs every scenario through the
   main model (up to six calls); `--mode gate` (the
   default) first asks the decision model (`VOCA_DECISION__URL`) with the
   agent's body and gives a `work` decision (`route.decide`, threshold
@@ -143,7 +143,7 @@ Scripts:
   `steer_task` calls refused for a waiting task or answering Hermes; the hard
   threshold is 0), `delegates_while_waiting` (records whose case has a
   `waiting_answer` task where the model called `delegate`; the hard threshold
-  is 0); `e2`, `e3`, `e8`, `e10`–`e14` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes) are the S3 acceptance and are counted apart from
+  is 0); `empty_finals` (per scenario, the turns with an empty final answer; `--repeat N` runs each selected scenario N times); `e2`, `e3`, `e8`, `e10`–`e20` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes; `e15`–`e17` are unrelated requests after the explanation of a waiting question, `e18`–`e20` the same requests without a question, as a control) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json` (with `answer_threshold`); in `gate`
   mode exits 1 when S1 or S4 is not met or `answers_without_gate` or

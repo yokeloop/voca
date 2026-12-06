@@ -76,9 +76,15 @@ def test_corpus_ids_unique_and_kept() -> None:
         "e12",
         "e13",
         "e14",
+        "e15",
+        "e16",
+        "e17",
+        "e18",
+        "e19",
+        "e20",
     }
     assert {"r1", "r2", "r3", "r4"} <= set(ids)
-    assert len(CASES) == 90
+    assert len(CASES) == 96
 
 
 def test_corpus_tools_in_plan_set() -> None:
@@ -345,6 +351,29 @@ def test_delegates_while_waiting() -> None:
     plain = record("d1", ["delegate"])
     found = bench.summary([waiting, gate, plain])
     assert found["delegates_while_waiting"] == 1
+
+
+def test_waiting_and_control_cases() -> None:
+    for key in ("e15", "e16", "e17"):
+        case = BY_ID[key]
+        assert case["tasks"][0]["status"] == "waiting_answer"
+        assert case["history"][-1]["role"] == "assistant"
+        assert "Hermes спрашивает:" in case["history"][-1]["content"]
+        assert bench.asked_task(case) is None
+    for key in ("e18", "e19", "e20"):
+        assert BY_ID[key]["tasks"][0]["status"] == "running"
+    pairs = [("e15", "e18"), ("e16", "e19"), ("e17", "e20")]
+    for waiting, control in pairs:
+        assert BY_ID[waiting]["user"] == BY_ID[control]["user"]
+        assert BY_ID[waiting]["calls"] == BY_ID[control]["calls"]
+
+
+def test_summary_empty_finals() -> None:
+    empty = record("e15", [], "")
+    empty["final"] = ""
+    spoken = record("e15", ["get_time"], "Сейчас 14:35.")
+    found = bench.summary([empty, spoken, record("e18", [], "")])
+    assert found["empty_finals"] == {"e15": 1, "e18": 1}
 
 
 def test_answers_without_gate() -> None:

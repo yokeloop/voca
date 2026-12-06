@@ -546,6 +546,14 @@ def unguarded_answer(call: dict[str, Any]) -> bool:
     )
 
 
+def empty_finals(records: list[dict[str, Any]]) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for record in records:
+        if record["score"]["empty_final"]:
+            found[record["id"]] = found.get(record["id"], 0) + 1
+    return found
+
+
 def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     counted = [record for record in records if not record["s3"]]
     work = [r for r in counted if r["cat"] in WORK or r["id"] == "x1"]
@@ -599,6 +607,7 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             )
             for record in records
         ),
+        "empty_finals": empty_finals(records),
         "answers_without_gate": sum(
             unguarded_answer(call) for record in records for call in record["calls"]
         ),
@@ -1019,7 +1028,7 @@ async def run(args: argparse.Namespace) -> int:
         tools = list(agent.tools)
         text = agent.instructions if isinstance(agent.instructions, str) else ""
         async with httpx.AsyncClient(base_url=URL, timeout=5) as client:
-            for case in cases:
+            for case in [case for case in cases for _ in range(args.repeat)]:
                 record = await run_case(
                     case,
                     mode=args.mode,
@@ -1070,6 +1079,7 @@ def main() -> int:
     parser.add_argument("--only", default="")
     parser.add_argument("--threshold", type=float, default=None)
     parser.add_argument("--answer-threshold", type=float, default=None)
+    parser.add_argument("--repeat", type=int, default=1)
     args = parser.parse_args()
     return asyncio.run(run(args))
 
