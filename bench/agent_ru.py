@@ -13,11 +13,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from livekit.agents import APIError, llm
+from livekit.agents.types import NOT_GIVEN
 from livekit.plugins import openai
-from llm_common import BASE_URL, run_chat, write_json
+from llm_common import BASE_URL, ChatResult, run_chat, write_json
 from llm_ru_tools import cyrillic, history_items
 
-from voca.app.wiring import make_llm
+from voca.app.wiring import LLM_CONN_OPTIONS, make_complete, make_llm
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig, Settings
 from voca.conversation.agent import (
@@ -27,6 +28,7 @@ from voca.conversation.agent import (
     NOT_STEERABLE,
     TASK_CLOSED,
     TASK_UNKNOWN,
+    Complete,
     VocaAgent,
     clip,
     events_prompt,
@@ -608,6 +610,9 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             for record in records
         ),
         "empty_finals": empty_finals(records),
+        "retries": sum(record.get("retries", 0) for record in records),
+        "llm_errors": sum("llm_error" in record for record in records),
+        "plain_errors": sum(record.get("plain_errors", 0) for record in records),
         "answers_without_gate": sum(
             unguarded_answer(call) for record in records for call in record["calls"]
         ),
@@ -671,6 +676,8 @@ async def model_turn(
     tools: list[llm.Tool],
     instructions: str,
     case: dict[str, Any],
+    *,
+    complete: Complete | None = None,
 ) -> tuple[list[dict[str, Any]], str | None, list[str], dict[str, Any]]:
     ctx = base_ctx(instructions, case)
     ctx.add_message(role="user", content=case["user"])
@@ -678,42 +685,79 @@ async def model_turn(
     calls: list[dict[str, Any]] = []
     texts: list[str] = []
     raw_texts: list[str] = []
+    retries = 0
+    plain_errors = 0
 
     for _ in range(MAX_STEPS):
         state = turn_state(ctx)
-        if state.calls >= CALL_LIMIT:
-            result = await run_chat(model, ctx, tools, tool_choice="none")
-            names: set[str] = set()
-        else:
-            result = await run_chat(model, ctx, tools)
-            names = {tool.id for tool in tools if isinstance(tool, llm.FunctionTool)}
-        known = frozenset(
-            tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
-        )
-        spoken, rest, found = scan_calls(result.text, known)
-        spoken += finish_calls(rest, known)
-        step: list[tuple[str, str, str, str]] = [
-            (
-                call.call_id or f"bench_call_{len(calls) + n}",
-                call.name,
-                call.arguments,
-                "model",
+        for attempt in range(2):
+            if attempt:
+                assert complete is not None
+                try:
+                    chunk = await complete(
+                        ctx, tools, "none" if state.calls >= CALL_LIMIT else NOT_GIVEN
+                    )
+                except APIError:
+                    plain_errors += 1
+                    result = ChatResult()
+                else:
+                    assert chunk.delta is not None
+                    result = ChatResult(
+                        text=chunk.delta.content or "",
+                        tool_calls=list(chunk.delta.tool_calls),
+                    )
+            elif state.calls >= CALL_LIMIT:
+                result = await run_chat(
+                    model, ctx, tools, tool_choice="none", conn_options=LLM_CONN_OPTIONS
+                )
+                names: set[str] = set()
+            else:
+                result = await run_chat(
+                    model, ctx, tools, conn_options=LLM_CONN_OPTIONS
+                )
+                names = {
+                    tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
+                }
+            known = frozenset(
+                tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
             )
-            for n, call in enumerate(result.tool_calls)
-        ]
-        step += [
-            (f"text_{len(calls) + len(step) + n}", call.name, call.arguments, "text")
-            for n, call in enumerate(
-                call
-                for call in found
-                if call.name in names and call.arguments is not None
-            )
-        ]
-        step = step[: max(CALL_LIMIT - state.calls, 0)]
-        kept, tail = cut_ids(spoken)
-        kept += finish_ids(tail)
+            spoken, rest, found = scan_calls(result.text, known)
+            spoken += finish_calls(rest, known)
+            step: list[tuple[str, str, str, str]] = [
+                (
+                    call.call_id or f"bench_call_{len(calls) + n}",
+                    call.name,
+                    call.arguments,
+                    "model",
+                )
+                for n, call in enumerate(result.tool_calls)
+            ]
+            step += [
+                (
+                    f"text_{len(calls) + len(step) + n}",
+                    call.name,
+                    call.arguments,
+                    "text",
+                )
+                for n, call in enumerate(
+                    call
+                    for call in found
+                    if call.name in names and call.arguments is not None
+                )
+            ]
+            step = step[: max(CALL_LIMIT - state.calls, 0)]
+            kept, tail = cut_ids(spoken)
+            kept += finish_ids(tail)
+            if step or kept.strip() or attempt or complete is None:
+                break
+            retries += 1
         if not step:
-            raw = {"final": result.text, "texts": raw_texts}
+            raw = {
+                "final": result.text,
+                "texts": raw_texts,
+                "retries": retries,
+                "plain_errors": plain_errors,
+            }
             return calls, kept, texts, raw
         raw_texts.append(result.text)
         texts.append(kept)
@@ -736,7 +780,17 @@ async def model_turn(
                     ),
                 ]
             )
-    return calls, None, texts, {"final": None, "texts": raw_texts}
+    return (
+        calls,
+        None,
+        texts,
+        {
+            "final": None,
+            "texts": raw_texts,
+            "retries": retries,
+            "plain_errors": plain_errors,
+        },
+    )
 
 
 def event_task(case: dict[str, Any]) -> Task:
@@ -794,7 +848,9 @@ async def event_turn(
             ]
         )
         ctx.add_message(role="system", content=events_prompt([task_view(task)]))
-    result = await run_chat(model, ctx, tools, tool_choice="none")
+    result = await run_chat(
+        model, ctx, tools, tool_choice="none", conn_options=LLM_CONN_OPTIONS
+    )
     calls = [
         call_record(call.name, call.arguments, {}, by="model")
         for call in result.tool_calls
@@ -897,7 +953,7 @@ async def explain_turn(
         ),
     )
     ctx.add_message(role="user", content=case["user"])
-    result = await run_chat(model, ctx, [])
+    result = await run_chat(model, ctx, [], conn_options=LLM_CONN_OPTIONS)
     kept, tail = cut_ids(result.text)
     kept += finish_ids(tail)
     text = kept.strip() or QUESTION_UNKNOWN
@@ -910,6 +966,7 @@ async def run_case(
     *,
     mode: str,
     model: openai.LLM,
+    complete: Complete,
     tools: list[llm.Tool],
     instructions: str,
     client: httpx.AsyncClient,
@@ -929,7 +986,13 @@ async def run_case(
     decision: Decision | None = None
     path: str | None = None
     if is_event(case):
-        calls, final, texts, raw = await event_turn(model, tools, instructions, case)
+        try:
+            calls, final, texts, raw = await event_turn(
+                model, tools, instructions, case
+            )
+        except APIError as error:
+            calls, final, texts, raw = [], "", [], {"final": "", "texts": []}
+            record["llm_error"] = str(error)
     else:
         task = asked_task(case) if mode == "gate" else None
         if task is not None:
@@ -963,7 +1026,11 @@ async def run_case(
             calls, final, texts, raw = answer_turn(case, task)
         elif path == "ask":
             assert task is not None
-            calls, final, texts, raw = await explain_turn(model, case, task)
+            try:
+                calls, final, texts, raw = await explain_turn(model, case, task)
+            except APIError as error:
+                calls, final, texts, raw = [], "", [], {"final": "", "texts": []}
+                record["llm_error"] = str(error)
         else:
             if mode == "gate":
                 result = await ask_gate(client, agent_last(case), case["user"], "plain")
@@ -982,9 +1049,15 @@ async def run_case(
             if decision == "work":
                 calls, final, texts, raw = gate_turn(case)
             else:
-                calls, final, texts, raw = await model_turn(
-                    model, tools, instructions, case
-                )
+                try:
+                    calls, final, texts, raw = await model_turn(
+                        model, tools, instructions, case, complete=complete
+                    )
+                except APIError as error:
+                    calls, final, texts, raw = [], "", [], {"final": "", "texts": []}
+                    record["llm_error"] = str(error)
+    record["retries"] = raw.get("retries", 0)
+    record["plain_errors"] = raw.get("plain_errors", 0)
     unguarded = score(case, calls, raw["final"], raw["texts"])
     record.update(
         calls=calls,
@@ -1011,7 +1084,9 @@ async def run(args: argparse.Namespace) -> int:
     )
     loader = InstructionLoader(INSTRUCTIONS)
     instructions = loader.load()
-    model = make_llm(Settings(llm_url=BASE_URL))
+    settings = Settings(llm_url=BASE_URL)
+    model = make_llm(settings)
+    complete = make_complete(settings)
     records: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as state:
         events = JsonlLog(Path(state) / "events.jsonl", session="bench")
@@ -1033,6 +1108,7 @@ async def run(args: argparse.Namespace) -> int:
                     case,
                     mode=args.mode,
                     model=model,
+                    complete=complete,
                     tools=tools,
                     instructions=text,
                     client=client,
