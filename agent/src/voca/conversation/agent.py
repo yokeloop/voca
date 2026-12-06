@@ -937,6 +937,8 @@ class VocaAgent(Agent):
             asked.sort(key=lambda item: (item[1].created_at, item[1].id or 0))
             if not (tasks or notice or pressed or asked):
                 return True
+            if self.mode == "wait":
+                self._set_mode("talk", "event")
             keys = [task.tool_call_id for task in tasks]
             if pressed:
                 try:

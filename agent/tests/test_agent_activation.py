@@ -6,6 +6,7 @@ import pytest
 from livekit.agents import llm, stt
 
 from tests.test_agent_approval import (
+    FakeSession,
     Stand,
     attach,
     request,
@@ -230,6 +231,22 @@ def test_stop_phrase_returns_to_wait(
     assert agent.mode == "talk"
     assert sorter.seen == []
     assert session.replies == []
+
+
+def test_announcement_wakes(tmp_path: Path) -> None:
+    stand = Stand(tmp_path, sorter=FakeSorter(), agent_kwargs=ACTIVE)
+
+    async def main() -> None:
+        session = FakeSession(agent=stand.agent)
+        stand.start(session)
+        stand.open()
+        await request(stand, waiting("a"))
+        await until(lambda: len(session.calls) == 1)
+        assert stand.agent.mode == "talk"
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+    assert [row["by"] for row in modes(stand.events)] == ["event"]
 
 
 def test_sorter_row_without_text_in_wait(tmp_path: Path) -> None:
