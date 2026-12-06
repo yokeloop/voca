@@ -179,7 +179,9 @@ class Completion:
             base_url=settings.llm_url,
             api_key="none",
             max_retries=LLM_CONN_OPTIONS.max_retry,
-            timeout=httpx.Timeout(LLM_CONN_OPTIONS.timeout, read=PLAIN_READ_TIMEOUT),
+            timeout=openai_sdk.Timeout(
+                LLM_CONN_OPTIONS.timeout, read=PLAIN_READ_TIMEOUT
+            ),
         )
         self.model = settings.llm_profile
         self.extra_body = llm_extra_body(settings)
