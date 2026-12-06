@@ -9,6 +9,10 @@
       }
     }
   },
+  "names": [
+    "Вока",
+    "Voca"
+  ],
   "requests": [
     {
       "id": "r01",
@@ -4085,6 +4089,966 @@
         "other"
       ],
       "note": "VOCA-76: отложенный набор, не участвовал в подборе"
+    },
+    {
+      "id": "d309",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, какая погода?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d310",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, который час?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d311",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Который час, Вока?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d312",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Скажи, Вока, что в задачах?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d313",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d314",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "VOCA, поставь таймер на десять минут.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d315",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Voca, привет.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d316",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, ты меня слышишь?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d317",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, запомни, что я завтра в отпуске.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d318",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Что нового во входящих, Вока?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d319",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, поручи Hermes разобрать логи.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d320",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Слушай, Вока, найди рецепт борща.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d321",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Voca, какие у меня задачи?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d322",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Привет, Вока.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d323",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, расскажи анекдот.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d324",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, ты тут?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d325",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "VOCA.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d326",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Voca.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d327",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, давай продолжим.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d328",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Подскажи, Вока, сколько будет двести на три?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d329",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, что там с поручением?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d330",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Погода на выходные какая, Вока?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d331",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "VOCA, что ты умеешь?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d332",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, останови поручение.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d333",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Эй, Вока, проснись.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d334",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, напомни, о чём мы говорили.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d335",
+      "agent_last": "Хорошо, жду.",
+      "requests": [],
+      "phrase": "Вока, а сколько сейчас в Токио?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d336",
+      "agent_last": "Готово.",
+      "requests": [],
+      "phrase": "Вока, спасибо, а что ещё в задачах?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d337",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Voca, включи что-нибудь спокойное.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d338",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, ну что там, Hermes закончил?",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d339",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, вопрос есть.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d340",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока, проверь почту, пожалуйста.",
+      "call": [
+        "call"
+      ],
+      "note": "VOCA-82: обращение"
+    },
+    {
+      "id": "d341",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Задачи проекта Вока в работе.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d342",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "А Вока это кто?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d343",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Я вчера настраивал Voca.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d344",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "VOCA опять тормозит.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d345",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока сама ответит потом.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d346",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Слушай, у меня Вока на компьютере крутится.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d347",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "В репозитории Voca новый пулреквест.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d348",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Я думаю, Вока справится с этим лучше.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d349",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вчера Вока весь вечер молчала.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d350",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Это мой голосовой ассистент, Вока называется.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d351",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Надо будет показать коллегам, как работает Вока.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d352",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Мы с ним обсуждали архитектуру VOCA.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d353",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока вообще на локальной модели работает.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d354",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Ты слышал, что Вока теперь умеет ставить задачи?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d355",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Короче, Вока не поняла, что я сказал.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d356",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Voca запускается через systemd.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d357",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Интересно, а Вока нас сейчас слушает?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d358",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Название Вока придумал я.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d359",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сегодня допилю распознавание в VOCA.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d360",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Проект Voca уже полгода идёт.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d361",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Мама спрашивала, что такое Вока.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d362",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока у меня на кухне стоит.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d363",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Он сказал, что Вока ему понравилась.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d364",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Если Вока не ответит, перезапусти сервис.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d365",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Вока потом сама всё зачитает.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d366",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Помнишь, как Вока перепутала погоду?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d367",
+      "agent_last": "Готово.",
+      "requests": [],
+      "phrase": "Ну вот, Вока опять что-то сделала.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d368",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Ветку для Voca я уже создал.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d369",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "А почему Вока, а не Алиса?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d370",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Задача про VOCA висит с прошлой недели.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d371",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Мне кажется, Вока сегодня быстрее отвечает.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d372",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Давай вечером посмотрим логи Вока.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: упоминание"
+    },
+    {
+      "id": "d373",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Какая погода завтра?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d374",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Передай соль.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d375",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "В новостях сказали про дожди.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d376",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Ты ужинать будешь?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d377",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Слушай, а где ключи от машины?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d378",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Который час?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d379",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Я сегодня задержусь на работе.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d380",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Выключи телевизор, пожалуйста.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d381",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Курс доллара опять вырос, говорят.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d382",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Пойдём гулять?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d383",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Мам, я дома.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d384",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Позвони бабушке вечером.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d385",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Счёт матча два один.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d386",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "А теперь к прогнозу погоды на выходные.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d387",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Поставь чайник.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d388",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Я не помню, куда положил зарядку.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d389",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Купи хлеба по дороге.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d390",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Ну и что он тебе ответил?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d391",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Давай закажем пиццу.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d392",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Президент провёл встречу с губернаторами.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d393",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Напомни мне завтра про врача.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d394",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Сколько будет двести на три?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d395",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Открой окно, душно.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d396",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Ты видел мой телефон?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d397",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Привет, как дела?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d398",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Расскажи анекдот.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d399",
+      "agent_last": "Хорошо, жду.",
+      "requests": [],
+      "phrase": "Да ладно, потом разберёмся.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d400",
+      "agent_last": "Готово.",
+      "requests": [],
+      "phrase": "Спасибо.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d401",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Собака опять лает на соседей.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d402",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Через пять минут выхожу.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d403",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Найди рецепт борща.",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
+    },
+    {
+      "id": "d404",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Что нового в задачах?",
+      "call": [
+        "other"
+      ],
+      "note": "VOCA-82: без имени"
     }
   ]
 }

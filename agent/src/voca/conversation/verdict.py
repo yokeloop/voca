@@ -1,4 +1,5 @@
 import re
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol, cast
 
@@ -12,6 +13,8 @@ Route = Literal["work", "quick", "talk", "steer"]
 ROUTES: tuple[Route, ...] = ("work", "quick", "talk", "steer")
 Answer = Literal["answer", "ask", "other"]
 ANSWERS: tuple[Answer, ...] = ("answer", "ask", "other")
+Call = Literal["call", "other"]
+CALLS: tuple[Call, ...] = ("call", "other")
 Ask = Literal["plain", "read", "stream", "route", "answer"]
 
 
@@ -36,6 +39,8 @@ class SorterPrompt:
     route_criteria: dict[str, str]
     answer_instructions: str
     answer_criteria: dict[str, str]
+    call_instructions: str
+    call_criteria: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -51,6 +56,8 @@ class Sorted:
     route_confidence: float = 0.0
     answer: Answer | None = None
     answer_confidence: float = 0.0
+    call: Call | None = None
+    call_confidence: float = 0.0
 
 
 class Sorter(Protocol):
@@ -67,8 +74,13 @@ def _share(value: object) -> float | None:
     return float(value)
 
 
-def sorter_state(agent_last: str, phrase: str) -> dict[str, str]:
-    return {"последняя фраза агента": agent_last, "фраза пользователя": phrase}
+def sorter_state(
+    agent_last: str, phrase: str, names: Sequence[str] = ()
+) -> dict[str, str]:
+    state = {"последняя фраза агента": agent_last, "фраза пользователя": phrase}
+    if names:
+        state["имя агента"] = ", ".join(names)
+    return state
 
 
 def sorter_body(
@@ -78,6 +90,7 @@ def sorter_body(
     ask: Ask = "plain",
     *,
     route: bool = True,
+    call: bool = False,
 ) -> dict[str, Any]:
     if ask == "stream":
         stream = {
@@ -115,6 +128,12 @@ def sorter_body(
         }
     if route:
         questions["route"] = route_question
+    if call:
+        questions["call"] = {
+            "type": "choice",
+            "instructions": prompt.call_instructions,
+            "criteria": {name: prompt.call_criteria[name] for name in CALLS},
+        }
     return {"model": model, "state": state, "questions": questions}
 
 
@@ -131,7 +150,9 @@ def _pick(
     return picked, confidence
 
 
-def read_sort(data: object, ms: int, ask: Ask = "plain") -> Sorted | DecisionFailure:
+def read_sort(
+    data: object, ms: int, ask: Ask = "plain", *, call: bool = False
+) -> Sorted | DecisionFailure:
     failure = DecisionFailure("bad_answer", ms)
     answers = data.get("answers") if isinstance(data, dict) else None
     if not isinstance(answers, dict):
@@ -164,6 +185,11 @@ def read_sort(data: object, ms: int, ask: Ask = "plain") -> Sorted | DecisionFai
         if read is None:
             return failure
         result = replace(result, read=cast(Read, read[0]), read_confidence=read[1])
+    if call:
+        picked = _pick(answers, "call", CALLS)
+        if picked is None:
+            return failure
+        result = replace(result, call=cast(Call, picked[0]), call_confidence=picked[1])
     route = _pick(answers, "route", ROUTES)
     if route is not None:
         result = replace(result, route=cast(Route, route[0]), route_confidence=route[1])

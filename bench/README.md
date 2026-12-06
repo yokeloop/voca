@@ -18,16 +18,17 @@ Scripts:
   and the `VocaAgent` tools) sent to a fake server on loopback:
   `thinking_budget_tokens`, `tools` with `delegate`, no `chat_template_kwargs`;
   no llama-server needed.
-- `decision_ru.py` (VOCA-36, VOCA-44, VOCA-61, VOCA-62) — the decision model on the
+- `decision_ru.py` (VOCA-36, VOCA-44, VOCA-61, VOCA-62, VOCA-82) — the decision model on the
   corpus `corpus/decision.json` against `scripts/decision.sh`
-  (`scripts/up.sh decision`): the forms `--form kind|read|stream|danger|route|all`
+  (`scripts/up.sh decision`): the forms `--form kind|read|stream|danger|route|answer|call|all`
   (`all` by default), one warm-up call per form and `--rounds` (3) rounds;
   `--load` — the same while the main model generates in the background
   (`scripts/up.sh llm`, `--llm-url`). The texts of the questions `kind`, `read`,
-  `stream`, `route` and `answer` come from `DecisionConfig().sorter_prompt()` through
+  `stream`, `route`, `answer` and `call` come from `DecisionConfig().sorter_prompt()` through
   `sorter_body`, so the bench measures exactly what the agent sends; only the
   `danger` form lives in the corpus. The state is `sorter_state(agent_last,
-  phrase)`. Form `kind` takes every case with `expect` and its `agent_last`:
+  phrase)`; form `call` adds the corpus `names` as the state line «имя
+  агента». Form `kind` takes every case with `expect` and its `agent_last`:
   `noise` is right when `expect` has `noise`, `reply` when it has another
   label; a `noise` answer the agent's rule `verdict.drop` keeps (while
   speaking: a keep word, more than four words, a lowercase first letter) is
@@ -85,7 +86,16 @@ Scripts:
   cases and the held-out set (`note` with «отложенный набор») apart, the free
   answers passed end to end, the false answers end to end and the stress
   false answers; any false answer exits 1. In `agent_ru.py` the waiting branch
-  runs the same check for an `answer` in that band.
+  runs the same check for an `answer` in that band. Form `call` (VOCA-82)
+  takes the cases with `call` (`d309` and on) and asks `kind`, `route` and
+  `call`, as the agent sends them while it waits; the class of a case is an
+  address (`["call"]`), a mention (`["other"]` with a name of `names` among
+  the words `verdict.words(phrase)`) or no name (`call_class`). It prints for
+  each threshold of `THRESHOLDS` the share of addresses answered `call` at or
+  above it and the number of false `call` answers on mentions and on phrases
+  without the name, the chosen threshold — the lowest with no false `call`
+  (`call_threshold`) — and the share of addresses found at it; a share below
+  0.9 (`CALL_FOUND`), or no such threshold, prints a `call conflict` line.
 - `agent_ru.py` (VOCA-68) — the agent on the S1 criteria against the main
   model (`make_llm(Settings(llm_url=…))`, the production request) with the
   prompt of `instructions.example/`, the `VocaAgent` tools with the own tools
