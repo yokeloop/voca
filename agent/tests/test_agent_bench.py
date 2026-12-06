@@ -9,7 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
-from livekit.agents import llm
+from livekit.agents import APIError, llm
 
 from tests.test_agent_approval import FakeLLM
 from voca.app.wiring import LLM_CONN_OPTIONS
@@ -379,6 +379,7 @@ def test_summary_empty_finals() -> None:
     assert found["empty_finals"] == {"e15": 1, "e18": 1}
     assert found["retries"] == 0
     assert found["llm_errors"] == 0
+    assert found["plain_errors"] == 0
 
 
 def test_answers_without_gate() -> None:
@@ -552,12 +553,14 @@ def test_event_turn_guards(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
 
 
 class FakeComplete:
-    def __init__(self, chunk: llm.ChatChunk) -> None:
+    def __init__(self, chunk: llm.ChatChunk | Exception) -> None:
         self.chunk = chunk
         self.choices: list[Any] = []
 
     async def __call__(self, ctx: Any, tools: Any, tool_choice: Any) -> llm.ChatChunk:
         self.choices.append(tool_choice)
+        if isinstance(self.chunk, Exception):
+            raise self.chunk
         return self.chunk
 
 
@@ -657,6 +660,29 @@ def test_model_turn_empty_twice(
     assert final == ""
     assert raw["retries"] == 1
     assert len(fake.choices) == 1
+    assert len(complete.choices) == 1
+    assert bench.score(case, calls, final, texts)["empty_final"] is True
+
+
+def test_model_turn_plain_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call = llm.FunctionToolCall(
+        name="get_time", arguments='{"timezone": "Asia/Tokyo"}', call_id=""
+    )
+    fake = FakeChat([chat("", [call]), chat("")])
+    complete = FakeComplete(APIError("peg-gemma4"))
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["t1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.model_turn(
+            None, bench_tools(tmp_path), "Ты — VOCA.", case, complete=complete
+        )
+    )
+    assert [call["name"] for call in calls] == ["get_time"]
+    assert final == ""
+    assert raw["retries"] == 1
+    assert raw["plain_errors"] == 1
     assert len(complete.choices) == 1
     assert bench.score(case, calls, final, texts)["empty_final"] is True
 

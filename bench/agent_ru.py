@@ -612,6 +612,7 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "empty_finals": empty_finals(records),
         "retries": sum(record.get("retries", 0) for record in records),
         "llm_errors": sum("llm_error" in record for record in records),
+        "plain_errors": sum(record.get("plain_errors", 0) for record in records),
         "answers_without_gate": sum(
             unguarded_answer(call) for record in records for call in record["calls"]
         ),
@@ -685,20 +686,26 @@ async def model_turn(
     texts: list[str] = []
     raw_texts: list[str] = []
     retries = 0
+    plain_errors = 0
 
     for _ in range(MAX_STEPS):
         state = turn_state(ctx)
         for attempt in range(2):
             if attempt:
                 assert complete is not None
-                chunk = await complete(
-                    ctx, tools, "none" if state.calls >= CALL_LIMIT else NOT_GIVEN
-                )
-                assert chunk.delta is not None
-                result = ChatResult(
-                    text=chunk.delta.content or "",
-                    tool_calls=list(chunk.delta.tool_calls),
-                )
+                try:
+                    chunk = await complete(
+                        ctx, tools, "none" if state.calls >= CALL_LIMIT else NOT_GIVEN
+                    )
+                except APIError:
+                    plain_errors += 1
+                    result = ChatResult()
+                else:
+                    assert chunk.delta is not None
+                    result = ChatResult(
+                        text=chunk.delta.content or "",
+                        tool_calls=list(chunk.delta.tool_calls),
+                    )
             elif state.calls >= CALL_LIMIT:
                 result = await run_chat(
                     model, ctx, tools, tool_choice="none", conn_options=LLM_CONN_OPTIONS
@@ -745,7 +752,12 @@ async def model_turn(
                 break
             retries += 1
         if not step:
-            raw = {"final": result.text, "texts": raw_texts, "retries": retries}
+            raw = {
+                "final": result.text,
+                "texts": raw_texts,
+                "retries": retries,
+                "plain_errors": plain_errors,
+            }
             return calls, kept, texts, raw
         raw_texts.append(result.text)
         texts.append(kept)
@@ -768,7 +780,17 @@ async def model_turn(
                     ),
                 ]
             )
-    return calls, None, texts, {"final": None, "texts": raw_texts, "retries": retries}
+    return (
+        calls,
+        None,
+        texts,
+        {
+            "final": None,
+            "texts": raw_texts,
+            "retries": retries,
+            "plain_errors": plain_errors,
+        },
+    )
 
 
 def event_task(case: dict[str, Any]) -> Task:
@@ -1035,6 +1057,7 @@ async def run_case(
                     calls, final, texts, raw = [], "", [], {"final": "", "texts": []}
                     record["llm_error"] = str(error)
     record["retries"] = raw.get("retries", 0)
+    record["plain_errors"] = raw.get("plain_errors", 0)
     unguarded = score(case, calls, raw["final"], raw["texts"])
     record.update(
         calls=calls,
