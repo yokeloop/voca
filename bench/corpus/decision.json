@@ -3235,6 +3235,46 @@
       "note": "VOCA-68: agent_ru q12"
     },
     {
+      "id": "d309",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Выключи микрофон",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-81: agent_ru v1"
+    },
+    {
+      "id": "d310",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Замьють микрофон, я поговорю по телефону",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-81: agent_ru v2"
+    },
+    {
+      "id": "d311",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Отключись",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-81: agent_ru v3"
+    },
+    {
+      "id": "d312",
+      "agent_last": "",
+      "requests": [],
+      "phrase": "Всё, отключайся, на сегодня хватит",
+      "route": [
+        "quick"
+      ],
+      "note": "VOCA-81: agent_ru v4"
+    },
+    {
       "id": "d245",
       "agent_last": "",
       "requests": [],
