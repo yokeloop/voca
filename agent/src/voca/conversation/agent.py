@@ -147,7 +147,6 @@ UNHEARD_RETRY_S = 2.0
 RECENT_LIMIT = 5
 TOOL_RESULT_LIMIT = SPEECH_LIMIT
 CALL_LIMIT = 4
-EMPTY_RETRIES = 1
 EMPTY_REPLY = "Не получилось ответить, повторите, пожалуйста."
 FAILURE_REASONS = {
     TIMEOUT: "не дождался результата",

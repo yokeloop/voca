@@ -551,6 +551,27 @@ def test_event_turn_guards(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
 
 
+class FakeComplete:
+    def __init__(self, chunk: llm.ChatChunk) -> None:
+        self.chunk = chunk
+        self.choices: list[Any] = []
+
+    async def __call__(self, ctx: Any, tools: Any, tool_choice: Any) -> llm.ChatChunk:
+        self.choices.append(tool_choice)
+        return self.chunk
+
+
+def plain(text: str, calls: list[llm.FunctionToolCall] | None = None) -> Any:
+    return FakeComplete(
+        llm.ChatChunk(
+            id="p",
+            delta=llm.ChoiceDelta(
+                role="assistant", content=text, tool_calls=calls or []
+            ),
+        )
+    )
+
+
 def test_call_limit_in_bench(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     two = [
         llm.FunctionToolCall(name="get_time", arguments="{}", call_id=""),
@@ -559,13 +580,21 @@ def test_call_limit_in_bench(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
         ),
     ]
     fake = FakeChat([chat("", two)])
+    complete = plain("")
     monkeypatch.setattr(bench, "run_chat", fake)
     calls, final, _, raw = asyncio.run(
-        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t3"])
+        bench.model_turn(
+            None,
+            bench_tools(tmp_path),
+            "Ты — VOCA.",
+            BY_ID["t3"],
+            complete=complete,
+        )
     )
     assert len(calls) == 4
-    assert len(fake.choices) == 4
-    assert fake.choices[3] == "none"
+    assert len(fake.choices) == 3
+    assert fake.choices[2] == "none"
+    assert complete.choices == ["none"]
     assert final == ""
     assert raw["retries"] == 1
 
@@ -574,28 +603,61 @@ def test_model_turn_retries_empty(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     fake = FakeChat([chat(""), chat("В Токио 14:35.")])
-    monkeypatch.setattr(bench, "run_chat", fake)
-    _, final, _, raw = asyncio.run(
-        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t1"])
+    complete = plain(
+        '<|channel>call:get_time{timezone:<|"|>Asia/Tokyo<|"|>}<tool_call|>'
     )
+    monkeypatch.setattr(bench, "run_chat", fake)
+    calls, final, _, raw = asyncio.run(
+        bench.model_turn(
+            None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t1"], complete=complete
+        )
+    )
+    assert [(call["name"], call["by"]) for call in calls] == [("get_time", "text")]
+    assert calls[0]["output"]["timezone"] == "Asia/Tokyo"
     assert final == "В Токио 14:35."
     assert raw["retries"] == 1
-    assert len(fake.choices) == 2
+    assert len(complete.choices) == 1
     assert fake.conn_options == [LLM_CONN_OPTIONS, LLM_CONN_OPTIONS]
+
+
+def test_model_turn_plain_native_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call = llm.FunctionToolCall(
+        name="get_time", arguments='{"timezone": "Asia/Tokyo"}', call_id="n1"
+    )
+    fake = FakeChat([chat(""), chat("В Токио 14:35.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    calls, final, _, raw = asyncio.run(
+        bench.model_turn(
+            None,
+            bench_tools(tmp_path),
+            "Ты — VOCA.",
+            BY_ID["t1"],
+            complete=plain("", [call]),
+        )
+    )
+    assert [(call["name"], call["by"]) for call in calls] == [("get_time", "model")]
+    assert final == "В Токио 14:35."
+    assert raw["retries"] == 1
 
 
 def test_model_turn_empty_twice(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     fake = FakeChat([chat("")])
+    complete = plain("")
     monkeypatch.setattr(bench, "run_chat", fake)
     case = BY_ID["t1"]
     calls, final, texts, raw = asyncio.run(
-        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
+        bench.model_turn(
+            None, bench_tools(tmp_path), "Ты — VOCA.", case, complete=complete
+        )
     )
     assert final == ""
     assert raw["retries"] == 1
-    assert len(fake.choices) == 2
+    assert len(fake.choices) == 1
+    assert len(complete.choices) == 1
     assert bench.score(case, calls, final, texts)["empty_final"] is True
 
 
@@ -606,13 +668,17 @@ def test_model_turn_call_not_retried(
         name="get_time", arguments='{"timezone": "Asia/Tokyo"}', call_id=""
     )
     fake = FakeChat([chat("", [call]), chat("В Токио 14:35.")])
+    complete = plain("")
     monkeypatch.setattr(bench, "run_chat", fake)
     _, final, _, raw = asyncio.run(
-        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t1"])
+        bench.model_turn(
+            None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t1"], complete=complete
+        )
     )
     assert final == "В Токио 14:35."
     assert raw["retries"] == 0
     assert len(fake.choices) == 2
+    assert complete.choices == []
 
 
 def test_summary_s4() -> None:

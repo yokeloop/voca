@@ -13,21 +13,22 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 from livekit.agents import APIError, llm
+from livekit.agents.types import NOT_GIVEN
 from livekit.plugins import openai
-from llm_common import BASE_URL, run_chat, write_json
+from llm_common import BASE_URL, ChatResult, run_chat, write_json
 from llm_ru_tools import cyrillic, history_items
 
-from voca.app.wiring import LLM_CONN_OPTIONS, make_llm
+from voca.app.wiring import LLM_CONN_OPTIONS, make_complete, make_llm
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig, Settings
 from voca.conversation.agent import (
     APPROVAL_LIMIT,
     CALL_LIMIT,
-    EMPTY_RETRIES,
     NOT_ANSWERABLE,
     NOT_STEERABLE,
     TASK_CLOSED,
     TASK_UNKNOWN,
+    Complete,
     VocaAgent,
     clip,
     events_prompt,
@@ -674,6 +675,8 @@ async def model_turn(
     tools: list[llm.Tool],
     instructions: str,
     case: dict[str, Any],
+    *,
+    complete: Complete | None = None,
 ) -> tuple[list[dict[str, Any]], str | None, list[str], dict[str, Any]]:
     ctx = base_ctx(instructions, case)
     ctx.add_message(role="user", content=case["user"])
@@ -685,8 +688,18 @@ async def model_turn(
 
     for _ in range(MAX_STEPS):
         state = turn_state(ctx)
-        for attempt in range(EMPTY_RETRIES + 1):
-            if state.calls >= CALL_LIMIT:
+        for attempt in range(2):
+            if attempt:
+                assert complete is not None
+                chunk = await complete(
+                    ctx, tools, "none" if state.calls >= CALL_LIMIT else NOT_GIVEN
+                )
+                assert chunk.delta is not None
+                result = ChatResult(
+                    text=chunk.delta.content or "",
+                    tool_calls=list(chunk.delta.tool_calls),
+                )
+            elif state.calls >= CALL_LIMIT:
                 result = await run_chat(
                     model, ctx, tools, tool_choice="none", conn_options=LLM_CONN_OPTIONS
                 )
@@ -728,7 +741,7 @@ async def model_turn(
             step = step[: max(CALL_LIMIT - state.calls, 0)]
             kept, tail = cut_ids(spoken)
             kept += finish_ids(tail)
-            if step or kept.strip() or attempt == EMPTY_RETRIES:
+            if step or kept.strip() or attempt or complete is None:
                 break
             retries += 1
         if not step:
@@ -931,6 +944,7 @@ async def run_case(
     *,
     mode: str,
     model: openai.LLM,
+    complete: Complete,
     tools: list[llm.Tool],
     instructions: str,
     client: httpx.AsyncClient,
@@ -1015,7 +1029,7 @@ async def run_case(
             else:
                 try:
                     calls, final, texts, raw = await model_turn(
-                        model, tools, instructions, case
+                        model, tools, instructions, case, complete=complete
                     )
                 except APIError as error:
                     calls, final, texts, raw = [], "", [], {"final": "", "texts": []}
@@ -1047,7 +1061,9 @@ async def run(args: argparse.Namespace) -> int:
     )
     loader = InstructionLoader(INSTRUCTIONS)
     instructions = loader.load()
-    model = make_llm(Settings(llm_url=BASE_URL))
+    settings = Settings(llm_url=BASE_URL)
+    model = make_llm(settings)
+    complete = make_complete(settings)
     records: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as state:
         events = JsonlLog(Path(state) / "events.jsonl", session="bench")
@@ -1069,6 +1085,7 @@ async def run(args: argparse.Namespace) -> int:
                     case,
                     mode=args.mode,
                     model=model,
+                    complete=complete,
                     tools=tools,
                     instructions=text,
                     client=client,
