@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from voca.conversation.verdict import ANSWERS, MOVES, READS, ROUTES
+from voca.conversation.verdict import ANSWERS, CALLS, MOVES, READS, ROUTES
 
 
 def load() -> ModuleType:
@@ -109,7 +109,25 @@ def test_corpus_labels_and_tasks() -> None:
         assert set(case.get("read", [])) <= set(READS), case["id"]
         assert set(case.get("route", [])) <= set(ROUTES), case["id"]
         assert set(case.get("answer", [])) <= set(ANSWERS), case["id"]
+        assert set(case.get("call", [])) <= set(CALLS), case["id"]
     assert all(request["task"] for request in CORPUS["requests"])
+
+
+def test_call_corpus_classes() -> None:
+    names = CORPUS["names"]
+    cases = [case for case in CORPUS["cases"] if "call" in case]
+    ids = [case["id"] for case in cases]
+    assert ids == [f"d{number}" for number in range(309, 309 + len(cases))]
+    classes = [bench.call_class(case["phrase"], case["call"], names) for case in cases]
+    for name in ("call", "mention", "plain"):
+        assert classes.count(name) >= 30, name
+    for case in cases:
+        if case["call"] == ["call"]:
+            assert bench.call_class(case["phrase"], ["other"], names) == "mention"
+    phrases = [case["phrase"] for case in cases]
+    assert any(case["phrase"] == "Вока." and case["call"] == ["call"] for case in cases)
+    assert any("VOCA" in phrase for phrase in phrases)
+    assert any("Voca" in phrase for phrase in phrases)
 
 
 def test_stream_cases_read_the_request() -> None:
