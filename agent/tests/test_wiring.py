@@ -64,7 +64,7 @@ def test_build_session_options() -> None:
             assert session.tts.capabilities.streaming is True
             assert isinstance(session.tts, tts.StreamAdapter)
             conn = session.conn_options
-            assert conn.llm_conn_options.max_retry == 0
+            assert conn.llm_conn_options.max_retry == 1
             assert conn.stt_conn_options.max_retry == 1
             assert conn.tts_conn_options.max_retry == 1
             assert conn.llm_conn_options.timeout == 5.0

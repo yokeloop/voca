@@ -139,6 +139,9 @@ def make_stt(settings: Settings, vad: vad.VAD) -> stt.StreamAdapter:
     )
 
 
+LLM_CONN_OPTIONS = APIConnectOptions(max_retry=1, timeout=5.0)
+
+
 def make_llm(settings: Settings) -> openai.LLM:
     extra_body: dict[str, Any] = {
         "thinking_budget_tokens": settings.model.thinking_budget
@@ -311,7 +314,7 @@ def build_session(
         tts_text_transforms=TTS_TEXT_TRANSFORMS,
         conn_options=SessionConnectOptions(
             stt_conn_options=APIConnectOptions(max_retry=1, timeout=5.0),
-            llm_conn_options=APIConnectOptions(max_retry=0, timeout=5.0),
+            llm_conn_options=LLM_CONN_OPTIONS,
             tts_conn_options=APIConnectOptions(max_retry=1, timeout=5.0),
             max_unrecoverable_errors=MAX_UNRECOVERABLE_ERRORS,
         ),
