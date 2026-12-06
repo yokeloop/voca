@@ -3,26 +3,37 @@ import concurrent.futures
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import openai as openai_sdk
 from livekit.agents import (
     DEFAULT_API_CONNECT_OPTIONS,
     APIConnectOptions,
+    APIError,
     llm,
     stt,
     tts,
     utils,
     vad,
 )
+from livekit.agents.types import NotGivenOr
+from livekit.agents.utils import is_given
 from livekit.agents.voice import AgentSession, SessionConnectOptions
 from livekit.agents.voice.transcription.text_transforms import TextTransforms
 from livekit.plugins import openai
+from openai import Omit, omit
 from openai._models import FinalRequestOptions
+from openai.types.chat import (
+    ChatCompletionMessageFunctionToolCall,
+    ChatCompletionMessageParam,
+    ChatCompletionToolChoiceOptionParam,
+    ChatCompletionToolParam,
+)
 from pydantic import SecretStr
 
 from voca.config import CompressionModel, MemoryModel, Settings
+from voca.conversation.agent import Complete
 from voca.conversation.compaction import Limits
 from voca.conversation.decision import DecisionClient
 from voca.conversation.summarizer import Summarizer
@@ -142,7 +153,7 @@ def make_stt(settings: Settings, vad: vad.VAD) -> stt.StreamAdapter:
 LLM_CONN_OPTIONS = APIConnectOptions(max_retry=1, timeout=5.0)
 
 
-def make_llm(settings: Settings) -> openai.LLM:
+def llm_extra_body(settings: Settings) -> dict[str, Any]:
     extra_body: dict[str, Any] = {
         "thinking_budget_tokens": settings.model.thinking_budget
     }
@@ -150,12 +161,71 @@ def make_llm(settings: Settings) -> openai.LLM:
         value = getattr(settings.model, name)
         if value is not None:
             extra_body[name] = value
+    return extra_body
+
+
+def make_llm(settings: Settings) -> openai.LLM:
     return openai.LLM(
         model=settings.llm_profile,
         base_url=settings.llm_url,
         api_key="none",
-        extra_body=extra_body,
+        extra_body=llm_extra_body(settings),
     )
+
+
+def make_complete(settings: Settings) -> Complete:
+    client = openai_sdk.AsyncOpenAI(
+        base_url=settings.llm_url,
+        api_key="none",
+        max_retries=LLM_CONN_OPTIONS.max_retry,
+        timeout=LLM_CONN_OPTIONS.timeout,
+    )
+    extra_body = llm_extra_body(settings)
+
+    async def complete(
+        chat_ctx: llm.ChatContext,
+        tools: list[llm.Tool],
+        tool_choice: NotGivenOr[llm.ToolChoice],
+    ) -> llm.ChatChunk:
+        messages, _ = chat_ctx.to_provider_format("openai")
+        schemas = llm.ToolContext(tools).parse_function_tools("openai", strict=True)
+        choice: ChatCompletionToolChoiceOptionParam | Omit = omit
+        if isinstance(tool_choice, dict):
+            choice = {
+                "type": "function",
+                "function": {"name": tool_choice["function"]["name"]},
+            }
+        elif is_given(tool_choice):
+            choice = tool_choice
+        try:
+            response = await client.chat.completions.create(
+                model=settings.llm_profile,
+                messages=cast(list[ChatCompletionMessageParam], messages),
+                tools=cast(list[ChatCompletionToolParam], schemas) or omit,
+                tool_choice=choice if schemas else omit,
+                stream=False,
+                extra_body=extra_body,
+            )
+        except openai_sdk.APIError as error:
+            raise APIError(str(error)) from error
+        message = response.choices[0].message
+        calls = [
+            llm.FunctionToolCall(
+                name=call.function.name,
+                arguments=call.function.arguments,
+                call_id=call.id,
+            )
+            for call in message.tool_calls or []
+            if isinstance(call, ChatCompletionMessageFunctionToolCall)
+        ]
+        return llm.ChatChunk(
+            id=response.id,
+            delta=llm.ChoiceDelta(
+                role="assistant", content=message.content or "", tool_calls=calls
+            ),
+        )
+
+    return complete
 
 
 def compaction_limits(settings: Settings) -> Limits:

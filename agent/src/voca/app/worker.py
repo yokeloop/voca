@@ -30,6 +30,7 @@ from voca.app.wiring import (
     build_session,
     check_context,
     compaction_limits,
+    make_complete,
     make_decider,
     make_memory_model,
     make_summarizer,
@@ -177,6 +178,7 @@ async def entrypoint(ctx: JobContext) -> None:
         answer_threshold=settings.decision.answer_threshold,
         answer_check_low=settings.decision.answer_check_low,
         tools=own,
+        complete=make_complete(settings),
     )
     turns.voice = agent.say_filler
     if delegation is not None:

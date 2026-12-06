@@ -18,6 +18,7 @@ from typing import Any, NoReturn
 
 from livekit import rtc
 from livekit.agents import (
+    APIError,
     FlushSentinel,
     RunContext,
     StopResponse,
@@ -26,6 +27,7 @@ from livekit.agents import (
     llm,
     stt,
 )
+from livekit.agents.types import NotGivenOr
 from livekit.agents.voice import Agent, AgentSession, ModelSettings, SpeechHandle
 from livekit.agents.voice.agent_activity import ActivityClosedError
 from livekit.agents.voice.events import (
@@ -131,6 +133,10 @@ from voca.telemetry.jsonl import JsonlLog
 
 REFUSALS = {"stt": "не расслышал", "llm": "не могу ответить сейчас"}
 
+Complete = Callable[
+    [llm.ChatContext, list[llm.Tool], NotGivenOr[llm.ToolChoice]],
+    Awaitable[llm.ChatChunk],
+]
 OnCompacted = Callable[[str, float, str, dict[str, object]], None]
 OnArchive = Callable[[list[llm.ChatItem]], None]
 BLOCK_STRIKES = 2
@@ -496,6 +502,7 @@ class VocaAgent(Agent):
         answer_threshold: float | None = None,
         answer_check_low: float | None = None,
         tools: list[llm.Tool] | None = None,
+        complete: Complete | None = None,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -508,6 +515,7 @@ class VocaAgent(Agent):
         self.loader = loader
         self.current = instructions
         self.log = log
+        self.complete = complete
         self.memory_path = memory_path
         if memory is not None:
             self.log.write(
@@ -2612,22 +2620,39 @@ class VocaAgent(Agent):
         if turn.calls >= CALL_LIMIT and model_settings.tool_choice != "none":
             model_settings = replace(model_settings, tool_choice="none")
             self.log.write("tool_limit", calls=turn.calls, dropped=[])
-        for attempt in range(EMPTY_RETRIES + 1):
-            spoke = False
-            async for item in self._llm_attempt(chat_ctx, tools, model_settings, turn):
+        spoke = False
+        stream = Agent.default.llm_node(self, chat_ctx, tools, model_settings)
+        async for item in self._llm_attempt(stream, tools, model_settings, turn):
+            spoke = spoke or answered(item)
+            yield item
+        if spoke:
+            return
+        if self.complete is not None:
+            plain = self._plain(chat_ctx, tools, model_settings)
+            async for item in self._llm_attempt(plain, tools, model_settings, turn):
                 spoke = spoke or answered(item)
                 yield item
+            self.log.write("llm_retry", reason="empty", recovered=spoke, plain=True)
             if spoke:
-                if attempt:
-                    self.log.write("llm_retry", reason="empty", recovered=True)
                 return
-        self.log.write("llm_retry", reason="empty", recovered=False)
         if asked != "none":
             yield EMPTY_REPLY
 
-    async def _llm_attempt(
+    async def _plain(
         self,
         chat_ctx: llm.ChatContext,
+        tools: list[llm.Tool],
+        model_settings: ModelSettings,
+    ) -> AsyncGenerator[llm.ChatChunk]:
+        assert self.complete is not None
+        try:
+            yield await self.complete(chat_ctx, tools, model_settings.tool_choice)
+        except APIError:
+            logging.getLogger("voca.llm").warning("plain retry failed", exc_info=True)
+
+    async def _llm_attempt(
+        self,
+        source: AsyncIterable[llm.ChatChunk | str | FlushSentinel],
         tools: list[llm.Tool],
         model_settings: ModelSettings,
         turn: TurnState,
@@ -2643,7 +2668,7 @@ class VocaAgent(Agent):
         inside = False
         held = ""
         said = ""
-        async for item in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
+        async for item in source:
             if isinstance(item, str):
                 content = item
                 native: list[llm.FunctionToolCall] = []
