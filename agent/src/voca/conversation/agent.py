@@ -513,6 +513,7 @@ class VocaAgent(Agent):
         answer_check_low: float | None = None,
         tools: list[llm.Tool] | None = None,
         complete: Complete | None = None,
+        names: frozenset[str] = frozenset(),
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -598,6 +599,7 @@ class VocaAgent(Agent):
         self.answer_check_low = answer_check_low
         self.on_archive: OnArchive | None = None
         self.route_said: str | None = None
+        self.names = names
 
     def set_present(self, present: bool) -> None:
         if present:
@@ -1445,9 +1447,14 @@ class VocaAgent(Agent):
         speaking: bool,
         ask: Ask,
         agent_last: str,
+        call: bool = False,
     ) -> tuple[bool, Sorted | DecisionFailure]:
         assert self.sorter is not None and self.sorter_prompt is not None
-        result = await self.sorter.sort(sorter_state(agent_last, text), ask=ask)
+        result = await self.sorter.sort(
+            sorter_state(agent_last, text, sorted(self.names) if call else ()),
+            ask=ask,
+            call=call,
+        )
         dropped = drop(text, result, self.sorter_prompt, speaking=speaking)
         if isinstance(result, Sorted):
             answers: dict[str, object] = {}
@@ -1463,10 +1470,13 @@ class VocaAgent(Agent):
             if result.answer is not None:
                 answers["answer"] = result.answer
                 answers["answer_confidence"] = result.answer_confidence
+            if result.call is not None:
+                answers["call"] = result.call
+                answers["call_confidence"] = result.call_confidence
             self.log.write(
                 "sorter",
                 branch=branch,
-                text=text,
+                **({} if branch == "wait" else {"text": text}),
                 speaking=speaking,
                 dropped=dropped,
                 ms=result.ms,
@@ -1479,7 +1489,7 @@ class VocaAgent(Agent):
             self.log.write(
                 "sorter",
                 branch=branch,
-                text=text,
+                **({} if branch == "wait" else {"text": text}),
                 speaking=speaking,
                 dropped=dropped,
                 ms=result.ms,

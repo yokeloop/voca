@@ -742,7 +742,7 @@ def test_delegate_final_wait_bounded(
 
 class NoiseSorter:
     async def sort(
-        self, state: dict[str, str], ask: Ask = "plain"
+        self, state: dict[str, str], ask: Ask = "plain", *, call: bool = False
     ) -> Sorted | DecisionFailure:
         return Sorted("noise", 0.9, 10)
 
@@ -1831,7 +1831,7 @@ class RouteSorter:
         self.states: list[dict[str, str]] = []
 
     async def sort(
-        self, state: dict[str, str], ask: Ask = "plain"
+        self, state: dict[str, str], ask: Ask = "plain", *, call: bool = False
     ) -> Sorted | DecisionFailure:
         text = state["фраза пользователя"]
         self.seen.append((text, ask))
@@ -3016,7 +3016,7 @@ class ChangingSorter(RouteSorter):
         self.stand = stand
 
     async def sort(
-        self, state: dict[str, str], ask: Ask = "plain"
+        self, state: dict[str, str], ask: Ask = "plain", *, call: bool = False
     ) -> Sorted | DecisionFailure:
         if ask == "answer":
             self.stand.put(asking("a1", request_id="p2"))
