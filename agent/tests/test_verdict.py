@@ -166,8 +166,68 @@ def test_body_answer_ask_only_answer() -> None:
         }
 
 
+def test_sorter_state_names() -> None:
+    assert sorter_state("", "Вока, привет.", ("Вока", "Voca")) == {
+        "последняя фраза агента": "",
+        "фраза пользователя": "Вока, привет.",
+        "имя агента": "Вока, Voca",
+    }
+    plain = {"последняя фраза агента": "", "фраза пользователя": "Привет."}
+    assert sorter_state("", "Привет.") == plain
+    assert sorter_state("", "Привет.", ()) == plain
+
+
+def test_body_call_on_request() -> None:
+    state = sorter_state("", "Вока, привет.", ("Вока", "Voca"))
+    plain = sorter_body(SORTER, state, "d1-2B", "plain", call=True)
+    read = sorter_body(SORTER, state, "d1-2B", "read", call=True)
+    only = sorter_body(SORTER, state, "d1-2B", "plain", route=False, call=True)
+    assert list(plain["questions"]) == ["kind", "route", "call"]
+    assert list(read["questions"]) == ["kind", "read", "route", "call"]
+    assert list(only["questions"]) == ["kind", "call"]
+    assert plain["questions"]["call"] == {
+        "type": "choice",
+        "instructions": "Позвал ли агента?",
+        "criteria": {"call": "зов call", "other": "зов other"},
+    }
+    without = sorter_body(SORTER, state, "d1-2B", "plain", call=False)
+    assert without == sorter_body(SORTER, state, "d1-2B", "plain")
+    assert "call" not in without["questions"]
+    for ask in ("stream", "answer", "route"):
+        assert sorter_body(SORTER, state, "d1-2B", ask, call=True) == sorter_body(
+            SORTER, state, "d1-2B", ask
+        )
+
+
 def choice(name: Any, confidence: Any = 0.7) -> Any:
     return {"type": "choice", "choice": name, "confidence": confidence}
+
+
+def test_read_sort_call() -> None:
+    data = sort_answer("reply", 0.9)
+    data["answers"]["call"] = choice("call", 0.8)
+    assert read_sort(data, 40, call=True) == Sorted(
+        "reply", 0.9, 40, call="call", call_confidence=0.8
+    )
+    assert read_sort(sort_answer("reply", 0.9), 40, call=True) == DecisionFailure(
+        "bad_answer", 40
+    )
+    bad = sort_answer("reply", 0.9)
+    bad["answers"]["call"] = choice("maybe")
+    assert read_sort(bad, 40, call=True) == DecisionFailure("bad_answer", 40)
+    data["answers"]["read"] = choice("read", 0.6)
+    assert read_sort(data, 40, ask="read", call=True) == Sorted(
+        "reply",
+        0.9,
+        40,
+        read="read",
+        read_confidence=0.6,
+        call="call",
+        call_confidence=0.8,
+    )
+    ignored = read_sort(data, 40)
+    assert isinstance(ignored, Sorted)
+    assert ignored.call is None
 
 
 def test_read_sort_read() -> None:
