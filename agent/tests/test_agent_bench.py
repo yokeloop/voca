@@ -282,10 +282,9 @@ def test_retell_facts_in_full_result() -> None:
         full = " ".join(result.split())
         for pattern in case["facts"]:
             assert re.search(pattern, full), (key, pattern)
-    for key in ("e22", "e23"):
-        case = BY_ID[key]
-        clipped = bench.clip(case["tasks"][0]["result"], TOOL_RESULT_LIMIT)
-        assert not all(re.search(pattern, clipped) for pattern in case["facts"]), key
+    case = BY_ID["e22"]
+    clipped = bench.clip(case["tasks"][0]["result"], TOOL_RESULT_LIMIT)
+    assert not all(re.search(pattern, clipped) for pattern in case["facts"])
 
 
 def test_summary_openers() -> None:

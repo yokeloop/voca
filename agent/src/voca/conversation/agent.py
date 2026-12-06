@@ -214,7 +214,7 @@ def clip(text: str, limit: int = SPEECH_LIMIT) -> str:
         return text
     head = text[: limit + 1]
     found = re.match(r".*[.!?…](?= )", head)
-    if found is not None:
+    if found is not None and len(found.group(0).rstrip()) >= limit // 2:
         return found.group(0).rstrip()
     space = head.rfind(" ")
     return (head[:space] if space > 0 else text[:limit]).rstrip()

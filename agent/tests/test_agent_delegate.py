@@ -1447,6 +1447,17 @@ def test_clip() -> None:
     assert clip("раз\nдва\n\n  три") == "раз два три"
 
 
+def test_clip_short_preamble_keeps_words() -> None:
+    lines = "\n".join(f"- строка {n} без точки в конце" for n in range(100))
+    digest = f"Готово, вот сводка.\n{lines}"
+    cut = clip(digest, EVENT_RESULT_LIMIT)
+    assert EVENT_RESULT_LIMIT // 2 <= len(cut) <= EVENT_RESULT_LIMIT + 1
+    assert " ".join(digest.split()).startswith(cut)
+    text = " ".join(sentence(letter, 700) for letter in "абв")
+    kept = clip(text, EVENT_RESULT_LIMIT)
+    assert kept == " ".join(sentence(letter, 700) for letter in "аб")
+
+
 def test_delegate_speaks_task_text(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
