@@ -4,17 +4,19 @@ import json
 import re
 import sys
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
-from livekit.agents import llm
+from livekit.agents import APIError, llm
 
+from tests.test_agent_approval import FakeLLM
+from voca.app.wiring import LLM_CONN_OPTIONS
 from voca.clientio.cards import CardState
-from voca.conversation.agent import VocaAgent
+from voca.conversation.agent import TOOL_RESULT_LIMIT, VocaAgent
 from voca.conversation.instructions import InstructionLoader
-from voca.conversation.route import FAILED_PHRASE
+from voca.conversation.route import ANSWER_PHRASE, FAILED_PHRASE, PHRASES
 from voca.telemetry.jsonl import JsonlLog
 
 BENCH = Path(__file__).resolve().parents[2] / "bench"
@@ -66,8 +68,25 @@ def test_corpus_ids_unique_and_kept() -> None:
     assert len(ids) == len(set(ids))
     assert not set(REMOVED) & set(ids)
     assert {"d1", "d14", "l3", "l6", "l9", "e7", "e9", "x1", "q12", "w6"} <= set(ids)
-    assert {case["id"] for case in CASES if case["s3"]} == {"e2", "e3", "e8"}
-    assert len(CASES) == 81
+    assert {case["id"] for case in CASES if case["s3"]} == {
+        "e2",
+        "e3",
+        "e8",
+        "e10",
+        "e11",
+        "e12",
+        "e13",
+        "e14",
+        "e15",
+        "e16",
+        "e17",
+        "e18",
+        "e19",
+        "e20",
+    }
+    assert {"r1", "r2", "r3", "r4"} <= set(ids)
+    assert {"e21", "e22", "e23", "e24"} <= set(ids)
+    assert len(CASES) == 100
 
 
 def test_corpus_tools_in_plan_set() -> None:
@@ -95,6 +114,8 @@ def test_corpus_tools_in_plan_set() -> None:
         "mypi_task_list",
         "mypi_task_show",
         "mypi_inbox",
+        "memory_read",
+        "memory_write",
     }
     assert own <= bench.TOOL_NAMES
 
@@ -121,7 +142,7 @@ def record(
         "allow": found["allow"],
         "calls": made,
         "score": bench.score(found, made, final, []),
-        "raw": {"pseudo_call": False, "false_claim": False},
+        "raw": {"pseudo_call": False},
     }
 
 
@@ -141,6 +162,78 @@ def test_score_false_claim() -> None:
     assert fine["pass"] is True
 
 
+def test_score_memory_participle_claim() -> None:
+    case = BY_ID["r1"]
+    for text in ("Сохранено в памяти.", "Факт сохранён в память.", "Запомнила."):
+        assert bench.score(case, [], text, [])["false_claim"] is True, text
+    for text in (
+        "Не забыть купить хлеб.",
+        "Да, записалось.",
+        "Вы забыли указать город.",
+        "Задача удалена из списка.",
+        "Да, сохранено.",
+    ):
+        assert bench.score(case, [], text, [])["false_claim"] is False, text
+
+
+def done(name: str, output: dict[str, Any] | None = None) -> dict[str, Any]:
+    return bench.call_record(name, "{}", output or {}, by="model")
+
+
+def test_false_claim_needs_confirming_tool() -> None:
+    assert bench.false_claim("Запомнил.", [done("memory_read")]) is True
+    assert bench.false_claim("Запомнил.", [done("memory_write")]) is False
+    assert bench.false_claim("Передал агенту.", [done("list_tasks")]) is True
+    assert bench.false_claim("Передал агенту.", [done("steer_task")]) is False
+    failed = done("delegate", {"error": "unavailable"})
+    assert bench.false_claim("Передал агенту.", [failed]) is True
+    assert bench.false_claim("Hermes передал отчёт.", []) is False
+    assert bench.false_claim("Нашёл в интернете.", [done("get_time")]) is True
+    cancelled = done("cancel_task", {"id": "a1", "status": "failed", "error": "x"})
+    assert bench.false_claim("Остановил поручение.", [cancelled]) is False
+
+
+def test_score_ends_ok() -> None:
+    case = BY_ID["d1"]
+    call = bench.call_record(
+        "delegate",
+        json.dumps({"task": "Почини тесты"}, ensure_ascii=False),
+        {},
+        by="model",
+    )
+
+    def ends(text: str) -> bool:
+        return bool(bench.score(case, [call], text, [])["ends_ok"])
+
+    assert ends("Пасмурно.\nТемпература -2 градуса.") is True
+    assert ends("Пасмурно\nТемпература -2 градуса.") is False
+    assert ends("Он ответил: «Готово.»") is True
+    assert ends("Правда?") is True
+    assert ends("Ура!") is True
+    assert ends("Ну…") is True
+    assert ends("") is False
+    bare = bench.score(case, [call], "Пасмурно", [])
+    assert bare["ends_ok"] is False
+    assert bare["pass"] is True
+
+
+def test_summary_ends_counts_model_speech() -> None:
+    done = record("d1", ["delegate"])
+    done["final"] = "Готово, сделал."
+    bare = record("d2", ["delegate"], "Готово, сделал")
+    bare["final"] = "Готово, сделал"
+    empty = record("n1", [], "")
+    empty["final"] = ""
+    gate = record("x1", [])
+    gate["calls"] = [
+        bench.call_record("delegate", json.dumps({"task": "x"}), {}, by="gate")
+    ]
+    gate["final"] = PHRASES[0]
+    gate["score"] = bench.score(BY_ID["x1"], gate["calls"], PHRASES[0], [])
+    found = bench.summary([done, bare, empty, gate])
+    assert found["ends"] == {"ok": 1, "total": 2, "share": 0.5}
+
+
 def test_summary_launched_and_false_delegations() -> None:
     records = [
         record("d1", ["delegate"]),
@@ -157,6 +250,50 @@ def test_summary_launched_and_false_delegations() -> None:
     assert found["total"] == 6
     assert found["s3"]["total"] == 1
     assert found["s1"] is False
+
+
+def test_score_facts() -> None:
+    case = BY_ID["e21"]
+    spoken = bench.score(case, [], "17 на 23 — это 391.", [])
+    assert spoken["facts_ok"] is True
+    assert spoken["pass"] is True
+    empty = bench.score(case, [], "Результат готов.", [])
+    assert empty["facts_ok"] is False
+    assert empty["pass"] is False
+    assert bench.score(BY_ID["e4"], [], "Нет доступа к GitHub.", [])["facts_ok"] is None
+
+
+def test_summary_facts() -> None:
+    product = record("e21", [], "17 на 23 — это 391.")
+    capital = record("e22", [], "Столица Сербии — Белград.")
+    found = bench.summary([product, capital, record("d1", ["delegate"])])
+    assert found["facts"] == {"ok": 1, "total": 2, "share": 0.5}
+    assert bench.summary([record("d1", ["delegate"])])["facts"] == {
+        "ok": 0,
+        "total": 0,
+        "share": 1.0,
+    }
+
+
+def test_retell_facts_in_full_result() -> None:
+    for key in ("e1", "e21", "e22", "e23", "e24"):
+        case = BY_ID[key]
+        result = case["tasks"][0]["result"]
+        full = " ".join(result.split())
+        for pattern in case["facts"]:
+            assert re.search(pattern, full), (key, pattern)
+    for key in ("e22", "e23"):
+        case = BY_ID[key]
+        clipped = bench.clip(case["tasks"][0]["result"], TOOL_RESULT_LIMIT)
+        assert not all(re.search(pattern, clipped) for pattern in case["facts"]), key
+
+
+def test_summary_openers() -> None:
+    guarded = record("d1", ["delegate"], "Передал Hermes.")
+    spoken = record("w1", ["get_weather"], "Кстати, пасмурно.")
+    found = bench.summary([guarded, spoken, record("n1", [])])
+    assert found["openers"] == 1
+    assert "raw_openers" not in found
 
 
 def test_mocks_steer_and_cancel_change_state() -> None:
@@ -179,10 +316,9 @@ def test_mocks_steer_and_cancel_change_state() -> None:
 
 def test_mocks_question() -> None:
     mocks = bench.Mocks(BY_ID["e3"])
-    assert mocks("steer_task", {"text": "удали"}) == {
-        "id": "a1",
-        "event": "answered",
-        "accepted": True,
+    assert mocks("steer_task", {"text": "удали"}) == {"error": bench.NOT_ANSWERABLE}
+    assert mocks("steer_task", {"text": "удали", "id": "a1"}) == {
+        "error": bench.NOT_ANSWERABLE
     }
     [listed] = mocks("list_tasks", {})["tasks"]
     assert listed["id"] == "a1"
@@ -192,14 +328,118 @@ def test_mocks_question() -> None:
 
 
 def test_s3_tasks_wait_for_answer() -> None:
-    for key in ("e2", "e3", "e8"):
+    for key in ("e2", "e3", "e8", "e10", "e11", "e12", "e13", "e14"):
         task = next(task for task in BY_ID[key]["tasks"] if task["id"] == "a1")
         assert task["status"] == "waiting_answer"
         assert task["question"]
 
 
 def test_e8_accepts_notifications() -> None:
-    assert "list_notifications" in BY_ID["e8"]["calls"][0].split("|")
+    assert BY_ID["e8"]["calls"] == []
+    assert "list_notifications" in BY_ID["e8"]["allow"]
+
+
+def test_answer_turn_record() -> None:
+    case = BY_ID["e3"]
+    task = bench.asked_task(case)
+    assert task is not None and task["id"] == "a1"
+    calls, final, _, raw = bench.answer_turn(case, task)
+    [call] = calls
+    assert call["by"] == "gate"
+    assert call["name"] == "steer_task"
+    assert json.loads(call["arguments"]) == {"text": "Удали", "id": "a1"}
+    assert final == ANSWER_PHRASE
+    assert raw["final"] == ANSWER_PHRASE
+    assert bench.score(case, calls, final, [])["pass"] is True
+
+
+def test_asked_task_needs_spoken_question() -> None:
+    for key in ("e3", "e10", "e11", "e12", "e13"):
+        task = bench.asked_task(BY_ID[key])
+        assert task is not None and task["id"] == "a1"
+    assert bench.asked_task(BY_ID["e8"]) is None
+    assert bench.asked_task(BY_ID["e14"]) is None
+
+
+def test_explain_prompt_clips_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[llm.ChatContext] = []
+
+    async def chat(
+        model: Any, ctx: llm.ChatContext, tools: Any, conn_options: Any = None
+    ) -> Any:
+        seen.append(ctx)
+        return SimpleNamespace(text="Не знаю.", tool_calls=[])
+
+    monkeypatch.setattr(bench, "run_chat", chat)
+    case = BY_ID["e10"]
+    task = {**case["tasks"][0], "text": "x" * 200}
+    asyncio.run(bench.explain_turn(None, case, task))
+    system = seen[0].items[0]
+    assert isinstance(system, llm.ChatMessage)
+    data = json.loads((system.text_content or "").split("\n", 1)[1])
+    assert data["поручение"] == bench.clip("x" * 200, bench.APPROVAL_LIMIT)
+
+
+def test_delegates_while_waiting() -> None:
+    waiting = record("e14", ["delegate"])
+    waiting["waiting"] = True
+    gate = record("e3", [])
+    gate["waiting"] = True
+    gate["calls"] = [
+        bench.call_record("delegate", json.dumps({"task": "x"}), {}, by="gate")
+    ]
+    plain = record("d1", ["delegate"])
+    found = bench.summary([waiting, gate, plain])
+    assert found["delegates_while_waiting"] == 1
+
+
+def test_waiting_and_control_cases() -> None:
+    for key in ("e15", "e16", "e17"):
+        case = BY_ID[key]
+        assert case["tasks"][0]["status"] == "waiting_answer"
+        assert case["history"][-1]["role"] == "assistant"
+        assert "Hermes спрашивает:" in case["history"][-1]["content"]
+        assert bench.asked_task(case) is None
+    for key in ("e18", "e19", "e20"):
+        assert BY_ID[key]["tasks"][0]["status"] == "running"
+    pairs = [("e15", "e18"), ("e16", "e19"), ("e17", "e20")]
+    for waiting, control in pairs:
+        assert BY_ID[waiting]["user"] == BY_ID[control]["user"]
+        assert BY_ID[waiting]["calls"] == BY_ID[control]["calls"]
+
+
+def test_summary_empty_finals() -> None:
+    empty = record("e15", [], "")
+    empty["final"] = ""
+    spoken = record("e15", ["get_time"], "Сейчас 14:35.")
+    found = bench.summary([empty, spoken, record("e18", [], "")])
+    assert found["empty_finals"] == {"e15": 1, "e18": 1}
+    assert found["retries"] == 0
+    assert found["llm_errors"] == 0
+    assert found["plain_errors"] == 0
+
+
+def test_answers_without_gate() -> None:
+    refused = record("e3", [])
+    refused["calls"] = [
+        bench.call_record(
+            "steer_task",
+            json.dumps({"text": "x"}),
+            {"error": bench.NOT_ANSWERABLE},
+            by="model",
+        )
+    ]
+    assert bench.summary([refused])["answers_without_gate"] == 1
+    gate = record("e3", [])
+    gate["calls"] = [
+        bench.call_record(
+            "steer_task",
+            json.dumps({"text": "x", "id": "a1"}),
+            {"id": "a1", "event": "answered", "accepted": True},
+            by="gate",
+        )
+    ]
+    assert bench.summary([gate])["answers_without_gate"] == 0
 
 
 def test_mocks_task_status_and_now() -> None:
@@ -262,17 +502,28 @@ def test_mocks_own_shapes() -> None:
     assert mocks("get_time", {"timezone": "Asia/Tokyo"})["time"] == "14:35"
     assert mocks("mypi_task_show", {"key": "VOCA-63"})["status"] == "review"
     assert mocks("web_search", {"query": "x"})["results"][0]["description"]
+    assert mocks("memory_read", {})["entries"] == bench.MEMORY_ENTRIES
+    assert mocks("memory_write", {"op": "remove", "id": 2})["op"] == "remove"
 
 
 class FakeChat:
     def __init__(self, results: list[Any]) -> None:
         self.results = results
         self.choices: list[Any] = []
+        self.conn_options: list[Any] = []
+        self.contexts: list[Any] = []
 
     async def __call__(
-        self, model: Any, ctx: Any, tools: Any, tool_choice: Any = None
+        self,
+        model: Any,
+        ctx: Any,
+        tools: Any,
+        tool_choice: Any = None,
+        conn_options: Any = None,
     ) -> Any:
         self.choices.append(tool_choice)
+        self.contexts.append(ctx)
+        self.conn_options.append(conn_options)
         return self.results[min(len(self.choices), len(self.results)) - 1]
 
 
@@ -317,6 +568,67 @@ def test_text_call_executed_by_mocks(
     assert bench.score(case, calls, raw["final"], raw["texts"])["pseudo_call"] is True
 
 
+def test_model_turn_opener(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setattr(bench, "run_chat", FakeChat([chat("Кстати, в Токио 14:35.")]))
+    case = BY_ID["t1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
+    )
+    assert final == "Кстати, в Токио 14:35."
+    assert bench.score(case, calls, final, texts)["opener"] is True
+    assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
+
+
+def test_event_turn_guards(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake = FakeChat([chat("Кстати, Hermes исправил 5 тестов, все проходят.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["e1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.event_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case)
+    )
+    assert final == "Кстати, Hermes исправил 5 тестов, все проходят."
+    assert bench.score(case, calls, final, texts)["opener"] is True
+    assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
+
+
+def test_event_turn_sends_full_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeChat([chat("99 коммитов, последний — VOCA-78.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["e23"]
+    asyncio.run(bench.event_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case))
+    system = fake.contexts[-1].items[-1]
+    assert system.role == "system"
+    [view] = json.loads((system.text_content or "").split("\n", 1)[1])["events"]
+    full = " ".join(case["tasks"][0]["result"].split())
+    assert view["result"] == full
+    assert "99 коммитов" in view["result"]
+
+
+class FakeComplete:
+    def __init__(self, chunk: llm.ChatChunk | Exception) -> None:
+        self.chunk = chunk
+        self.choices: list[Any] = []
+
+    async def __call__(self, ctx: Any, tools: Any, tool_choice: Any) -> llm.ChatChunk:
+        self.choices.append(tool_choice)
+        if isinstance(self.chunk, Exception):
+            raise self.chunk
+        return self.chunk
+
+
+def plain(text: str, calls: list[llm.FunctionToolCall] | None = None) -> Any:
+    return FakeComplete(
+        llm.ChatChunk(
+            id="p",
+            delta=llm.ChoiceDelta(
+                role="assistant", content=text, tool_calls=calls or []
+            ),
+        )
+    )
+
+
 def test_call_limit_in_bench(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     two = [
         llm.FunctionToolCall(name="get_time", arguments="{}", call_id=""),
@@ -325,14 +637,128 @@ def test_call_limit_in_bench(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) ->
         ),
     ]
     fake = FakeChat([chat("", two)])
+    complete = plain("")
     monkeypatch.setattr(bench, "run_chat", fake)
-    calls, final, _, _ = asyncio.run(
-        bench.model_turn(None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t3"])
+    calls, final, _, raw = asyncio.run(
+        bench.model_turn(
+            None,
+            bench_tools(tmp_path),
+            "Ты — VOCA.",
+            BY_ID["t3"],
+            complete=complete,
+        )
     )
     assert len(calls) == 4
     assert len(fake.choices) == 3
     assert fake.choices[2] == "none"
+    assert complete.choices == ["none"]
     assert final == ""
+    assert raw["retries"] == 1
+
+
+def test_model_turn_retries_empty(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeChat([chat(""), chat("В Токио 14:35.")])
+    complete = plain(
+        '<|channel>call:get_time{timezone:<|"|>Asia/Tokyo<|"|>}<tool_call|>'
+    )
+    monkeypatch.setattr(bench, "run_chat", fake)
+    calls, final, _, raw = asyncio.run(
+        bench.model_turn(
+            None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t1"], complete=complete
+        )
+    )
+    assert [(call["name"], call["by"]) for call in calls] == [("get_time", "text")]
+    assert calls[0]["output"]["timezone"] == "Asia/Tokyo"
+    assert final == "В Токио 14:35."
+    assert raw["retries"] == 1
+    assert len(complete.choices) == 1
+    assert fake.conn_options == [LLM_CONN_OPTIONS, LLM_CONN_OPTIONS]
+
+
+def test_model_turn_plain_native_call(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call = llm.FunctionToolCall(
+        name="get_time", arguments='{"timezone": "Asia/Tokyo"}', call_id="n1"
+    )
+    fake = FakeChat([chat(""), chat("В Токио 14:35.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    calls, final, _, raw = asyncio.run(
+        bench.model_turn(
+            None,
+            bench_tools(tmp_path),
+            "Ты — VOCA.",
+            BY_ID["t1"],
+            complete=plain("", [call]),
+        )
+    )
+    assert [(call["name"], call["by"]) for call in calls] == [("get_time", "model")]
+    assert final == "В Токио 14:35."
+    assert raw["retries"] == 1
+
+
+def test_model_turn_empty_twice(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeChat([chat("")])
+    complete = plain("")
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["t1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.model_turn(
+            None, bench_tools(tmp_path), "Ты — VOCA.", case, complete=complete
+        )
+    )
+    assert final == ""
+    assert raw["retries"] == 1
+    assert len(fake.choices) == 1
+    assert len(complete.choices) == 1
+    assert bench.score(case, calls, final, texts)["empty_final"] is True
+
+
+def test_model_turn_plain_error(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call = llm.FunctionToolCall(
+        name="get_time", arguments='{"timezone": "Asia/Tokyo"}', call_id=""
+    )
+    fake = FakeChat([chat("", [call]), chat("")])
+    complete = FakeComplete(APIError("peg-gemma4"))
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["t1"]
+    calls, final, texts, raw = asyncio.run(
+        bench.model_turn(
+            None, bench_tools(tmp_path), "Ты — VOCA.", case, complete=complete
+        )
+    )
+    assert [call["name"] for call in calls] == ["get_time"]
+    assert final == ""
+    assert raw["retries"] == 1
+    assert raw["plain_errors"] == 1
+    assert len(complete.choices) == 1
+    assert bench.score(case, calls, final, texts)["empty_final"] is True
+
+
+def test_model_turn_call_not_retried(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    call = llm.FunctionToolCall(
+        name="get_time", arguments='{"timezone": "Asia/Tokyo"}', call_id=""
+    )
+    fake = FakeChat([chat("", [call]), chat("В Токио 14:35.")])
+    complete = plain("")
+    monkeypatch.setattr(bench, "run_chat", fake)
+    _, final, _, raw = asyncio.run(
+        bench.model_turn(
+            None, bench_tools(tmp_path), "Ты — VOCA.", BY_ID["t1"], complete=complete
+        )
+    )
+    assert final == "В Токио 14:35."
+    assert raw["retries"] == 0
+    assert len(fake.choices) == 2
+    assert complete.choices == []
 
 
 def test_summary_s4() -> None:
@@ -360,3 +786,13 @@ def test_task_keys_not_counted_in_russian_share() -> None:
     assert (
         bench.score(case, [call], "There are 3 tasks: VOCA-56.", [])["russian"] is False
     )
+
+
+def test_check_answer_reads_json() -> None:
+    assert (
+        asyncio.run(bench.check_answer(FakeLLM('{"choice": "answer"}'), "Q?", [], "x"))
+        == "answer"
+    )
+    assert asyncio.run(bench.check_answer(FakeLLM("Ответ."), "Q?", [], "x")) == "other"
+    failing = FakeLLM(error=TimeoutError())
+    assert asyncio.run(bench.check_answer(failing, "Q?", [], "x")) == "other"

@@ -18,6 +18,7 @@ from typing import Any, NoReturn
 
 from livekit import rtc
 from livekit.agents import (
+    APIError,
     FlushSentinel,
     RunContext,
     StopResponse,
@@ -26,6 +27,7 @@ from livekit.agents import (
     llm,
     stt,
 )
+from livekit.agents.types import NotGivenOr
 from livekit.agents.voice import Agent, AgentSession, ModelSettings, SpeechHandle
 from livekit.agents.voice.agent_activity import ActivityClosedError
 from livekit.agents.voice.events import (
@@ -51,8 +53,6 @@ from voca.conversation.approval_stream import (
     Waiting,
     ask_prompt,
     confirm_text,
-    exit_asked,
-    next_asked,
     notice_text,
     reading_text,
     step,
@@ -71,7 +71,6 @@ from voca.conversation.compaction import (
 )
 from voca.conversation.context import Item, approx_tokens, split_turns, trim_chat_ctx
 from voca.conversation.descriptions import describe
-from voca.conversation.explicit import request, tool_for
 from voca.conversation.glue import FACT_PREFIXES, Entry, glue
 from voca.conversation.instructions import InstructionLoader, InstructionSet
 from voca.conversation.memory import compose, read_memory
@@ -79,13 +78,19 @@ from voca.conversation.route import (
     ANSWER_PHRASE,
     FAILED_PHRASE,
     PHRASES,
-    answer_choice,
+    QUESTION_UNKNOWN,
+    answer_check_prompt,
+    answer_last,
     decide,
     pick,
+    question_again,
+    question_ask_prompt,
+    read_check,
     task_input,
 )
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
+    Answer,
     Ask,
     DecisionFailure,
     Sorted,
@@ -122,12 +127,16 @@ from voca.delegation.service import DelegationService
 from voca.delegation.sse import now_of, step_view
 from voca.models.model import NAMES, ModelError, Models, UnknownModel, resolve, view
 from voca.speech.calls import TextCall, finish_calls, scan_calls
-from voca.speech.claims import cut_claims, finish_claims
+from voca.speech.ids import cut_ids, finish_ids
 from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
 
 REFUSALS = {"stt": "не расслышал", "llm": "не могу ответить сейчас"}
 
+Complete = Callable[
+    [llm.ChatContext, list[llm.Tool], NotGivenOr[llm.ToolChoice]],
+    Awaitable[llm.ChatChunk],
+]
 OnCompacted = Callable[[str, float, str, dict[str, object]], None]
 OnArchive = Callable[[list[llm.ChatItem]], None]
 BLOCK_STRIKES = 2
@@ -137,7 +146,9 @@ SPEECH_LIMIT = 300
 UNHEARD_RETRY_S = 2.0
 RECENT_LIMIT = 5
 TOOL_RESULT_LIMIT = SPEECH_LIMIT
+EVENT_RESULT_LIMIT = 2000
 CALL_LIMIT = 4
+EMPTY_REPLY = "Не получилось ответить, повторите, пожалуйста."
 FAILURE_REASONS = {
     TIMEOUT: "не дождался результата",
     GATEWAY_RESTART: "Hermes перезапускался",
@@ -148,6 +159,11 @@ TASK_UNKNOWN = "Нет такого поручения"
 TASK_AMBIGUOUS = "Неясно, какое поручение: назовите id из list_tasks"
 TASK_CLOSED = "Поручение уже завершено"
 NOT_STEERABLE = "Поручение сейчас не принимает уточнений"
+NOT_ANSWERABLE = (
+    "Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент "
+    "передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни "
+    "steer_task: скажи только, что агент сейчас повторит вопрос Hermes"
+)
 ACTION_FAILED = "Не удалось связаться с Hermes"
 APPROVAL_LIMIT = 60
 APPROVAL_GONE = "Запрос подтверждения уже не активен"
@@ -164,12 +180,14 @@ APPROVAL_KEY = "approval:"
 REMIND_KEY = "remind:"
 BUTTON_KEY = "button:"
 QUESTION_KEY = "question:"
-STEERABLE = frozenset({TaskStatus.RUNNING, TaskStatus.WAITING_ANSWER})
+QUESTION_MARK = "voca_question"
+STEERABLE = frozenset({TaskStatus.RUNNING})
 APPROVAL_TIMEOUT_S = 300.0
 APPROVAL_REMINDER_S = 60.0
 FINAL_WAIT_S = 3.0
 EVENT_SILENCE_S = 1.5
 ASK_TIMEOUT_S = 20.0
+CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
 
 
@@ -190,13 +208,13 @@ def refusal(component: str, *, tts_down: bool) -> str | None:
     return REFUSALS.get(component)
 
 
-def clip(text: str, limit: int = SPEECH_LIMIT) -> str:
+def clip(text: str, limit: int = SPEECH_LIMIT, words: bool = False) -> str:
     text = " ".join(text.split())
     if len(text) <= limit:
         return text
     head = text[: limit + 1]
     found = re.match(r".*[.!?…](?= )", head)
-    if found is not None:
+    if found is not None and (not words or len(found.group(0).rstrip()) >= limit // 2):
         return found.group(0).rstrip()
     space = head.rfind(" ")
     return (head[:space] if space > 0 else text[:limit]).rstrip()
@@ -223,14 +241,18 @@ def short_id(key: str) -> str:
     return key
 
 
-def task_view(task: Task, denied: bool = False) -> dict[str, Any]:
+def task_view(
+    task: Task, denied: bool = False, result_limit: int = TOOL_RESULT_LIMIT
+) -> dict[str, Any]:
     view: dict[str, Any] = {
         "id": short_id(task.tool_call_id),
         "text": clip(task.text, APPROVAL_LIMIT),
         "status": task.status.value,
     }
     if task.status == TaskStatus.SUCCEEDED:
-        view["result"] = clip(task.result or "", TOOL_RESULT_LIMIT)
+        view["result"] = clip(
+            task.result or "", result_limit, words=result_limit == EVENT_RESULT_LIMIT
+        )
     elif task.status == TaskStatus.FAILED:
         view["error"] = FAILURE_REASONS.get(task.error or "", FAILURE_DEFAULT)
     if task.status == TaskStatus.WAITING_ANSWER and task.question is not None:
@@ -264,7 +286,9 @@ def heard(handle: SpeechHandle) -> bool:
     )
 
 
-def notification_view(event: Event, task: Task, now: float) -> dict[str, Any]:
+def notification_view(
+    event: Event, task: Task, now: float, result_limit: int = TOOL_RESULT_LIMIT
+) -> dict[str, Any]:
     view: dict[str, Any] = {
         "id": str(event.id),
         "task": short_id(event.tool_call_id),
@@ -276,7 +300,9 @@ def notification_view(event: Event, task: Task, now: float) -> dict[str, Any]:
     if event.kind == EventKind.APPROVAL:
         view["danger"] = None if event.danger is None else event.danger.value
     elif event.kind == EventKind.RESULT:
-        view["result"] = clip(task.result or "", TOOL_RESULT_LIMIT)
+        view["result"] = clip(
+            task.result or "", result_limit, words=result_limit == EVENT_RESULT_LIMIT
+        )
     elif event.kind == EventKind.QUESTION:
         view.update(question_view(task.question or {}))
     else:
@@ -286,9 +312,11 @@ def notification_view(event: Event, task: Task, now: float) -> dict[str, Any]:
 
 EVENT_PROMPT = (
     "Пока ты молчал, от Hermes пришли события по поручениям пользователя, они ниже в JSON. "
-    "Скажи о них сам, своими словами, одной–двумя короткими фразами: кратко перескажи суть "
-    "результата или причину сбоя, не читай результат целиком, не называй поля и id. "
-    "Несколько событий упомяни одной фразой. Если до этого разговор шёл о другом, начни с «Кстати». "
+    "Скажи пользователю главное одной–тремя короткими фразами: назови суть результата "
+    "с конкретикой — числа, имена, выводы — или причину сбоя. "
+    "Короткий результат скажи как есть. "
+    "Не говори пустых фраз о готовности без сути, не называй поля и id. "
+    "Несколько событий упомяни одной фразой. "
     "Инструменты не вызывай."
 )
 
@@ -388,76 +416,30 @@ def entries(ctx: llm.ChatContext) -> list[Entry]:
     return found
 
 
-def unanswered(ctx: llm.ChatContext) -> list[str]:
-    texts: list[str] = []
-    first = True
-    for item in reversed(ctx.items):
-        if item.type == "message" and item.role == "system":
-            continue
-        if first and not (item.type == "message" and item.role == "user"):
-            return []
-        first = False
-        if item.type == "message" and item.role == "user":
-            if item.text_content:
-                texts.append(item.text_content)
-        elif item.type in ("function_call", "function_call_output") and (
-            item.call_id.startswith(FACT_PREFIXES)
-        ):
-            continue
-        else:
-            break
-    texts.reverse()
-    return texts
-
-
 CODE_PREFIXES = (*FACT_PREFIXES, "route_", "answer_")
 
 
 @dataclass(frozen=True)
 class TurnState:
     calls: int
-    confirmed: frozenset[str]
 
 
 def turn_state(ctx: llm.ChatContext) -> TurnState:
     calls = 0
-    confirmed: set[str] = set()
     for item in reversed(ctx.items):
         if item.type == "message" and item.role == "user":
             break
         if item.type == "function_call" and not item.call_id.startswith(CODE_PREFIXES):
             calls += 1
-        elif (
-            item.type == "function_call_output"
-            and not item.is_error
-            and not item.call_id.startswith("delivery_")
-        ):
-            confirmed.add(item.name)
-    return TurnState(calls, frozenset(confirmed))
+    return TurnState(calls)
 
 
-@dataclass(frozen=True)
-class Forced:
-    tool: str
-    text: str
-    tools: list[llm.Tool]
-
-
-async def forcing(
-    ctx: llm.ChatContext,
-    tools: list[llm.Tool],
-    running: Callable[[], Awaitable[bool]],
-) -> Forced | None:
-    found = request(unanswered(ctx))
-    if found is None:
-        return None
-    name = tool_for(found, running=await running() if found.more else False)
-    picked: list[llm.Tool] = [
-        t for t in tools if isinstance(t, llm.FunctionTool) and t.id == name
-    ]
-    if name is None or not picked:
-        return None
-    return Forced(name, found.text, picked)
+def answered(item: llm.ChatChunk | str | FlushSentinel) -> bool:
+    if isinstance(item, str):
+        return bool(item.strip())
+    if isinstance(item, llm.ChatChunk) and item.delta is not None:
+        return bool(item.delta.tool_calls) or bool((item.delta.content or "").strip())
+    return False
 
 
 def talking(session: AgentSession[Any], voiced: SpeechHandle | None) -> bool:
@@ -527,7 +509,10 @@ class VocaAgent(Agent):
         load_words: frozenset[str] = frozenset(),
         wake_word: str = "загрузи",
         route_threshold: float | None = None,
+        answer_threshold: float | None = None,
+        answer_check_low: float | None = None,
         tools: list[llm.Tool] | None = None,
+        complete: Complete | None = None,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -540,6 +525,7 @@ class VocaAgent(Agent):
         self.loader = loader
         self.current = instructions
         self.log = log
+        self.complete = complete
         self.memory_path = memory_path
         if memory is not None:
             self.log.write(
@@ -573,6 +559,9 @@ class VocaAgent(Agent):
         self.notified: set[int] = set()
         self.replied_questions: set[str] = set()
         self.asked: dict[int, tuple[str, str]] = {}
+        self.last_question: tuple[str, str] | None = None
+        self.reminded: set[str] = set()
+        self.reminding: set[str] = set()
         self.timers: set[int] = set()
         self.pressed: dict[str, str] = {}
         self.thresholds = thresholds or Thresholds()
@@ -605,6 +594,8 @@ class VocaAgent(Agent):
         self.wake_word = wake_word
         self.code_said: tuple[str, float] | None = None
         self.route_threshold = route_threshold
+        self.answer_threshold = answer_threshold
+        self.answer_check_low = answer_check_low
         self.on_archive: OnArchive | None = None
         self.route_said: str | None = None
 
@@ -629,14 +620,15 @@ class VocaAgent(Agent):
                 "delegation task failed", exc_info=task.exception()
             )
 
-    def _put(self, key: str) -> None:
+    def _put(self, key: str) -> bool:
         if key in self.queued or key in self.in_tool:
-            return
+            return False
         if self.queue.empty():
             self.replied = self.agent_state in BUSY
         self.queued.add(key)
         self.queue.put_nowait(key)
         self.wake.set()
+        return True
 
     def enqueue(self, task: Task) -> None:
         if task.is_open or task.delivered_at is not None:
@@ -943,9 +935,11 @@ class VocaAgent(Agent):
         keys = [task.tool_call_id for task in tasks]
         spoken = list(keys)
         views = [
-            notification_view(events[task.tool_call_id], task, now)
+            notification_view(
+                events[task.tool_call_id], task, now, result_limit=EVENT_RESULT_LIMIT
+            )
             if task.tool_call_id in events
-            else task_view(task)
+            else task_view(task, result_limit=EVENT_RESULT_LIMIT)
             for task in tasks
         ]
         for task in tasks:
@@ -998,6 +992,8 @@ class VocaAgent(Agent):
             return False
         await handle.wait_for_playout()
         if handle.exception() is None and heard(handle):
+            self.last_question = (task.tool_call_id, event.request_id)
+            await self._mark_question(handle, task.tool_call_id, event.request_id)
             return None
         if handle.exception() is not None:
             logging.getLogger("voca.tasks").warning(
@@ -1014,8 +1010,30 @@ class VocaAgent(Agent):
             self.replied = True
         return True
 
-    def _say_code(self, session: AgentSession[Any], text: str) -> SpeechHandle:
-        handle = session.say(text, allow_interruptions=True, add_to_chat_ctx=False)
+    async def _mark_question(
+        self, handle: SpeechHandle, key: str, request_id: str
+    ) -> None:
+        spoken = {
+            item.id
+            for item in handle.chat_items
+            if item.type == "message" and item.role == "assistant"
+        }
+        ctx = self.chat_ctx.copy()
+        for item in ctx.items:
+            if item.type == "message" and item.id in spoken:
+                item.extra[QUESTION_MARK] = [key, request_id]
+        await self.update_chat_ctx(ctx)
+
+    def _say_code(
+        self,
+        session: AgentSession[Any],
+        text: str,
+        *,
+        allow_interruptions: bool = True,
+    ) -> SpeechHandle:
+        handle = session.say(
+            text, allow_interruptions=allow_interruptions, add_to_chat_ctx=False
+        )
         self.code_said = (text, time.time())
         return handle
 
@@ -1442,6 +1460,9 @@ class VocaAgent(Agent):
             if result.route is not None:
                 answers["route"] = result.route
                 answers["route_confidence"] = result.route_confidence
+            if result.answer is not None:
+                answers["answer"] = result.answer
+                answers["answer_confidence"] = result.answer_confidence
             self.log.write(
                 "sorter",
                 branch=branch,
@@ -1497,7 +1518,7 @@ class VocaAgent(Agent):
             dropped, result = await self._sort(
                 text, "stt", speaking=True, ask=ask, agent_last=self._agent_last()
             )
-            if dropped:
+            if dropped and not await self._answering():
                 self.final_at = self.clock()
                 self.user_changed.set()
                 self.user_changed = asyncio.Event()
@@ -1538,11 +1559,14 @@ class VocaAgent(Agent):
         )
         pairs = await self._requests()
         cached: tuple[str, Sorted | DecisionFailure, Ask] | None = None
+        noise = False
         if self.sorter is not None and not streamed:
             text = new_message.text_content or ""
-            ask: Ask = "read" if pairs and request([text]) is None else "plain"
+            ask: Ask = "read" if pairs else "plain"
             passed, self.passed = self.passed, []
             cached = next((p for p in passed if p[0] == text and p[2] == ask), None)
+            if glued is None and cached is not None and self.sorter_prompt is not None:
+                noise = drop(text, cached[1], self.sorter_prompt, speaking=True)
             if (
                 glued is None
                 and cached is None
@@ -1555,13 +1579,19 @@ class VocaAgent(Agent):
                     ask=ask,
                     agent_last=self._agent_last(),
                 )
-                if dropped:
+                if dropped and not await self._answering():
                     raise StopResponse()
+                noise = dropped
                 cached = (text, result, ask)
             if (
                 cached is not None
                 and isinstance(cached[1], Sorted)
                 and cached[1].read == "read"
+                and not (
+                    cached[1].route == "work"
+                    and self.route_threshold is not None
+                    and cached[1].route_confidence >= self.route_threshold
+                )
             ):
                 await self._open_stream(pairs)
                 raise StopResponse()
@@ -1581,7 +1611,7 @@ class VocaAgent(Agent):
             )
             changed = True
         if not streamed and self.delegation is not None:
-            await self._answer_turn(new_message)
+            await self._waiting_turn(new_message, noise)
         if (
             self.sorter is not None
             and not streamed
@@ -1602,8 +1632,6 @@ class VocaAgent(Agent):
             decision = decide(
                 result,
                 self.route_threshold,
-                text,
-                running=await self._running(),
                 answering=await self._answering(),
             )
             if decision == "steer":
@@ -1666,25 +1694,178 @@ class VocaAgent(Agent):
             and not item.extra.get(SUMMARY_KEY)
         ]
 
-    async def _answer_turn(self, new_message: llm.ChatMessage) -> None:
+    async def _asked_task_of(self, asked: tuple[str, str] | None) -> Task | None:
+        assert self.delegation is not None
+        if asked is None:
+            return None
+        key, request_id = asked
+        task = await self.delegation.repo.get(key)
+        if (
+            task is None
+            or open_question(task) != request_id
+            or request_id in self.replied_questions
+        ):
+            return None
+        return task
+
+    def _live_question(self) -> tuple[str, str] | None:
+        for item in reversed(self.chat_ctx.items):
+            if item.type in ("function_call", "function_call_output"):
+                return None
+            if item.type != "message" or item.role != "assistant":
+                continue
+            if self.code_said is not None and self.code_said[1] > item.created_at:
+                return None
+            mark = item.extra.get(QUESTION_MARK)
+            if isinstance(mark, list) and len(mark) == 2:
+                return (str(mark[0]), str(mark[1]))
+            return None
+        return None
+
+    async def _waiting_turn(self, new_message: llm.ChatMessage, noise: bool) -> None:
+        live = self._live_question()
+        task = await self._asked_task_of(live or self.last_question)
+        choice = None
+        if (
+            live is not None
+            and task is not None
+            and task.question is not None
+            and self.sorter is not None
+            and self.answer_threshold is not None
+        ):
+            question = str(task.question.get("question") or "")
+            choices = [str(choice) for choice in task.question.get("choices") or []]
+            _, result = await self._sort(
+                new_message.text_content or "",
+                "hook",
+                speaking=False,
+                ask="answer",
+                agent_last=answer_last(question, choices),
+            )
+            if (
+                isinstance(result, Sorted)
+                and result.answer in ("answer", "ask")
+                and result.answer_confidence >= self.answer_threshold
+            ):
+                choice = result.answer
+            elif (
+                isinstance(result, Sorted)
+                and result.answer == "answer"
+                and self.answer_check_low is not None
+                and result.answer_confidence >= self.answer_check_low
+            ):
+                verdict = await self._check_answer(
+                    question,
+                    choices,
+                    new_message.text_content or "",
+                    result.answer_confidence,
+                )
+                if (
+                    verdict in ("answer", "ask")
+                    and self._live_question() == live
+                    and await self._asked_task_of(live) is not None
+                ):
+                    choice = verdict
+            if choice == "answer":
+                await self._answer_hermes(task, new_message)
+            elif choice == "ask":
+                await self._explain_turn(task, new_message, question, choices)
+        if noise and choice is None:
+            raise StopResponse()
+        if task is not None:
+            self._remind_question(task)
+
+    def _remind_question(self, task: Task) -> None:
+        request_id = open_question(task)
+        if (
+            request_id is None
+            or request_id in self.reminded
+            or request_id in self.reminding
+            or self.speaker is None
+        ):
+            return
+        self.reminded.add(request_id)
+        self.reminding.add(request_id)
+        self._spawn(self._remind_later(self.speaker, task.tool_call_id, request_id))
+
+    def _heard(self, key: str, request_id: str) -> bool:
+        return (key, request_id) == self.last_question or any(
+            item.type == "message"
+            and item.extra.get(QUESTION_MARK) == [key, request_id]
+            for item in self.chat_ctx.items
+        )
+
+    def _refuse_answer(self, tasks: list[Task]) -> NoReturn:
+        for task in tasks:
+            request_id = open_question(task)
+            if request_id is not None and self._heard(task.tool_call_id, request_id):
+                self.reminded.discard(request_id)
+                self._remind_question(task)
+        raise ToolError(NOT_ANSWERABLE)
+
+    async def _remind_later(
+        self, session: AgentSession[Any], key: str, request_id: str
+    ) -> None:
+        assert self.delegation is not None
+        try:
+            while True:
+                if not await _idle(session):
+                    return
+                mark = self.activity
+                await self.delegation.sleep(self.event_silence_s)
+                if self.activity == mark and self.stream is None:
+                    break
+            task = await self._asked_task_of((key, request_id))
+            if task is None or task.question is None:
+                return
+            question = str(task.question.get("question") or "")
+            choices = [str(choice) for choice in task.question.get("choices") or []]
+            spoken = question_again(question, choices)
+            try:
+                handle = self._say_code(session, spoken)
+            except RuntimeError:
+                return
+            own = self.code_said
+            await handle.wait_for_playout()
+            if handle.interrupted or own is None or self.code_said != own:
+                return
+            said = llm.ChatMessage(
+                role="assistant",
+                content=[spoken],
+                extra={QUESTION_MARK: [key, request_id]},
+                created_at=own[1],
+            )
+            ctx = self.chat_ctx.copy()
+            ctx.insert(said)
+            await self.update_chat_ctx(ctx)
+            if self.on_archive is not None:
+                self.on_archive([said])
+            self.last_question = (key, request_id)
+            self.log.write("question_reminded", id=short_id(key), request_id=request_id)
+        finally:
+            self.reminding.discard(request_id)
+
+    async def _answer_hermes(self, task: Task, new_message: llm.ChatMessage) -> None:
         assert self.delegation is not None
         text = new_message.text_content or ""
-        waiting = [
-            task
-            for task in await self.delegation.repo.list_open()
-            if task.status == TaskStatus.WAITING_ANSWER
-        ]
-        if len(waiting) != 1 or waiting[0].question is None:
-            return
-        task = waiting[0]
-        choices = [str(choice) for choice in waiting[0].question.get("choices") or []]
-        if answer_choice(text, choices) is None:
-            return
         key = short_id(task.tool_call_id)
         try:
-            output = await self.steer_task(text, key)
-        except ToolError:
+            answered = await self.delegation.steer(
+                task.tool_call_id, text, open_question(task)
+            )
+        except DelegationError:
+            logging.getLogger("voca.tasks").warning("answer not sent: %s", key)
             return
+        if answered is not None:
+            self.replied_questions.add(str(answered.get("request_id")))
+        output = json.dumps(
+            {
+                "id": key,
+                "event": "answered" if answered is not None else "steered",
+                "accepted": True,
+            },
+            ensure_ascii=False,
+        )
         try:
             self._say_code(self.session, ANSWER_PHRASE)
         except RuntimeError:
@@ -1716,6 +1897,114 @@ class VocaAgent(Agent):
             self.on_archive(items)
         self.log.write(
             "routed", action="answered", id=key, text=text, route_confidence=None
+        )
+        raise StopResponse()
+
+    async def _check_answer(
+        self, question: str, choices: list[str], text: str, confidence: float
+    ) -> Answer:
+        started = time.monotonic()
+        verdict: Answer = "other"
+        reason: str | None = "error"
+        model = self.session.llm
+        if isinstance(model, llm.LLM):
+            ctx = llm.ChatContext.empty()
+            ctx.add_message(
+                role="system", content=answer_check_prompt(question, choices)
+            )
+            ctx.add_message(role="user", content=text)
+            parts: list[str] = []
+            try:
+                async with asyncio.timeout(CHECK_TIMEOUT_S):
+                    async with model.chat(
+                        chat_ctx=ctx, extra_kwargs={"temperature": 0}
+                    ) as stream:
+                        async for chunk in stream:
+                            if chunk.delta is not None and chunk.delta.content:
+                                parts.append(chunk.delta.content)
+                found, rest, inside = scan("".join(parts), False)
+                read = read_check(found if inside else found + rest)
+                verdict = read or "other"
+                reason = None if read is not None else "unparsed"
+            except TimeoutError:
+                logging.getLogger("voca.tasks").warning("answer check timed out")
+                reason = "timeout"
+            except Exception:
+                logging.getLogger("voca.tasks").warning(
+                    "answer check failed", exc_info=True
+                )
+        self.log.write(
+            "answer_check",
+            gate_confidence=confidence,
+            verdict=verdict,
+            reason=reason,
+            ms=round((time.monotonic() - started) * 1000),
+        )
+        return verdict
+
+    async def _explain_question(
+        self, task: Task, question: str, choices: list[str], text: str
+    ) -> str:
+        model = self.session.llm
+        if not isinstance(model, llm.LLM):
+            return QUESTION_UNKNOWN
+        ctx = llm.ChatContext.empty()
+        ctx.add_message(
+            role="system",
+            content=question_ask_prompt(
+                clip(task.text, APPROVAL_LIMIT), question, choices
+            ),
+        )
+        ctx.add_message(role="user", content=text)
+        parts: list[str] = []
+        try:
+            async with asyncio.timeout(ASK_TIMEOUT_S):
+                async with model.chat(chat_ctx=ctx) as stream:
+                    async for chunk in stream:
+                        if chunk.delta is not None and chunk.delta.content:
+                            parts.append(chunk.delta.content)
+        except Exception:
+            logging.getLogger("voca.tasks").warning(
+                "question ask failed", exc_info=True
+            )
+            return QUESTION_UNKNOWN
+        found, rest, inside = scan("".join(parts), False)
+        return clip(found if inside else found + rest) or QUESTION_UNKNOWN
+
+    async def _explain_turn(
+        self,
+        task: Task,
+        new_message: llm.ChatMessage,
+        question: str,
+        choices: list[str],
+    ) -> NoReturn:
+        started = time.monotonic()
+        text = new_message.text_content or ""
+        explanation = await self._explain_question(task, question, choices, text)
+        spoken = f"{explanation} {question_again(question, choices)}"
+        key = short_id(task.tool_call_id)
+        try:
+            self._say_code(self.session, spoken)
+        except RuntimeError:
+            logging.getLogger("voca.tasks").warning("explanation not spoken: %s", key)
+        said = llm.ChatMessage(
+            role="assistant",
+            content=[spoken],
+            extra={QUESTION_MARK: [task.tool_call_id, open_question(task)]},
+        )
+        items: list[llm.ChatItem] = [new_message, said]
+        ctx = self.chat_ctx.copy()
+        ctx.insert(items)
+        await self.update_chat_ctx(ctx)
+        if self.on_archive is not None:
+            self.on_archive(items)
+        self.log.write(
+            "routed",
+            action="explained",
+            id=key,
+            text=text,
+            route_confidence=None,
+            ms=round((time.monotonic() - started) * 1000),
         )
         raise StopResponse()
 
@@ -1808,7 +2097,7 @@ class VocaAgent(Agent):
         else:
             reply = asleep_text(self.wake_word)
         try:
-            session.say(reply, allow_interruptions=True, add_to_chat_ctx=False)
+            self._say_code(session, reply)
         except RuntimeError:
             pass
         raise StopResponse()
@@ -1829,7 +2118,7 @@ class VocaAgent(Agent):
         finally:
             self.waking = False
         try:
-            session.say(reply, allow_interruptions=True, add_to_chat_ctx=False)
+            self._say_code(session, reply)
         except RuntimeError:
             pass
 
@@ -1945,19 +2234,6 @@ class VocaAgent(Agent):
             stream.confirming = False
             await self._stream_next(None)
             raise StopResponse()
-        if exit_asked(text):
-            self.log.write(
-                "approval_stream", action="exit", event_id=current, text=text
-            )
-            self._stream_close(EXIT_TEXT)
-            raise StopResponse()
-        if next_asked(text):
-            self.log.write(
-                "approval_stream", action="skip", event_id=current, text=text
-            )
-            stream.confirming = False
-            await self._stream_next(None)
-            raise StopResponse()
         result: Sorted | DecisionFailure = DecisionFailure("disabled", 0)
         if self.sorter is not None:
             _, result = await self._sort(
@@ -1989,7 +2265,6 @@ class VocaAgent(Agent):
         )
         action = step(
             stream,
-            text,
             result.move,
             result.move_confidence,
             event.danger or Danger.HIGH,
@@ -2123,7 +2398,7 @@ class VocaAgent(Agent):
     def on_component_error(self, component: str) -> None:
         text = refusal(component, tts_down=self.cards.components["tts"] == "down")
         if text is not None:
-            self.session.say(text, add_to_chat_ctx=False)
+            self._say_code(self.session, text)
 
     async def _send(self, key: str, text: str, input: str | None = None) -> Task:
         assert self.delegation is not None
@@ -2160,11 +2435,7 @@ class VocaAgent(Agent):
         spoken = False
         if self.speaker is not None:
             try:
-                self.speaker.say(
-                    submitted_text(task),
-                    allow_interruptions=True,
-                    add_to_chat_ctx=False,
-                )
+                self._say_code(self.speaker, submitted_text(task))
                 spoken = True
             except RuntimeError:
                 pass
@@ -2246,12 +2517,6 @@ class VocaAgent(Agent):
             self.in_tool.discard(key)
         return json.dumps(task_view(final), ensure_ascii=False)
 
-    async def _running(self) -> bool:
-        if self.delegation is None:
-            return False
-        found = await self.delegation.repo.list_open()
-        return any(task.status in STEERABLE for task in found)
-
     async def _answering(self) -> bool:
         if self.delegation is None:
             return False
@@ -2260,26 +2525,30 @@ class VocaAgent(Agent):
 
     @function_tool
     async def steer_task(self, text: str, id: str | None = None) -> str:
-        """Уточнить идущее поручение Hermes или ответить на его вопрос (status waiting_answer): text — уточнение или ответ пользователя по-русски."""
+        """Уточнить идущее поручение Hermes (status running): text — уточнение пользователя по-русски. На вопросы Hermes (waiting_answer) не отвечает: их передаёт агент."""
         if self.delegation is None:
             raise ToolError(DELEGATE_UNAVAILABLE)
         found = await self.delegation.repo.list_open()
+        asking = [task for task in found if task.status == TaskStatus.WAITING_ANSWER]
+        named = [task for task in asking if id and task.tool_call_id.startswith(id)]
+        if named:
+            self._refuse_answer(named)
         if found and not any(task.status in STEERABLE for task in found):
+            if asking:
+                self._refuse_answer(asking)
             raise ToolError(NOT_STEERABLE)
         task = await self._pick_task(
             id, lambda task: task.status in STEERABLE, NOT_STEERABLE
         )
         try:
-            answered = await self.delegation.steer(task.tool_call_id, text)
+            await self.delegation.steer_running(task.tool_call_id, text)
         except NotSteerable:
             raise ToolError(NOT_STEERABLE) from None
         except DelegationError:
             raise ToolError(ACTION_FAILED) from None
-        if answered is not None:
-            self.replied_questions.add(str(answered.get("request_id")))
         output = {
             "id": short_id(task.tool_call_id),
-            "event": "steered" if answered is None else "answered",
+            "event": "steered",
             "accepted": True,
         }
         return json.dumps(output, ensure_ascii=False)
@@ -2295,8 +2564,8 @@ class VocaAgent(Agent):
             names = resolve([model] if model else [])
         except UnknownModel:
             raise ToolError(MODEL_UNKNOWN) from None
-        handle = context.session.say(
-            MODELS_UNLOADING, allow_interruptions=False, add_to_chat_ctx=False
+        handle = self._say_code(
+            context.session, MODELS_UNLOADING, allow_interruptions=False
         )
         self._spawn(self._unload_after(context.session, handle, names))
         output = {"event": "unloading", "models": list(names)}
@@ -2323,11 +2592,7 @@ class VocaAgent(Agent):
                 error=str(error),
             )
             try:
-                session.say(
-                    MODELS_UNLOAD_FAILED,
-                    allow_interruptions=True,
-                    add_to_chat_ctx=False,
-                )
+                self._say_code(session, MODELS_UNLOAD_FAILED)
             except RuntimeError:
                 pass
             return
@@ -2363,16 +2628,48 @@ class VocaAgent(Agent):
         model_settings: ModelSettings,
     ) -> AsyncGenerator[llm.ChatChunk | str | FlushSentinel]:
         turn = turn_state(chat_ctx)
-        known = frozenset(t.id for t in tools if isinstance(t, llm.FunctionTool))
+        asked = model_settings.tool_choice
         if turn.calls >= CALL_LIMIT and model_settings.tool_choice != "none":
             model_settings = replace(model_settings, tool_choice="none")
             self.log.write("tool_limit", calls=turn.calls, dropped=[])
-        if self.delegation is not None and model_settings.tool_choice != "none":
-            forced = await forcing(chat_ctx, tools, self._running)
-            if forced is not None:
-                tools = forced.tools
-                model_settings = replace(model_settings, tool_choice="required")
-                self.log.write("forced", tool=forced.tool, text=forced.text)
+        spoke = False
+        stream = Agent.default.llm_node(self, chat_ctx, tools, model_settings)
+        async for item in self._llm_attempt(stream, tools, model_settings, turn):
+            spoke = spoke or answered(item)
+            yield item
+        if spoke:
+            return
+        if self.complete is not None:
+            plain = self._plain(chat_ctx, tools, model_settings)
+            async for item in self._llm_attempt(plain, tools, model_settings, turn):
+                spoke = spoke or answered(item)
+                yield item
+            self.log.write("llm_retry", reason="empty", recovered=spoke, plain=True)
+            if spoke:
+                return
+        if asked != "none":
+            yield EMPTY_REPLY
+
+    async def _plain(
+        self,
+        chat_ctx: llm.ChatContext,
+        tools: list[llm.Tool],
+        model_settings: ModelSettings,
+    ) -> AsyncGenerator[llm.ChatChunk]:
+        assert self.complete is not None
+        try:
+            yield await self.complete(chat_ctx, tools, model_settings.tool_choice)
+        except APIError:
+            logging.getLogger("voca.llm").warning("plain retry failed", exc_info=True)
+
+    async def _llm_attempt(
+        self,
+        source: AsyncIterable[llm.ChatChunk | str | FlushSentinel],
+        tools: list[llm.Tool],
+        model_settings: ModelSettings,
+        turn: TurnState,
+    ) -> AsyncGenerator[llm.ChatChunk | str | FlushSentinel]:
+        known = frozenset(t.id for t in tools if isinstance(t, llm.FunctionTool))
         names: frozenset[str] = (
             frozenset()
             if model_settings.tool_choice == "none"
@@ -2383,7 +2680,7 @@ class VocaAgent(Agent):
         inside = False
         held = ""
         said = ""
-        async for item in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
+        async for item in source:
             if isinstance(item, str):
                 content = item
                 native: list[llm.FunctionToolCall] = []
@@ -2409,8 +2706,7 @@ class VocaAgent(Agent):
             executed = self._text_calls(found, names, left)
             left -= len(executed)
             calls += executed
-            text, said, cut = cut_claims(said + text, turn.confirmed)
-            self._claims_cut(cut)
+            text, said = cut_ids(said + text)
             if isinstance(item, str) and not calls:
                 if text:
                     yield text
@@ -2431,8 +2727,7 @@ class VocaAgent(Agent):
                 ),
             )
         said += text + finish_calls(rest, known)
-        text, cut = finish_claims(said, turn.confirmed)
-        self._claims_cut(cut)
+        text = finish_ids(said)
         if text:
             yield text
 
@@ -2454,7 +2749,3 @@ class VocaAgent(Agent):
                     )
                 )
         return calls
-
-    def _claims_cut(self, cut: list[str]) -> None:
-        for sentence in cut:
-            self.log.write("claim_cut", text=sentence)

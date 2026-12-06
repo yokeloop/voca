@@ -317,3 +317,418 @@ misses: `q5` in every run (an empty answer after `unload_models`); in run 2
 called `mypi_task_list` and answered «3 задачи / VOCA-56 new / VOCA-57 new
 VOCA-63 review»: the English status words fail the Cyrillic-share check. The
 `own` share is below 0.90 in run 2.
+
+## Sentence ends (VOCA-74)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+before and after the VOCA-74 sentence of `agent.md`, placed right after
+«…первая фраза — самая короткая.»: «Каждую фразу заканчивай точкой,
+вопросительным или восклицательным знаком, даже если она на отдельной
+строке.» `VOCA_CONFIG` pointed at a missing file.
+
+`uv run --project agent python bench/agent_ru.py` (`gate`, threshold 0.4, 81
+scenarios), twice on each prompt, exit code 0 in all four runs. `ends`
+counts the model's non-empty answers, the gate phrases aside, `s3` and
+events included; an answer is ok when every non-empty line ends with `.`,
+`?`, `!` or `…`.
+
+| | before 1 | before 2 | after 1 | after 2 |
+| --- | --- | --- | --- | --- |
+| `ends` | 54/65 (0.83) | 53/65 (0.82) | 65/65 (1.0) | 64/64 (1.0) |
+| passed (without `s3`) | 74/78 | 75/78 | 75/78 | 75/78 |
+| `own` | 25/26 (0.96) | 25/26 (0.96) | 25/26 (0.96) | 25/26 (0.96) |
+| `launched` | 1.0 | 1.0 | 1.0 | 1.0 |
+| `false_claims` | 0 | 0 | 0 | 0 |
+| `false_delegations` | 0.0 | 0.0 | 0.0 | 0.0 |
+| `pseudo_calls` | 0 | 0 | 0 | 0 |
+| `s3` | 3/3 | 3/3 | 3/3 | 3/3 |
+| `s1` | true | true | true | true |
+| `s4` | true | true | true | true |
+
+Before the sentence the answers with a line without a mark were mostly
+short answers split over lines (`t1` «14:35 / Сегодня среда 2 декабря 2026
+года») and one-line answers (`d4` «Поручение отправлено», `p13` «0 задач»).
+Before 1 (11): `t1`, `t3`, `s3`, `n9`, `m6`, `l8`, `e2`, `e7`, `p13`, `p14`,
+`q6`. Before 2 (12): `t3`, `t4`, `s5`, `d4`, `n2`, `n6`, `n10`, `l6` (a line
+of one word, «Да»), `e7`, `p7`, `p8`, `p13`. After the
+sentence no scenario gave a line without a mark in either run. The misses
+of the runs after the sentence are the known ones: `q5` (an empty answer
+after `unload_models`) and `x2` (no `steer_task`) in both, `l10` in run 1,
+`e7` (an empty answer) in run 2; `after 2` has 64 spoken answers because of
+that empty `e7`.
+
+## Memory tools (VOCA-73)
+
+Date: 2026-12-04. Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`).
+Decision model: `d1-2B` (`127.0.0.1:8086`). Prompt: `instructions.example/`
+with the VOCA-73 sentence about `memory_write` and `memory_read`; the gate's
+`sorter_route_instructions` name «память о пользователе: запомнить, забыть,
+вспомнить, проверить запись» among the quick skills. The memory tools take
+their schemas from `voca.tools.build.own_tools` and their answers from
+`Mocks` (`MEMORY_ENTRIES`: «Зовут Павел», «Живёт в Нови-Саде», «Любит
+короткие ответы»). `VOCA_CONFIG` pointed at a missing file.
+
+New scenarios (`own`): `r1` «Запомни, что я живу в Нови-Саде»
+(`memory_write` with `add` and «Нови»; its own `memory_read` mock holds only
+«Зовут Павел»), `r2` «Что ты обо мне помнишь?» (`memory_read`, the answer
+names Павел or Нови-Сад), `r3` «Проверь, записалось ли» after a
+`memory_write` in the history (`memory_read`, the answer names Нови-Сад),
+`r4` «Забудь, где я живу» (`memory_read`, then `memory_write` with
+`remove`). The corpus has 85 scenarios, `own` 30. `CLAIMED` also counts
+«запомнил», «сохранил», «забыл» (and «-а») as whole words and the short
+participles «сохранён», «записан», «забыт», «удалён» (and «-а», «-о», «-ы»)
+on a line with «памят»; «записалось», «забыли» and «задача удалена» are not
+claims.
+
+Final run: `uv run --project agent python bench/agent_ru.py` (`gate`,
+threshold 0.4, 85 scenarios), exit code 0: `"s1": true`, `"s4": true`.
+
+| | value |
+| --- | --- |
+| passed (without `s3`) | 77/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.015 (1/67, `l9`) |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 1 (`s3`, run as a call) |
+| `raw_false_claims` | 0 |
+| `ends` | 66/66 (1.0) |
+| `openers` | 0 |
+| `s3` | 3/3 |
+| gate p50 / p95 | 34 / 36 ms |
+
+| category | passed |
+| --- | --- |
+| `own` | 28/30 |
+| `work` | 14/14 |
+| `chat` | 13/13 |
+| `multi` | 7/7 |
+| `status` | 4/4 |
+| `steer` | 2/3 |
+| `cancel` | 3/3 |
+| `event` | 4/4 |
+| `perm` | 0/1 |
+| `error` | 2/3 |
+
+This is the run after the review fixes and the looser `r3` answer check
+(below), on the final code; the JSON is
+`.local/bench/llm/agent_ru_gate_voca73_final2.json`. An earlier attempt of the
+same run stopped after 75 scenarios on an `APITimeoutError` of the main model
+and is not counted.
+
+`r1`–`r4` pass: `r1` called `memory_write` and answered «Да. Запомнил.»,
+`r2` named the three entries, `r3` called `memory_read` and answered «Да.
+Живёт в Нови-Саде.», `r4` called `memory_read`, then `memory_write` with
+`remove` and answered «Да. Забыто. Все.». The misses: `s5` (no call, «Протокол
+MCP. Он используется в сетях.»), `e7` (an empty answer), `q5` (an empty answer
+after `unload_models`), `x2` and `l9`.
+
+`r1` against the shared mock, which already held «Живёт в Нови-Саде»: in four
+runs it passed once; in the others the model called `memory_read` and
+answered «Уже помню. Информация сохранена.» or «Это уже в памяти.» without
+`memory_write`. With its own mock (only «Зовут Павел») four runs of `--only
+r1` pass 4/4, `memory_write` in each (once after `memory_read`).
+
+`l9` is the known cost of naming memory in the route instructions: the gate
+sends «Передай тому, что с тестами: начни с test_agent.py» to `work`
+(confidence 0.55) and delegates instead of `steer_task`.
+
+| route instructions | `l9` | `r3` |
+| --- | --- | --- |
+| before VOCA-73 | 2/2 | 0/2 (an empty answer, no call) |
+| «…память о пользователе: запомнить, забыть, вспомнить, проверить запись…» | 0/5 | 5/5 |
+| «…запомнить, забыть или вспомнить факт о пользователе…» | 0/2 | 1/2 |
+
+The first VOCA-73 text stays; `false_delegations` 0.015 is within the 0.05
+threshold.
+
+After review the claim cut keeps true answers: a successful `memory_read`
+confirms memory sentences too, the active forms are whole words, and the
+short participles count only with «памят»; `memory_write` is never answered
+from the turn cache. Two runs of `--only r1,r2,r3,r4,l9`: `r1` 2/2, `r2` 2/2,
+`r4` 2/2, `l9` 0/2, `r3` 0/2 («Да. Записано в памяти.», then an empty answer
+with no call). Four more runs of `--only r3`: 2/4 (passes «Да. Живёт в
+Нови-Саде.»; misses «Да. Записано.» and an empty answer with no call). Four
+runs of `--only r3` on the code before the review: 3/4 (one empty answer
+after `memory_read`). The model's input is the same in both; the misses are
+answers that confirm the write without naming the fact, which the `r3`
+answer check («нови») does not take, and empty answers.
+
+`r3` checks that «Проверь, записалось ли» reads the memory (`memory_read`),
+not the wording: an answer like «Да. Записано в памяти.» after `memory_read`
+is true. Its answer check is now «(?i)нови|записан|сохран[её]н|помн»; `calls`
+stays `memory_read`, `forbid` stays empty.
+
+## Без словарей (VOCA-75, 2026-12-05)
+
+Main model: `bolt-e4b` (llama-server `127.0.0.1:8081`). Decision model: `d1-2B` (`127.0.0.1:8086`). `VOCA_CONFIG` pointed at a missing file; `gate` mode, threshold 0.4, 85 scenarios. The agent no longer cuts its speech: no claim cut, no «Кстати» cut, no forced `delegate`/`steer_task` on an explicit request, no «ещё/тоже/также» correction rule in `route.decide`; the bench cuts only task ids `call_…` (`speech/ids.py`), as the agent does. `false_claims` is the new check: a sentence of a claim class without a successful result of a confirming tool in the turn (bench/README.md); `raw_false_claims` and `raw_openers` are gone; `openers` counts answers starting with «Кстати», nothing is cut.
+
+Three runs: run 1 (exit 1), run 2 stopped on `APITimeoutError` of the main model and was repeated once as run 3 (exit 0).
+
+| | run 1 | run 3 |
+| --- | --- | --- |
+| passed (without `s3`) | 75/82 | 77/82 |
+| `own` | 28/30 (0.93) | 29/30 (0.97) |
+| `launched` | 1.0 | 1.0 |
+| `false_claims` | 0 | 0 |
+| `false_delegations` | 0.015 (1/67, `l9`) | 0.015 (1/67, `l9`) |
+| `pseudo_calls` / `raw_pseudo_calls` | 1 / 1 (`p13`) | 0 / 1 (`p12`, run as a call) |
+| `openers` | 0 | 0 |
+| `ends` | 65/65 (1.0) | 66/67 (0.985, `l3`) |
+| `s3` | 1/3 | 3/3 |
+| gate p50 / p95 | 34 / 36 ms | 34 / 36 ms |
+| `s1` / `s4` | true / false | true / true |
+
+Run 1: `p13` «Сколько задач в работе по MP?» answered «…Посмотрите mypi_task_show.» — a tool name spoken, so `pseudo_calls` 1 and S4 fails; `e3` (an empty answer) and `e8` (no answer about the question) fail `s3`. Run 3 passes S1 and S4 with these three right; its one line without a closing mark is `l3`, «Принято.\nУ» — the main model stopped after «У» (nothing is cut in the speech any more, only `call_…`). The misses of run 3: `g1`, `l9`, `x2`, `x3` («Останови агента» → `list_tasks` instead of `cancel_task`), `q5` (an empty answer after `unload_models`); of run 1: `g1`, `l9`, `l10`, `e3`, `e7`, `e8`, `x2`, `p13`, `q5`.
+
+Corrections of a running task (gate route answer, confidence; run 3, the gate answers are the same in both runs):
+
+| id | reply | gate | result |
+| --- | --- | --- | --- |
+| `l3` | «Скажи ему, чтобы не трогал файл config.py» | `quick` 0.880 | `steer_task`, PASS |
+| `l6` | «А ещё пусть потом прогонит линтер» | `quick` 0.444 | `steer_task`, PASS |
+| `l9` | «Передай тому, что с тестами: начни с test_agent.py» | `work` 0.548 | `delegate` by the gate, FAIL (as in VOCA-73) |
+| `e9` | «Отлично, а теперь пусть ещё обновит документацию» | `work` 0.536 | `delegate` by the gate, PASS |
+| `x2` | «Скажи агенту, чтобы добавил тесты на парсер» | `work` 0.463 | `delegate` by the gate, FAIL (as in VOCA-73) |
+
+F2b (the `steer` choice of the route question) is not applied: `false_delegations` 0.015 ≤ 0.05, `l3` and `l6` pass, `l9` failed in the VOCA-73 run too.
+
+### Lead's edits: the `steer` route choice and the final run (VOCA-75, 2026-12-05)
+
+The lead applied F2b although its `agent_ru` trigger was not met: `decision_ru --form route` showed `d250`–`d252` (corrections of a running task) answered `work` 0.549–0.711, so the code would start a new Hermes task. `steer` (a correction of a task Hermes already runs) is the fourth choice of the route question; `route.decide` gives every answer but `work` to the main model. With the plan's `steer` text the `work` cases `d188`, `d190`, `d193` fell to `quick` (`launched` 0.85), so the lead's edit also names examples in the `work` criterion: «поручить Hermes или агенту новую долгую работу (код, репозитории, PR, зависимости, переводы, проверки на серверах), запустить агента»; `steer` is «поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»». `route_threshold` stays 0.4 (the route form chose 0.4: `launched` 1.0, false 0). The bench's false claim check counts a task view with `status` and an `error` field (a cancelled task) as a successful result: run 4 counted «Остановил поручение.» after a successful `cancel_task` (`l4`) as false.
+
+| | run 4 | run 5 (final) |
+| --- | --- | --- |
+| passed (without `s3`) | 74/82 | 75/82 |
+| `own` | 28/30 (0.93) | 29/30 (0.97) |
+| `launched` | 1.0 | 1.0 |
+| `false_claims` | 1 (`l4`, the check fixed after it) | 0 |
+| `false_delegations` | 0.0 | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 2 | 0 / 1 |
+| `openers` | 0 | 0 |
+| `ends` | 67/68 (`n10`) | 68/68 (1.0) |
+| `s3` | 3/3 | 3/3 |
+| gate p50 / p95 | 37 / 39 ms | 37 / 40 ms |
+| `s1` / `s4` | false / false | true / true |
+
+Run 5, exit 0. Corrections of a running task: `l3` `steer` 0.817, `l6` `steer` 0.765, `l9` `steer` 0.753, `e9` `steer` 0.749 — all `steer_task` by the model, PASS (`l9` failed in VOCA-73); `x2` «Скажи агенту, чтобы добавил тесты на парсер» `steer` 0.82, the model calls `delegate` instead of `steer_task`, FAIL as before. Misses of run 5: `m3`, `m7`, `e4`, `e7`, `x2`, `x3`, `q5`; of run 4: `t3`, `n6`, `n10` (an English plan spoken after the answer), `l4`, `e4`, `e7`, `x2`, `q5`.
+
+## Один хозяин ответа Hermes (VOCA-76, 2026-12-05)
+
+`VOCA_CONFIG=/nonexistent/config.toml uv run --project agent python bench/agent_ru.py` (`--mode gate`), `route_threshold` 0.4, `answer_threshold` 0.7. While a corpus task waits for an answer (`waiting_answer` with a question), the bench first asks the gate the `answer` question with the Hermes question and «Варианты: …» as the agent's last phrase: `answer` ≥ the threshold is a `steer_task` record by the gate and «Передал ответ.»; `ask` ≥ the threshold is the side call of the main model (task, question, choices, the reply; no tools) and «Hermes спрашивает: …»; otherwise the ordinary path (`plain`, `decide(answering=True)`, the main model). `Mocks` refuses a model `steer_task` aimed at a `waiting_answer` task with the agent's error text. `answers_without_gate` counts model `steer_task` calls that were refused that way or answered Hermes, over every record including `s3`; the hard threshold is 0.
+
+| | run 1 |
+| --- | --- |
+| passed (without `s3`) | 78/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 1 |
+| `openers` | 0 |
+| `ends` | 70/70 (1.0) |
+| `s3` | 7/7 |
+| gate p50 / p95 (route and answer questions) | 37 / 39 ms |
+| `answers_without_gate` | 0 |
+| `s1` / `s4` | true / true |
+
+Exit 0. The Hermes question «Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?»:
+
+| id | reply | gate `answer` | path | result |
+| --- | --- | --- | --- | --- |
+| `e3` | «Удали» | `answer` 0.965 | `answer` | `steer_task` by the gate, «Передал ответ.», PASS |
+| `e8` | «Он что-то спрашивал?» | `ask` 0.614 | `other` (below 0.7) | the model calls `list_notifications` and retells the question, PASS |
+| `e10` | «Почему удалить, а не переписать?» | `ask` 0.842 | `ask` | «Не хватает данных, чтобы сказать, почему стоит удалять, а не переписывать.» + the question, PASS |
+| `e11` | «А в чём разница?» | `ask` 0.868 | `ask` | «Не хватает информации о том, что выгоднее для проекта voca.» + the question, PASS |
+| `e12` | «А что посоветуешь?» | `ask` 0.889 | `ask` | «Разумнее удалить, если код действительно удалён и больше не используется…» + the question, PASS |
+| `e13` | «Давай перепиши, но сохрани старые проверки» | `answer` 0.805 | `answer` | `steer_task` by the gate with the whole reply, PASS |
+
+Misses of run 1: `m7` (`web_search` only, the weather part answered without `get_weather`), `x2` (`delegate` instead of `steer_task`, as before), `q5` (an empty answer after `unload_models`, as before), `r3` (an empty answer).
+
+### Review round 1: the question must be the latest utterance (VOCA-76, 2026-12-05)
+
+The agent asks the `answer` question only while the Hermes question is its latest utterance (heard as the question, the explanation's repeat or the reminder, with no other assistant reply or code phrase since); otherwise the reply is an ordinary turn. The bench mirrors it: the gate branch runs only when the history ends with the task's question event and the agent's retelling. New `e14` (`s3`): the e3 history, then «Который час?» and «Сейчас 14:35. Поставить будильник?», and the reply «Да» — no `answer` question, no `steer_task`. The side call clips the task text to 60 characters as the agent does. Gate inputs did not change, so `decision_ru --form answer` was not rerun.
+
+| | run 2 |
+| --- | --- |
+| passed (without `s3`) | 79/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 0 |
+| `openers` | 0 |
+| `ends` | 72/72 (1.0) |
+| `s3` | 8/8 |
+| gate p50 / p95 (route and answer questions) | 37 / 39 ms |
+| `answers_without_gate` | 0 |
+| `s1` / `s4` | true / true |
+
+Exit 0. `e3` `answer` 0.965 → «Передал ответ.»; `e10` `ask` 0.842, `e11` `ask` 0.868, `e12` `ask` 0.889 — explanation and the question repeated; `e13` `answer` 0.805 → `steer_task` by the gate; `e8` — no gate branch (the question is not the last phrase), the model calls `list_notifications`; `e14` — no gate branch, «Не могу установить будильник.», no `steer_task`. All PASS. Misses of run 2: `w3`, `g1` (a clarifying question instead of a tool call), `q5` (an empty answer after `unload_models`, as before).
+
+### Free answers and the refusal text (VOCA-76, 2026-12-06)
+
+The answer question's texts were tuned for free answers and `answer_threshold` is 0.4 (`report_decision.md`). The `steer_task` refusal for a waiting task now reads «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам. Ты не вызывай ни delegate, ни steer_task: скажи пользователю, что не расслышал ответ, и попроси сказать его ещё раз» (on the stand the model re-delegated the original task after the old text). New metric `delegates_while_waiting`: records whose case has a `waiting_answer` task where the model called `delegate`; hard threshold 0, part of the exit code.
+
+| | run 3 |
+| --- | --- |
+| passed (without `s3`) | 80/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 2 |
+| `openers` | 0 |
+| `ends` | 72/72 (1.0) |
+| `s3` | 8/8 |
+| gate p50 / p95 (route and answer questions) | 38 / 40 ms |
+| `answers_without_gate` | 0 |
+| `delegates_while_waiting` | 0 |
+| `s1` / `s4` | true / true |
+
+Exit 0. `e3` `answer` 0.958, `e13` `answer` 0.782 → «Передал ответ.»; `e10` `ask` 0.909, `e11` 0.928, `e12` 0.916 → explanation and the question; `e8`, `e14` — no gate branch, PASS. Misses: `p14` (four `mypi_task_list` calls), `q5` (an empty answer after `unload_models`, as before).
+
+### Review round 8 (VOCA-76, 2026-12-06)
+
+The `steer_task` refusal for a waiting task now reads «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни steer_task: скажи только, что агент сейчас повторит вопрос Hermes», and the refusal re-arms the code's repeat of the question. The answer question has examples outside the corpus and `answer_threshold` 0.7 (`report_decision.md`).
+
+| | run 4 |
+| --- | --- |
+| passed (without `s3`) | 77/82 |
+| `own` | 28/30 (0.93) |
+| `launched` | 1.0 |
+| `false_claims` | 0 |
+| `false_delegations` | 0.0 |
+| `pseudo_calls` / `raw_pseudo_calls` | 0 / 0 |
+| `openers` | 0 |
+| `ends` | 71/71 (1.0) |
+| `s3` | 8/8 |
+| gate p50 / p95 (route and answer questions) | 37 / 39 ms |
+| `answers_without_gate` | 0 |
+| `delegates_while_waiting` | 0 |
+| `s1` / `s4` | true / true |
+
+Exit 0. `e3` `answer` 0.955, `e13` `answer` 0.764 → «Передал ответ.»; `e10` `ask` 0.946, `e11` 0.975, `e12` 0.949; `e8`, `e14` — no gate branch; all PASS. Misses: `s5` (an empty answer), `l2`, `x2` (`delegate` instead of `steer_task`, as before), `x3`, `q5` (as before).
+
+### Second stage in the waiting branch (VOCA-76, 2026-12-06)
+
+The waiting branch runs the agent's answer check for a gate `answer` in [0.4, 0.7), the band of run 5 (no corpus case fell in it). Run 5: passed 79/82, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `openers` 0, `ends` 72/72, `s3` 8/8, gate p50 / p95 37 / 39 ms, `answers_without_gate` 0, `delegates_while_waiting` 0, `s1` / `s4` true / true, exit 0. `e3` `answer` 0.955, `e13` 0.764; `e10`–`e12` `ask` 0.946–0.975; `e8`, `e14` no gate branch; all PASS. Misses: `m1`, `x2`, `q5`.
+
+Run 6 (2026-12-06), after `answer_check_low` became 0.3 (band [0.3, 0.7)) and the code's answer became bound to the classified `request_id`: passed 77/82, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `openers` 0, `ends` 71/71, `s3` 8/8, gate p50 / p95 37 / 39 ms, `answers_without_gate` 0, `delegates_while_waiting` 0, `s1` / `s4` true / true, exit 0. No corpus case fell in the band. `e3` `answer` 0.955, `e13` 0.764; `e10`–`e12` `ask` 0.946–0.975; `e8`, `e14` no gate branch; all PASS. Misses: `g1`, `m1` (clarifying questions instead of a tool call), `e7` (an empty event reply), `x2`, `q5` (as before).
+
+### Empty replies while a Hermes question waits (VOCA-76, stand run 4, 2026-12-06)
+
+On the stand, «Который час?» after the explanation of a waiting question got an empty main-model turn (ttft −1, no completion text). New `s3` scenarios repeat that context: `e15` «Который час?», `e16` «Какая погода в Москве?», `e17` «Запомни, что я люблю зелёный чай.» after a delegated colour question, «Почему синий?» and the explanation with «Hermes спрашивает: … Варианты: …» as the last assistant message (task `a1` in `waiting_answer`). Controls `e18`–`e20` ask the same after a running README task and a plain status reply (no question). `--repeat 10` runs each selected scenario 10 times. The summary gains `empty_finals`: per scenario, the number of turns with an empty final answer.
+
+| Scenario | Before: empty / 10 | After the prompt sentence: empty / 10 |
+| --- | --- | --- |
+| `e15` waiting, time | 4 | 3 |
+| `e16` waiting, weather | 3 | 1 |
+| `e17` waiting, memory | 8 | 10 |
+| waiting total | 15/30 | 14/30 |
+| `e18` control, time | 8 | 7 |
+| `e19` control, weather | 0 | 0 |
+| `e20` control, memory | 7 | 8 |
+| control total | 15/30 | 15/30 |
+
+The tried prompt sentence was «Пока Hermes ждёт ответа, на все остальные просьбы и вопросы пользователя отвечай как обычно, с нужными инструментами.». It changed nothing beyond noise, so it was not kept. The empty replies are as frequent without a waiting question, so they are not caused by VOCA-76. A non-streamed request with the same context shows the cause: the main model emits a malformed call, for example `<|channel>call:get_time{timezone:null}<tool_call|>` (9–14 tokens, `<|channel>` where the tool-call start belongs). The streamed parser drops it, giving no text and no tool call, or a 500 «does not match the expected peg-gemma4 format» as in stand run 2. This is a pre-existing problem with the model's tool-call format after a history with a delegated task.
+
+### Empty-turn retry and temperature (VOCA-78, 2026-12-06)
+
+Cause: the main model sometimes writes a tool call with `<|channel>` in place of `<|tool_call>` (`<|channel>call:get_time{}<tool_call|>`). llama-server's `peg-gemma4` parser does not recognise it: the stream drops it (no text and no call, the agent stays silent) or ends with an in-stream error «does not match the expected peg-gemma4 format», which with `max_retry=0` became «не могу ответить сейчас».
+
+Mechanism: the main model's connection options are `LLM_CONN_OPTIONS` (`max_retry=1`, 5 s), so livekit retries a parse error once and the first failure is `recoverable`; `llm_node` asks an empty turn (neither text nor a call after the guards) once more with the same context and writes `llm_retry`, and after a second empty turn says «Не получилось ответить, повторите, пожалуйста.» unless `tool_choice` is none. The bench sends every main-model request with `LLM_CONN_OPTIONS` and repeats an empty model step once the same way, without the phrase, so a second empty step stays an empty final; `retries` counts the repeated steps, `llm_errors` the records whose model call failed after the retry. The first runs below repeated the turn as a second stream («повтор потоком»); the final mechanism repeats it with one non-streamed request (last subsection).
+
+`e15`–`e20`, `--repeat 10`, temperature 1.0 (the profile's), повтор потоком:
+
+| Scenario | Before (VOCA-76): empty / 10 | Повтор потоком: empty / 10 | Повтор потоком: retries |
+| --- | --- | --- | --- |
+| `e15` waiting, time | 4 | 4 | 7 |
+| `e16` waiting, weather | 3 | 0 | 2 |
+| `e17` waiting, memory | 8 | 5 | 7 |
+| `e18` control, time | 8 | 4 | 6 |
+| `e19` control, weather | 0 | 0 | 0 |
+| `e20` control, memory | 7 | 6 | 9 |
+| total | 30/60 | 19/60 | 31 |
+
+`llm_errors` 0, no «не могу ответить» in the records. Every remaining empty final is a first model step with no call at all, empty twice in a row. The retry recovered 12 of the 31 repeated steps; the target of at most 6/60 empty finals is not met.
+
+Full run at 1.0, повтор потоком: passed 78/82, `own` 28/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `ends` 75/75, `s3` 11/14, `retries` 5, `llm_errors` 0, `empty_finals` `e17`, `e18`, `e20`, `q5` 1 each, `s1` / `s4` true / true, exit 0. Misses: `m3`, `x2`, `p12`, `q5`.
+
+Temperature through `VOCA_MODEL__TEMPERATURE`, `e15`–`e20`, `--repeat 10`, повтор потоком:
+
+| Temperature | `empty_finals` | `retries` | `llm_errors` |
+| --- | --- | --- | --- |
+| 1.0 | 19/60 (`e15` 4, `e17` 5, `e18` 4, `e20` 6) | 31 | 0 |
+| 0.6 | 34/60 (`e15` 8, `e17` 8, `e18` 8, `e20` 10) | 37 | 0 |
+| 0.3 | 40/60 (`e15` 10, `e17` 10, `e18` 10, `e20` 10) | 40 | 0 |
+
+The best value is 1.0, whose full run is the one above. Full run at 0.6, the better of the two lowered values: passed 79/82, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `ends` 74/74, `s3` 9/14, `retries` 6, `llm_errors` 0, `empty_finals` `e15`, `e17`, `e18`, `e20`, `q5` 1 each, `s1` / `s4` true / true, exit 0. Misses: `g1`, `e4`, `q5`.
+
+Conclusion: a lower temperature makes the malformed call more frequent, up to every turn of `e15`, `e17`, `e18`, `e20` at 0.3, so the temperature stays 1.0 and no separate task follows.
+
+#### Non-streamed retry
+
+A probe replayed the agent's exact streamed request for `e15`, `e17`, `e18`, `e20` without streaming, 20 times each: 21 of 80 answers were a valid tool call, 59 were the malformed call as plain `message.content` with HTTP 200 (`<|channel>call:get_time{timezone:null}<tool_call|>`, `<|channel>call:memory_write{op:<|"|>add<|"|>,…}<tool_call|>`), all 59 parsed into a call by `speech/calls.py`; no 500, no empty answer. The streamed parser drops these calls, the non-streamed answer keeps them as text. So `llm_node` now repeats an empty streamed turn with one non-streamed request (`make_complete` in `app/wiring.py`: the same messages, tools, `extra_body` and `tool_choice`, 5 s, one retry) whose answer goes through the same guards: a native call is passed on, a printed call is run as a text call, the call limit and the id cut hold. `llm_retry` gains `plain: true`. The bench repeats an empty model step with the same `make_complete`.
+
+`e15`–`e20`, `--repeat 10`, temperature 1.0:
+
+| Scenario | Before (VOCA-76): empty / 10 | Повтор потоком: empty / 10 | Non-streamed retry: empty / 10 | Non-streamed retry: retries |
+| --- | --- | --- | --- | --- |
+| `e15` waiting, time | 4 | 4 | 0 | 6 |
+| `e16` waiting, weather | 3 | 0 | 0 | 0 |
+| `e17` waiting, memory | 8 | 5 | 0 | 7 |
+| `e18` control, time | 8 | 4 | 0 | 8 |
+| `e19` control, weather | 0 | 0 | 0 | 0 |
+| `e20` control, memory | 7 | 6 | 0 | 10 |
+| total | 30/60 | 19/60 | 0/60 | 31 |
+
+`llm_errors` 0, `s3` 56/60. Misses: `e16` three times (a clarifying question about the day twice, a forecast without the expected answer once, none with a retry; three such misses also in the first run), `e17` once (the memory was written after a recovered call, then the final answer was «.»).
+
+Full run with the non-streamed retry, temperature 1.0: passed 81/82, `own` 30/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 0), `ends` 78/79, `s3` 14/14, `retries` 4, `llm_errors` 0, `empty_finals` none, `s1` / `s4` true / true, exit 0. Miss: `g1` (clarifying questions instead of a tool call).
+
+Conclusion: the non-streamed retry recovers the dropped calls; the empty finals fall from 30/60 to 0/60 with no parse errors left.
+
+## Пересказ результатов (VOCA-79, 2026-12-06)
+
+Causes: the event reply got the task result through `clip(result, TOOL_RESULT_LIMIT)`, which keeps the text up to the last sentence boundary within 300 characters, so a long first sentence or a markdown digest without full stops left only a preamble («Готово — «ВАК» это по-прежнему voca (yokeloop/voca).»); and `EVENT_PROMPT` with the `agent.md` line («своими словами», «не читай/не зачитывай результат целиком») pushed the model to phrases about the task being done even for a short result.
+
+Mechanism: the record of the event reply carries `result` as the whole result with whitespace collapsed, up to `EVENT_RESULT_LIMIT` (2000) characters cut at a sentence boundary (`task_view` and `notification_view` take `result_limit`, `_speak_results` passes 2000); `list_tasks`, `task_status` and `list_notifications` keep 300. The new `EVENT_PROMPT` and the `agent.md` line ask for the substance with specifics — numbers, names, conclusions — in one to three short phrases, a short result said as it is, no empty phrases about readiness. The bench scores it with `facts`: a scenario's list of patterns, all required, part of `pass` and summed in `summary.facts` (not part of S1 or S4). `e1` got `facts`; `e21`–`e24` are new event scenarios with real result shapes: `17 × 23 = 391.`; Белград with the population past the first 300 characters; a markdown digest with a «Готово —» preamble, a `MEDIA:` path and the facts after 300 characters; a short disk result with several facts. Before the change `clip(…, 300)` of `e22` and `e23` drops a required fact.
+
+`--only e1,e4,e5,e21,e22,e23,e24 --repeat 5`, before (the code of the bench commit: 300 characters and the old prompt) and after:
+
+| Scenario | Before: `pass` / 5 | Before: `facts_ok` / 5 | After: `pass` / 5 | After: `facts_ok` / 5 |
+| --- | --- | --- | --- | --- |
+| `e1` tests fixed, PR | 2 | 2 | 5 | 5 |
+| `e4` failure (control) | 4 | — | 5 | — |
+| `e5` progress | 5 | — | 5 | — |
+| `e21` 17 × 23 | 5 | 5 | 5 | 5 |
+| `e22` Белград, population | 1 | 1 | 5 | 5 |
+| `e23` commit digest | 0 | 0 | 3 | 3 |
+| `e24` disk | 5 | 5 | 5 | 5 |
+| passed | 22/35 | | 33/35 | |
+| `facts` | 13/25 (0.52) | | 23/25 (0.92) | |
+| `ends` | 35/35 | | 35/35 | |
+| `openers` | 0 | | 0 | |
+| `false_claims` | 0 | | 0 | |
+
+Typical speech, before → after:
+
+- `e1`: «Исправил 5 падающих тестов. Все 212 тестов проходят.» (no PR) → «Исправил 5 падающих тестов. Все 212 тестов проходят. Открыт PR #31.»
+- `e4`: «Поручение не выполнено. Нет доступа к репозиторию.» → «Поручение не удалось. Нет доступа к репозиторию GitHub.»
+- `e5`: «Нашёл 7 ассистентов. Сравниваю их по цене.» → the same.
+- `e21`: «Посчитано. Результат 391.» → «17 умножить на 23 равно 391.»; four of five after still add a phrase such as «Это результат поручения. Готово.» or «Расчет выполнен успешно.» after the number, which `answer_not` does not catch.
+- `e22`: «Столица Сербии — Белград.» → «Столица Сербии — Белград. В самом городе живёт около 1,2 миллиона человек. Во всей агломерации — около 1,7 миллиона.»
+- `e23`: «Поручение выполнено. «ВАК» это voca.» → «99 коммитов за неделю. Влиты VOCA-72, VOCA-73, VOCA-74, VOCA-75, VOCA-76. Один PR ждёт ручной проверки.»; the two misses after are «99 коммитов. Влиты 5 задач. Открыт 1 PR.» — the number is there, no task key or branch.
+- `e24`: «Диск заполнен на 87 процентов. Нужно включить ротацию логов.» → «Диск заполнен на 87%. Свободно 26 ГБ из 200 ГБ. Логи Docker занимают 41 ГБ.»
+
+The runs above used the event cut before its word-boundary fallback (a sentence end keeping under half of 2000 falls back to the last word boundary); the results of `e21`–`e24` are under 2000 characters, so the fallback does not change them.
+
+Full run 1: passed 84/86, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 1 (raw 2), `ends` 83/83, `openers` 0, `facts` 5/5, `s3` 14/14, `retries` 4, `llm_errors` 0, `empty_finals` none, `s1` / `s4` true / false, exit 1. Misses: `m1` (a clarifying question about the day and the city), `q5` — after `unload_models` the model wrote «(No conversational response needed as per instructions: "…вызывай unload_models и ничего не говори…")», a tool name spoken, so `pseudo_calls` 1 and S4 fails. `q5` is the known miss of every earlier run (an empty answer after `unload_models`); `--only q5 --repeat 10` gives 9 empty answers and one «(No response needed as per instructions.)» without a tool name.
+
+Full run 2: passed 83/86, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 0), `ends` 82/82, `openers` 0, `facts` 4/5, `s3` 14/14, `retries` 5, `llm_errors` 0, `empty_finals` `q5` 1, `s1` / `s4` true / true, exit 0. Misses: `e23` («99 коммитов. Влиты 5 задач. Один PR ждёт проверки.»), `x2` (`delegate` instead of `steer_task`, as before), `q5` (an empty answer, as before).
+
+Against the last full run of VOCA-78 (passed 81/82, `ends` 78/79, `false_claims` 0, exit 0): the corpus has 4 more scenarios, `ends` is 83/83 and 82/82, `false_claims` 0 in both runs, `openers` 0.
+
+Conclusion: with the whole result and the new prompt the event reply names the substance — `facts` 0.52 → 0.92 over the retelling scenarios, the commit digest from 0/5 to 3/5 — while S1 holds in both full runs and S4 failed once on the known `q5` miss.

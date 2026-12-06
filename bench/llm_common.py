@@ -6,7 +6,12 @@ from pathlib import Path
 from typing import Any
 
 import httpx
-from livekit.agents import function_tool, llm
+from livekit.agents import (
+    DEFAULT_API_CONNECT_OPTIONS,
+    APIConnectOptions,
+    function_tool,
+    llm,
+)
 from livekit.agents.types import NOT_GIVEN, NotGivenOr
 from livekit.plugins import openai
 
@@ -67,10 +72,14 @@ async def run_chat(
     chat_ctx: llm.ChatContext,
     tools: list[llm.Tool],
     tool_choice: NotGivenOr[llm.ToolChoice] = NOT_GIVEN,
+    conn_options: APIConnectOptions = DEFAULT_API_CONNECT_OPTIONS,
 ) -> ChatResult:
     result = ChatResult()
     async with model.chat(
-        chat_ctx=chat_ctx, tools=tools, tool_choice=tool_choice
+        chat_ctx=chat_ctx,
+        tools=tools,
+        tool_choice=tool_choice,
+        conn_options=conn_options,
     ) as stream:
         async for chunk in stream:
             if chunk.delta is not None:

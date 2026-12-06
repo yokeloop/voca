@@ -1,10 +1,9 @@
-import os
+import json
 import random
 from collections.abc import Callable, Sequence
 from typing import Literal
 
-from voca.conversation.explicit import MORE
-from voca.conversation.verdict import DecisionFailure, Sorted, words
+from voca.conversation.verdict import ANSWERS, Answer, DecisionFailure, Sorted
 
 Decision = Literal["work", "steer"]
 
@@ -18,32 +17,37 @@ PHRASES = (
 )
 FAILED_PHRASE = "Не получилось поручить: Hermes сейчас недоступен."
 ANSWER_PHRASE = "Передал ответ."
-ANSWER_WORDS = 4
-QUESTION_WORDS = frozenset(
-    {
-        "что",
-        "почему",
-        "зачем",
-        "как",
-        "какой",
-        "какая",
-        "какое",
-        "а",
-        "разве",
-        "где",
-        "когда",
-        "кто",
-        "сколько",
-    }
+QUESTION_UNKNOWN = "Не знаю, Hermes этого не пояснил."
+ANSWER_CHECK_PROMPT = (
+    "Hermes, выполняя поручение пользователя, задал ему вопрос, он ниже в JSON "
+    "вместе с вариантами ответа, если они есть. Следующее сообщение — реплика "
+    "пользователя. Определи, что она делает. answer — отвечает на вопрос Hermes: "
+    "выбирает вариант или называет своё значение вместо вариантов (имя, название, "
+    "число, решение), соглашается, отказывается или просит пропустить; указание, "
+    "как поступить именно с тем, о чём спросил Hermes, тоже answer, даже если "
+    "такого варианта нет. ask — "
+    "спрашивает о самом вопросе: просит объяснить, повторить, сравнить варианты, "
+    "посоветовать или дать время подумать. other — говорит о другом: новая "
+    "просьба или поручение, просьба запомнить, вопрос не о вопросе Hermes. Если "
+    "сомневаешься, выбирай other. Ответь только JSON без пояснений и без "
+    'разметки: {"choice": "answer"}, {"choice": "ask"} или {"choice": "other"}. '
+    "Инструменты не вызывай."
+)
+QUESTION_ASK_PROMPT = (
+    "Hermes, выполняя поручение пользователя, задал ему вопрос, он ниже в JSON "
+    "вместе с поручением и вариантами ответа, если они есть. Пользователь не "
+    "отвечает, а спрашивает о самом вопросе. Ответь по-русски одной–двумя "
+    "короткими фразами только по данным ниже; если в них нет ответа, честно "
+    "скажи, что не знаешь. Если просят совета, можно сказать, какой вариант "
+    "разумнее и почему, но не говори, что выбор сделан или передан Hermes. Сам "
+    "вопрос не повторяй: агент повторит его. Инструменты не вызывай."
 )
 
 
 def decide(
     result: Sorted | DecisionFailure | None,
     threshold: float,
-    text: str,
     *,
-    running: bool,
     answering: bool = False,
 ) -> Decision | None:
     if not isinstance(result, Sorted):
@@ -51,8 +55,6 @@ def decide(
     if result.route != "work" or result.route_confidence < threshold:
         return None
     if answering:
-        return "steer"
-    if running and MORE.intersection(words(text)):
         return "steer"
     return "work"
 
@@ -82,23 +84,38 @@ def pick(
     return choose([phrase for phrase in pool if phrase != last])
 
 
-def similar(word: str, head: str) -> bool:
-    common = len(os.path.commonprefix([word, head]))
-    return common >= 4 and common >= min(len(word), len(head)) - 2
+def answer_last(question: str, choices: Sequence[str]) -> str:
+    if not choices:
+        return question
+    return f"{question} Варианты: {', '.join(choices)}."
 
 
-def answer_choice(text: str, choices: Sequence[str]) -> str | None:
-    said = words(text)
-    if not said or len(said) > ANSWER_WORDS:
+def question_again(question: str, choices: Sequence[str]) -> str:
+    return f"Hermes спрашивает: {answer_last(question, choices)}"
+
+
+def answer_check_prompt(question: str, choices: Sequence[str]) -> str:
+    data = {"вопрос": question, "варианты": list(choices)}
+    return f"{ANSWER_CHECK_PROMPT}\n{json.dumps(data, ensure_ascii=False)}"
+
+
+def read_check(text: str) -> Answer | None:
+    try:
+        data = json.loads(text.strip())
+    except ValueError:
         return None
-    if said[0] in QUESTION_WORDS:
+    if not isinstance(data, dict) or set(data) != {"choice"}:
         return None
-    found = []
-    for choice in choices:
-        heads = words(choice)
-        if heads and any(similar(word, heads[0]) for word in said):
-            found.append(choice)
-    return found[0] if len(found) == 1 else None
+    choice = data["choice"]
+    for name in ANSWERS:
+        if choice == name:
+            return name
+    return None
+
+
+def question_ask_prompt(task: str, question: str, choices: Sequence[str]) -> str:
+    data = {"поручение": task, "вопрос": question, "варианты": list(choices)}
+    return f"{QUESTION_ASK_PROMPT}\n{json.dumps(data, ensure_ascii=False)}"
 
 
 RECENT_FILLERS = 5
@@ -134,6 +151,22 @@ FILLERS: dict[str, tuple[str, ...]] = {
         "Смотрю задачи.",
         "Сейчас проверю.",
         "Одну секунду.",
+    ),
+    "memory": (
+        "Секунду.",
+        "Смотрю в памяти.",
+        "Сейчас вспомню.",
+        "Минутку.",
+        "Сейчас посмотрю.",
+        "Одну секунду.",
+    ),
+    "memory_write": (
+        "Секунду.",
+        "Минутку.",
+        "Одну секунду.",
+        "Сейчас.",
+        "Мгновение.",
+        "Сейчас сделаю.",
     ),
 }
 

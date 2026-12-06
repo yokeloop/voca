@@ -64,3 +64,10 @@ def test_fix_returns_fresh(tmp_path: Path) -> None:
 
 def test_example_set_is_valid() -> None:
     assert InstructionLoader(EXAMPLE).load().source == "fresh"
+
+
+def test_example_retells_substance() -> None:
+    text = (EXAMPLE / "agent.md").read_text(encoding="utf-8")
+    assert "числа, имена, выводы" in text
+    assert "как есть" in text
+    assert "не зачитывай результат целиком" not in text

@@ -1097,3 +1097,33 @@ def test_steer_answer_conflict() -> None:
     with pytest.raises(NotSteerable):
         asyncio.run(service.steer("k", "синий"))
     assert repo.tasks["k"] == waiting_answer()
+
+
+def test_steer_running_only_never_clarifies() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = running()
+    asyncio.run(service.steer_running("k", "добавь b.txt"))
+    assert backend.steers == [("run_1", "добавь b.txt")]
+    repo.tasks["k"] = waiting_answer()
+    with pytest.raises(NotSteerable):
+        asyncio.run(service.steer_running("k", "синий"))
+    assert backend.clarified == []
+    assert backend.steers == [("run_1", "добавь b.txt")]
+
+
+def test_steer_refuses_other_question() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = waiting_answer()
+    with pytest.raises(NotSteerable):
+        asyncio.run(service.steer("k", "синий", "p0"))
+    assert backend.clarified == []
+    assert asyncio.run(service.steer("k", "синий", "p1")) == waiting_answer().question
+    assert backend.clarified == [("run_1", "p1", "синий")]
+
+
+def test_steer_with_question_refuses_running() -> None:
+    service, repo, backend, _, _ = make()
+    repo.tasks["k"] = running()
+    with pytest.raises(NotSteerable):
+        asyncio.run(service.steer("k", "синий", "p1"))
+    assert backend.steers == []

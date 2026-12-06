@@ -19,7 +19,14 @@ from pydantic_settings import (
 )
 
 from voca.conversation.approval_stream import Thresholds
-from voca.conversation.verdict import KINDS, MOVES, READS, ROUTES, SorterPrompt
+from voca.conversation.verdict import (
+    ANSWERS,
+    KINDS,
+    MOVES,
+    READS,
+    ROUTES,
+    SorterPrompt,
+)
 
 WORD = re.compile(r"^\w+$")
 DAILY_AT = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
@@ -119,7 +126,8 @@ class DecisionConfig(BaseModel):
     }
     sorter_stream_instructions: str = (
         "Ассистент зачитал пользователю запрос Hermes на разрешение действия и "
-        "спросил «Разрешить?». Что пользователь отвечает этой фразой?"
+        "спросил «Разрешить?». Что пользователь отвечает этой фразой? Вопрос или "
+        "просьба о другом действии — не разрешение и не запрет."
     )
     sorter_stream_criteria: dict[str, str] = {
         "approve": "разрешает: да, давай, разрешаю, подтверждаю",
@@ -132,17 +140,45 @@ class DecisionConfig(BaseModel):
     }
     sorter_route_instructions: str = (
         "Голосовой ассистент умеет сам быстро: погода, время, короткий поиск, задачи "
-        "и входящие mypi, а также узнать статус уже запущенного поручения Hermes, "
+        "и входящие mypi, память о пользователе: запомнить, забыть, вспомнить, "
+        "проверить запись, а также узнать статус уже запущенного поручения Hermes, "
         "передать ему сообщение или остановить его. Долгую работу (код, "
         "репозитории, файлы, серверы, логи, глубокое исследование, длинные тексты, "
         "планы) он поручает Hermes. Что нужно сделать по фразе пользователя?"
     )
     sorter_route_criteria: dict[str, str] = {
-        "work": "поручить Hermes или агенту новую долгую работу, запустить агента",
+        "work": "поручить Hermes или агенту новую долгую работу (код, репозитории, "
+        "PR, зависимости, переводы, проверки на серверах), запустить агента",
         "quick": "быстрое действие самому или вопрос об уже запущенном поручении",
         "talk": "просто ответить словами",
+        "steer": "поправка к поручению, которое Hermes уже выполняет: «пусть ещё "
+        "и…», «скажи ему, чтобы…», «передай тому, что…»",
     }
     route_threshold: float = Field(default=0.4, gt=0, le=1)
+    sorter_answer_instructions: str = (
+        "Hermes, выполняя поручение, задал пользователю вопрос; последняя "
+        "фраза агента — этот вопрос, после него могут быть перечислены "
+        "варианты ответа. Варианты — только подсказка: своё значение вместо "
+        "них — тоже ответ. Что делает пользователь этой фразой?"
+    )
+    sorter_answer_criteria: dict[str, str] = {
+        "answer": "отвечает на вопрос Hermes: выбирает вариант или даёт своё значение "
+        "вместо вариантов — называет имя, название, цвет, текст или решение, "
+        "соглашается, отказывается или просит пропустить, даже одним словом и с "
+        "вопросительной интонацией без вопросительного слова: «третий», «давай "
+        "жёлтый», «назови его сводка за неделю», «да, стирай», «не надо, оставь», "
+        "«красный?»",
+        "ask": "спрашивает о самом вопросе Hermes, а не отвечает: просит объяснить, "
+        "уточнить, повторить, сравнить варианты или посоветовать, переспрашивает о "
+        "варианте с вопросительным словом, сомневается или просит время подумать: «а "
+        "для чего это?», «а какой красный?», «почему именно так?», «чем они "
+        "отличаются?», «скажи ещё раз, что он спросил», «а ты бы что выбрал?», "
+        "«секунду, я соображу»",
+        "other": "говорит о другом, не о вопросе Hermes: «какая погода?», «запомни, "
+        "что…», новая просьба: «поручи ему ещё…»",
+    }
+    answer_threshold: float = Field(default=0.7, gt=0, le=1)
+    answer_check_low: float = Field(default=0.3, gt=0, le=1)
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.59, gt=0, le=1)
@@ -160,6 +196,14 @@ class DecisionConfig(BaseModel):
         if set(self.sorter_route_criteria) != set(ROUTES):
             raise ValueError(
                 "decision.sorter_route_criteria: нужны " + ", ".join(ROUTES)
+            )
+        if self.answer_check_low > self.answer_threshold:
+            raise ValueError(
+                "decision.answer_check_low: не больше decision.answer_threshold"
+            )
+        if set(self.sorter_answer_criteria) != set(ANSWERS):
+            raise ValueError(
+                "decision.sorter_answer_criteria: нужны " + ", ".join(ANSWERS)
             )
         texts = {
             "url": self.url,
@@ -183,6 +227,11 @@ class DecisionConfig(BaseModel):
             **{
                 f"sorter_route_criteria.{name}": text
                 for name, text in self.sorter_route_criteria.items()
+            },
+            "sorter_answer_instructions": self.sorter_answer_instructions,
+            **{
+                f"sorter_answer_criteria.{name}": text
+                for name, text in self.sorter_answer_criteria.items()
             },
         }
         for name, text in texts.items():
@@ -208,6 +257,8 @@ class DecisionConfig(BaseModel):
             stream_criteria=dict(self.sorter_stream_criteria),
             route_instructions=self.sorter_route_instructions,
             route_criteria=dict(self.sorter_route_criteria),
+            answer_instructions=self.sorter_answer_instructions,
+            answer_criteria=dict(self.sorter_answer_criteria),
         )
 
     def thresholds(self) -> Thresholds:

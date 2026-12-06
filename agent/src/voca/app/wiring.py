@@ -3,23 +3,33 @@ import concurrent.futures
 import logging
 import time
 from collections.abc import Callable
-from typing import Any
+from typing import Any, cast
 
 import httpx
 import openai as openai_sdk
 from livekit.agents import (
     DEFAULT_API_CONNECT_OPTIONS,
     APIConnectOptions,
+    APIError,
     llm,
     stt,
     tts,
     utils,
     vad,
 )
+from livekit.agents.types import NotGivenOr
+from livekit.agents.utils import is_given
 from livekit.agents.voice import AgentSession, SessionConnectOptions
 from livekit.agents.voice.transcription.text_transforms import TextTransforms
 from livekit.plugins import openai
+from openai import Omit, omit
 from openai._models import FinalRequestOptions
+from openai.types.chat import (
+    ChatCompletionMessageFunctionToolCall,
+    ChatCompletionMessageParam,
+    ChatCompletionToolChoiceOptionParam,
+    ChatCompletionToolParam,
+)
 from pydantic import SecretStr
 
 from voca.config import CompressionModel, MemoryModel, Settings
@@ -30,6 +40,7 @@ from voca.speech.markup import strip_latex_and_tables
 from voca.speech.prepare import Prepared, prepare
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools, read_secret
+from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import FIRECRAWL_URL, Search
 from voca.tools.turn import Turns
@@ -138,7 +149,11 @@ def make_stt(settings: Settings, vad: vad.VAD) -> stt.StreamAdapter:
     )
 
 
-def make_llm(settings: Settings) -> openai.LLM:
+LLM_CONN_OPTIONS = APIConnectOptions(max_retry=1, timeout=5.0)
+PLAIN_READ_TIMEOUT = 20.0
+
+
+def llm_extra_body(settings: Settings) -> dict[str, Any]:
     extra_body: dict[str, Any] = {
         "thinking_budget_tokens": settings.model.thinking_budget
     }
@@ -146,12 +161,81 @@ def make_llm(settings: Settings) -> openai.LLM:
         value = getattr(settings.model, name)
         if value is not None:
             extra_body[name] = value
+    return extra_body
+
+
+def make_llm(settings: Settings) -> openai.LLM:
     return openai.LLM(
         model=settings.llm_profile,
         base_url=settings.llm_url,
         api_key="none",
-        extra_body=extra_body,
+        extra_body=llm_extra_body(settings),
     )
+
+
+class Completion:
+    def __init__(self, settings: Settings) -> None:
+        self.client = openai_sdk.AsyncOpenAI(
+            base_url=settings.llm_url,
+            api_key="none",
+            max_retries=LLM_CONN_OPTIONS.max_retry,
+            timeout=openai_sdk.Timeout(
+                LLM_CONN_OPTIONS.timeout, read=PLAIN_READ_TIMEOUT
+            ),
+        )
+        self.model = settings.llm_profile
+        self.extra_body = llm_extra_body(settings)
+
+    async def __call__(
+        self,
+        chat_ctx: llm.ChatContext,
+        tools: list[llm.Tool],
+        tool_choice: NotGivenOr[llm.ToolChoice],
+    ) -> llm.ChatChunk:
+        messages, _ = chat_ctx.to_provider_format("openai")
+        schemas = llm.ToolContext(tools).parse_function_tools("openai", strict=True)
+        choice: ChatCompletionToolChoiceOptionParam | Omit = omit
+        if isinstance(tool_choice, dict):
+            choice = {
+                "type": "function",
+                "function": {"name": tool_choice["function"]["name"]},
+            }
+        elif is_given(tool_choice):
+            choice = tool_choice
+        try:
+            response = await self.client.chat.completions.create(
+                model=self.model,
+                messages=cast(list[ChatCompletionMessageParam], messages),
+                tools=cast(list[ChatCompletionToolParam], schemas) or omit,
+                tool_choice=choice if schemas else omit,
+                stream=False,
+                extra_body=self.extra_body,
+            )
+        except openai_sdk.APIError as error:
+            raise APIError(str(error)) from error
+        message = response.choices[0].message
+        calls = [
+            llm.FunctionToolCall(
+                name=call.function.name,
+                arguments=call.function.arguments,
+                call_id=call.id,
+            )
+            for call in message.tool_calls or []
+            if isinstance(call, ChatCompletionMessageFunctionToolCall)
+        ]
+        return llm.ChatChunk(
+            id=response.id,
+            delta=llm.ChoiceDelta(
+                role="assistant", content=message.content or "", tool_calls=calls
+            ),
+        )
+
+    async def aclose(self) -> None:
+        await self.client.close()
+
+
+def make_complete(settings: Settings) -> Completion:
+    return Completion(settings)
 
 
 def compaction_limits(settings: Settings) -> Limits:
@@ -211,8 +295,9 @@ def make_decider(settings: Settings) -> DecisionClient:
 
 def make_tools(settings: Settings, turns: Turns) -> list[llm.Tool]:
     config = settings.tools
+    memory = MemoryTool(settings.memory.path, settings.memory.max_chars)
     if config is None:
-        return own_tools(turns, weather=None, search=None, mypi=None)
+        return own_tools(turns, weather=None, search=None, mypi=None, memory=memory)
     log = logging.getLogger("voca.tools")
     weather = Weather(httpx.AsyncClient(timeout=config.timeout_s), config.weather_city)
     search: Search | None = None
@@ -250,7 +335,7 @@ def make_tools(settings: Settings, turns: Turns) -> list[llm.Tool]:
                 ),
                 config.mypi_inbox_to,
             )
-    return own_tools(turns, weather=weather, search=search, mypi=mypi)
+    return own_tools(turns, weather=weather, search=search, mypi=mypi, memory=memory)
 
 
 async def check_context(
@@ -309,7 +394,7 @@ def build_session(
         tts_text_transforms=TTS_TEXT_TRANSFORMS,
         conn_options=SessionConnectOptions(
             stt_conn_options=APIConnectOptions(max_retry=1, timeout=5.0),
-            llm_conn_options=APIConnectOptions(max_retry=0, timeout=5.0),
+            llm_conn_options=LLM_CONN_OPTIONS,
             tts_conn_options=APIConnectOptions(max_retry=1, timeout=5.0),
             max_unrecoverable_errors=MAX_UNRECOVERABLE_ERRORS,
         ),

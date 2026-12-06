@@ -4,7 +4,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import replace
 from typing import Any, Literal
 
-from voca.delegation.events import DENIED, arrival, request_of
+from voca.delegation.events import DENIED, arrival, open_question, request_of
 from voca.delegation.model import (
     CANCELLED,
     LOST,
@@ -351,17 +351,25 @@ class DelegationService:
             return await self._settle(done, state)
         return await self._save(done.transition(TaskStatus.FAILED, error=CANCELLED))
 
-    async def steer(self, key: str, text: str) -> dict[str, Any] | None:
+    async def steer(
+        self, key: str, text: str, request_id: str | None = None
+    ) -> dict[str, Any] | None:
         task = await self._get(key)
+        if request_id is not None and open_question(task) != request_id:
+            raise NotSteerable(key)
         if task.status == TaskStatus.WAITING_ANSWER and task.question is not None:
             assert task.run_id is not None
             await self.backend.clarify(task.run_id, task.question, text)
             return task.question
+        await self.steer_running(key, text)
+        return None
+
+    async def steer_running(self, key: str, text: str) -> None:
+        task = await self._get(key)
         if task.status != TaskStatus.RUNNING:
             raise NotSteerable(key)
         assert task.run_id is not None
         await self.backend.steer(task.run_id, text)
-        return None
 
     async def mark_delivered(self, key: str) -> Task:
         task = await self._get(key)

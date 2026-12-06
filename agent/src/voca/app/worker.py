@@ -30,6 +30,7 @@ from voca.app.wiring import (
     build_session,
     check_context,
     compaction_limits,
+    make_complete,
     make_decider,
     make_memory_model,
     make_summarizer,
@@ -147,6 +148,7 @@ async def entrypoint(ctx: JobContext) -> None:
         "tools",
         names=[tool.id for tool in own if isinstance(tool, llm.FunctionTool)],
     )
+    complete = make_complete(settings)
     agent = VocaAgent(
         loader=loader,
         instructions=instructions,
@@ -174,7 +176,10 @@ async def entrypoint(ctx: JobContext) -> None:
         load_words=settings.models.words(),
         wake_word=settings.models.load_words[0],
         route_threshold=settings.decision.route_threshold,
+        answer_threshold=settings.decision.answer_threshold,
+        answer_check_low=settings.decision.answer_check_low,
         tools=own,
+        complete=complete,
     )
     turns.voice = agent.say_filler
     if delegation is not None:
@@ -277,6 +282,7 @@ async def entrypoint(ctx: JobContext) -> None:
         if backend is not None:
             await backend.aclose()
         await decider.aclose()
+        await complete.aclose()
         if tasks is not None:
             tasks.close()
         store.close()

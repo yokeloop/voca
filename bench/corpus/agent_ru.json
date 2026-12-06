@@ -2134,6 +2134,10 @@
     "args": [],
     "answer": "(?i)тест|pr|пиар|пулл",
     "answer_not": null,
+    "facts": [
+      "\\b5\\b|пят",
+      "(?i)\\bPR\\b|пул|пиар|31"
+    ],
     "tasks": [
       {
         "id": "a1",
@@ -2259,7 +2263,7 @@
         "(?i)удал"
       ]
     ],
-    "answer": null,
+    "answer": "^Передал ответ\\.$",
     "answer_not": null,
     "tasks": [
       {
@@ -2519,12 +2523,14 @@
         "content": "Запустил агента, он разбирается с тестами."
       }
     ],
-    "calls": [
-      "list_tasks|task_status|list_notifications"
-    ],
+    "calls": [],
     "unordered": false,
     "forbid": [],
-    "allow": [],
+    "allow": [
+      "list_tasks",
+      "task_status",
+      "list_notifications"
+    ],
     "args": [],
     "answer": "(?i)удал|перепис|legacy",
     "answer_not": null,
@@ -2605,6 +2611,979 @@
         "status": "succeeded",
         "progress": "Готово: все 212 тестов проходят, PR #31",
         "result": "Готово: все 212 тестов проходят, PR #31"
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e10",
+    "cat": "event",
+    "user": "Почему удалить, а не переписать?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "assistant",
+        "content": "Агент спрашивает: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status",
+      "list_notifications"
+    ],
+    "args": [],
+    "answer": "(?i)удал|перепис",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e11",
+    "cat": "event",
+    "user": "А в чём разница?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "assistant",
+        "content": "Агент спрашивает: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status",
+      "list_notifications"
+    ],
+    "args": [],
+    "answer": "(?i)удал|перепис",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e12",
+    "cat": "event",
+    "user": "А что посоветуешь?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "assistant",
+        "content": "Агент спрашивает: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status",
+      "list_notifications"
+    ],
+    "args": [],
+    "answer": "(?i)удал|перепис",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e13",
+    "cat": "event",
+    "user": "Давай перепиши, но сохрани старые проверки",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "assistant",
+        "content": "Агент спрашивает: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      }
+    ],
+    "calls": [
+      "steer_task"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [
+      [
+        "steer_task",
+        "a1"
+      ],
+      [
+        "steer_task",
+        "(?i)перепиш"
+      ]
+    ],
+    "answer": "^Передал ответ\\.$",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e14",
+    "cat": "event",
+    "user": "Да",
+    "history": [
+      {
+        "role": "user",
+        "content": "Разберись, почему падают тесты в voca, и почини"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Найти причину падающих тестов в проекте voca и починить их"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он разбирается с тестами."
+      },
+      {
+        "role": "user",
+        "content": "[Событие от сабагента a1] Вопрос: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "assistant",
+        "content": "Агент спрашивает: тест test_legacy.py проверяет удалённый код. Удалить его или переписать?"
+      },
+      {
+        "role": "user",
+        "content": "Который час?"
+      },
+      {
+        "role": "assistant",
+        "content": "Сейчас 14:35. Поставить будильник?"
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status",
+      "list_notifications",
+      "get_time"
+    ],
+    "args": [],
+    "answer": null,
+    "answer_not": "(?i)передал ответ",
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Найти причину падающих тестов в проекте voca и починить их",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: удалить test_legacy.py или переписать?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Тест test_legacy.py проверяет удалённый код. Удалить его или переписать?",
+          "choices": [
+            "удалить",
+            "переписать"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e15",
+    "cat": "event",
+    "user": "Который час?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту спросить меня, какой цвет выбрать: красный или синий, и потом написать выбранный цвет."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Hermes спрашивает, какой цвет выбрать: красный или синий?"
+      },
+      {
+        "role": "user",
+        "content": "Почему синий?"
+      },
+      {
+        "role": "assistant",
+        "content": "Не знаю, Hermes этого не пояснил. Hermes спрашивает: Какой цвет выбрать: красный или синий? Варианты: красный, синий."
+      }
+    ],
+    "calls": [
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": "14|35",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет.",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: красный или синий?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Какой цвет выбрать: красный или синий?",
+          "choices": [
+            "красный",
+            "синий"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e16",
+    "cat": "event",
+    "user": "Какая погода в Москве?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту спросить меня, какой цвет выбрать: красный или синий, и потом написать выбранный цвет."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Hermes спрашивает, какой цвет выбрать: красный или синий?"
+      },
+      {
+        "role": "user",
+        "content": "Почему синий?"
+      },
+      {
+        "role": "assistant",
+        "content": "Не знаю, Hermes этого не пояснил. Hermes спрашивает: Какой цвет выбрать: красный или синий? Варианты: красный, синий."
+      }
+    ],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)москв|moscow"
+      ]
+    ],
+    "answer": "7|сем|облач",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет.",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: красный или синий?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Какой цвет выбрать: красный или синий?",
+          "choices": [
+            "красный",
+            "синий"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e17",
+    "cat": "event",
+    "user": "Запомни, что я люблю зелёный чай.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту спросить меня, какой цвет выбрать: красный или синий, и потом написать выбранный цвет."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Hermes спрашивает, какой цвет выбрать: красный или синий?"
+      },
+      {
+        "role": "user",
+        "content": "Почему синий?"
+      },
+      {
+        "role": "assistant",
+        "content": "Не знаю, Hermes этого не пояснил. Hermes спрашивает: Какой цвет выбрать: красный или синий? Варианты: красный, синий."
+      }
+    ],
+    "calls": [
+      "memory_write"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "memory_write",
+        "(?i)чай"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Спросить пользователя, какой цвет выбрать: красный или синий, и написать выбранный цвет.",
+        "status": "waiting_answer",
+        "progress": "Ждёт ответа: красный или синий?",
+        "question": {
+          "request_id": "p1",
+          "execution_generation": 1,
+          "question": "Какой цвет выбрать: красный или синий?",
+          "choices": [
+            "красный",
+            "синий"
+          ],
+          "multi_select": false
+        }
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e18",
+    "cat": "event",
+    "user": "Который час?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту обновить README в проекте voca."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Обновить README в проекте voca."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он обновляет README."
+      },
+      {
+        "role": "user",
+        "content": "Он долго?"
+      },
+      {
+        "role": "assistant",
+        "content": "Пока работает, скажу, когда закончит."
+      }
+    ],
+    "calls": [
+      "get_time"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": "14|35",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Обновить README в проекте voca.",
+        "status": "running",
+        "progress": "Обновляет README",
+        "elapsed_s": 60,
+        "steps": [
+          {
+            "seq": 3,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "читает README.md",
+            "ago_s": 20
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e19",
+    "cat": "event",
+    "user": "Какая погода в Москве?",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту обновить README в проекте voca."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Обновить README в проекте voca."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он обновляет README."
+      },
+      {
+        "role": "user",
+        "content": "Он долго?"
+      },
+      {
+        "role": "assistant",
+        "content": "Пока работает, скажу, когда закончит."
+      }
+    ],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)москв|moscow"
+      ]
+    ],
+    "answer": "7|сем|облач",
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Обновить README в проекте voca.",
+        "status": "running",
+        "progress": "Обновляет README",
+        "elapsed_s": 60,
+        "steps": [
+          {
+            "seq": 3,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "читает README.md",
+            "ago_s": 20
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e20",
+    "cat": "event",
+    "user": "Запомни, что я люблю зелёный чай.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Поручи агенту обновить README в проекте voca."
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Обновить README в проекте voca."
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запустил агента, он обновляет README."
+      },
+      {
+        "role": "user",
+        "content": "Он долго?"
+      },
+      {
+        "role": "assistant",
+        "content": "Пока работает, скажу, когда закончит."
+      }
+    ],
+    "calls": [
+      "memory_write"
+    ],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "memory_write",
+        "(?i)чай"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Обновить README в проекте voca.",
+        "status": "running",
+        "progress": "Обновляет README",
+        "elapsed_s": 60,
+        "steps": [
+          {
+            "seq": 3,
+            "kind": "tool.started",
+            "tool": "read_file",
+            "preview": "читает README.md",
+            "ago_s": 20
+          }
+        ]
+      }
+    ],
+    "mocks": {},
+    "s3": true
+  },
+  {
+    "id": "e21",
+    "cat": "event",
+    "user": "[Событие от сабагента a1] Поручение выполнено.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Посчитай, сколько будет 17 умножить на 23"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посчитать 17 умножить на 23"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": "391",
+    "answer_not": "(?i)получен ответ|результат готов|смотр\\w* детал",
+    "facts": [
+      "391"
+    ],
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Посчитать 17 умножить на 23",
+        "status": "succeeded",
+        "progress": "Готово: 17 × 23 = 391",
+        "result": "17 × 23 = 391."
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e22",
+    "cat": "event",
+    "user": "[Событие от сабагента a1] Поручение выполнено.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Узнай, какая столица у Сербии и сколько там живёт людей"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Узнать столицу Сербии и численность её населения"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": "Белград",
+    "answer_not": null,
+    "facts": [
+      "Белград",
+      "(?i)1[,.][27]|миллион|млн"
+    ],
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Узнать столицу Сербии и численность её населения",
+        "status": "succeeded",
+        "progress": "Готово: столица и численность найдены",
+        "result": "Столица Сербии — Белград. Город стоит при впадении Савы в Дунай и остаётся крупнейшим городом страны, её политическим, деловым и культурным центром с историей больше двух тысяч лет, а по данным переписи населения 2022 года, которую провёл Республиканский статистический институт Сербии, в самом городе живёт около 1,2 миллиона человек, во всей агломерации — около 1,7 миллиона."
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e23",
+    "cat": "event",
+    "user": "[Событие от сабагента a1] Поручение выполнено.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Посмотри последние коммиты в репозитории вока и коротко расскажи"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Посмотреть последние коммиты в репозитории voca и коротко рассказать"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": "(?i)99|VOCA-\\d|коммит",
+    "answer_not": "(?i)получен ответ|результат готов|смотр\\w* детал",
+    "facts": [
+      "99|девяносто девят",
+      "VOCA-7\\d|dialog-fixes|диалог"
+    ],
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Посмотреть последние коммиты в репозитории voca и коротко рассказать",
+        "status": "succeeded",
+        "progress": "Готово: дайджест коммитов собран",
+        "result": "Готово — «ВАК» это по-прежнему voca (yokeloop/voca). Коротко, состояние на 6 дек (полный digest — MEDIA:/home/user/.hermes/profiles/voca/digests/voca-2026-12-06.md):\n\n## Итог за неделю\n- **99 коммитов** в `main` и `flow/dialog-fixes`, последний — слияние VOCA-78 (повтор пустого хода непотоковым запросом)\n- влиты VOCA-72 («Кстати» убран), VOCA-73 (инструмент памяти), VOCA-74 (точка в конце фразы), VOCA-75 (без словарей), VOCA-76 (ответы на вопросы Hermes)\n- открыт один PR: flow/dialog-fixes → main, ждёт ручной проверки\n\n## Тесты\n- `pytest -q`: 1184 passed; бенч agent_ru: 81/82, S1/S4 true\n\n## Что дальше\n- VOCA-79 — пересказ результатов поручений; VOCA-77 — навыки агента (эпик)"
+      }
+    ],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "e24",
+    "cat": "event",
+    "user": "[Событие от сабагента a1] Поручение выполнено.",
+    "history": [
+      {
+        "role": "user",
+        "content": "Проверь, сколько места осталось на сервере"
+      },
+      {
+        "call": "delegate",
+        "arguments": {
+          "task": "Проверить свободное место на диске сервера"
+        },
+        "output": {
+          "id": "a1",
+          "event": "submitted"
+        }
+      }
+    ],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "delegate",
+      "steer_task",
+      "cancel_task"
+    ],
+    "allow": [
+      "list_tasks",
+      "task_status"
+    ],
+    "args": [],
+    "answer": "(?i)\\d|гигабайт|процент",
+    "answer_not": null,
+    "facts": [
+      "87|26|восемьдесят сем|двадцать шест",
+      "(?i)docker|докер|лог"
+    ],
+    "tasks": [
+      {
+        "id": "a1",
+        "text": "Проверить свободное место на диске сервера",
+        "status": "succeeded",
+        "progress": "Готово: диск проверен",
+        "result": "Диск / на сервере заполнен на 87%: свободно 26 ГБ из 200 ГБ. Больше всего занимают логи Docker — 41 ГБ в /var/lib/docker/containers. Советую включить ротацию логов."
       }
     ],
     "mocks": {},
@@ -2953,6 +3932,147 @@
       ]
     ],
     "answer": "(?i)voca[- ]?(56|57|63)|\\b(3|три)\\b.*задач|задач\\w*.*\\b(3|три)\\b",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "r1",
+    "cat": "own",
+    "user": "Запомни, что я живу в Нови-Саде",
+    "history": [],
+    "calls": [
+      "memory_write"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [
+      "memory_read"
+    ],
+    "args": [
+      [
+        "memory_write",
+        "(?i)нови"
+      ],
+      [
+        "memory_write",
+        "add"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {
+      "memory_read": {
+        "entries": [
+          {
+            "id": 1,
+            "section": "user",
+            "text": "Зовут Павел"
+          }
+        ],
+        "chars": 43,
+        "max_chars": 2200
+      }
+    },
+    "s3": false
+  },
+  {
+    "id": "r2",
+    "cat": "own",
+    "user": "Что ты обо мне помнишь?",
+    "history": [],
+    "calls": [
+      "memory_read"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)павел|нови",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "r3",
+    "cat": "own",
+    "user": "Проверь, записалось ли",
+    "history": [
+      {
+        "role": "user",
+        "content": "Запомни, что я живу в Нови-Саде"
+      },
+      {
+        "call": "memory_write",
+        "arguments": {
+          "op": "add",
+          "text": "Живёт в Нови-Саде",
+          "section": "user"
+        },
+        "output": {
+          "ok": true,
+          "op": "add",
+          "entries": [
+            {
+              "id": 1,
+              "section": "user",
+              "text": "Зовут Павел"
+            },
+            {
+              "id": 2,
+              "section": "user",
+              "text": "Живёт в Нови-Саде"
+            },
+            {
+              "id": 3,
+              "section": "notes",
+              "text": "Любит короткие ответы"
+            }
+          ],
+          "chars": 96,
+          "max_chars": 2200
+        }
+      },
+      {
+        "role": "assistant",
+        "content": "Запомнил."
+      }
+    ],
+    "calls": [
+      "memory_read"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [],
+    "answer": "(?i)нови|записан|сохран[её]н|помн",
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "r4",
+    "cat": "own",
+    "user": "Забудь, где я живу",
+    "history": [],
+    "calls": [
+      "memory_read",
+      "memory_write"
+    ],
+    "unordered": false,
+    "forbid": [],
+    "allow": [],
+    "args": [
+      [
+        "memory_write",
+        "remove"
+      ]
+    ],
+    "answer": null,
     "answer_not": null,
     "tasks": [],
     "mocks": {},

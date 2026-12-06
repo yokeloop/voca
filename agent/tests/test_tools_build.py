@@ -8,13 +8,15 @@ from livekit.agents import llm
 from voca.app.wiring import make_tools
 from voca.config import Settings, ToolsConfig
 from voca.tools.build import own_tools, read_secret
+from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
 from voca.tools.turn import Turns
 from voca.tools.weather import Weather
 
+TIME = ["get_time", "memory_read", "memory_write"]
 ALL = [
-    "get_time",
+    *TIME,
     "get_weather",
     "web_search",
     "mypi_task_list",
@@ -27,13 +29,14 @@ def names(tools: list[llm.Tool]) -> list[str]:
     return [tool.id for tool in tools if isinstance(tool, llm.FunctionTool)]
 
 
-def test_own_tools_order_and_schema() -> None:
+def test_own_tools_order_and_schema(tmp_path: Path) -> None:
     client = httpx.AsyncClient()
     tools = own_tools(
         Turns(),
         weather=Weather(client, ""),
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
+        memory=MemoryTool(tmp_path / "memory.md", 2200),
     )
     assert names(tools) == ALL
     schemas = {
@@ -48,11 +51,22 @@ def test_own_tools_order_and_schema() -> None:
     assert weather["properties"]["day"]["enum"] == ["today", "tomorrow", "week"]
     assert schemas["web_search"]["required"] == ["query"]
     assert schemas["mypi_task_show"]["required"] == ["key"]
+    write = schemas["memory_write"]
+    assert write["required"] == ["op"]
+    assert write["properties"]["op"]["enum"] == ["add", "replace", "remove"]
+    assert write["properties"]["section"]["enum"] == ["user", "notes"]
+    assert schemas["memory_read"]["properties"] == {}
 
 
-def test_own_tools_time_only() -> None:
-    tools = own_tools(Turns(), weather=None, search=None, mypi=None)
-    assert names(tools) == ["get_time"]
+def test_own_tools_time_only(tmp_path: Path) -> None:
+    tools = own_tools(
+        Turns(),
+        weather=None,
+        search=None,
+        mypi=None,
+        memory=MemoryTool(tmp_path / "memory.md", 2200),
+    )
+    assert names(tools) == TIME
 
 
 def test_read_secret(tmp_path: Path) -> None:
@@ -69,12 +83,12 @@ def test_read_secret(tmp_path: Path) -> None:
 
 
 def test_make_tools_without_section() -> None:
-    assert names(make_tools(Settings(), Turns())) == ["get_time"]
+    assert names(make_tools(Settings(), Turns())) == TIME
 
 
 def test_make_tools_section_enables_weather() -> None:
     settings = Settings(tools=ToolsConfig())
-    assert names(make_tools(settings, Turns())) == ["get_time", "get_weather"]
+    assert names(make_tools(settings, Turns())) == [*TIME, "get_weather"]
 
 
 def test_make_tools_all(tmp_path: Path) -> None:

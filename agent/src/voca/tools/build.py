@@ -4,6 +4,7 @@ from typing import Any, Literal
 from livekit.agents import RunContext, function_tool, llm
 
 from voca.tools.clock import now_in
+from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
 from voca.tools.turn import Turns
@@ -14,6 +15,8 @@ WEATHER_DESCRIPTION = "Погода на сегодня, завтра или н�
 SEARCH_DESCRIPTION = "Поиск в интернете только для свежих данных: новости, курсы, расписания, недавние события; глубокое исследование поручай через delegate."
 TASK_LIST_DESCRIPTION = "Задачи проектов mypi с ключами вида VOCA-12, не поручения Hermes: project — код проекта латиницей заглавными (VOCA, MP), даже если он назван по-русски, status — new, research, planning, in_progress, review, blocked, paused, merged, done; без status — только незавершённые."
 TASK_SHOW_DESCRIPTION = "Одна задача mypi по ключу, например VOCA-63: название, статус, проект, родитель, когда обновлена."
+MEMORY_READ_DESCRIPTION = "Память о пользователе: все пункты с id, разделом (user — о пользователе, notes — заметки) и текстом, сколько символов занято и предел. Вызывай, когда спрашивают, что ты помнишь, просят проверить, записалось ли, и перед replace или remove: id меняются после каждой записи."
+MEMORY_WRITE_DESCRIPTION = "Изменить память о пользователе сразу: op add — новый пункт text в раздел section (user — факты о пользователе, notes — прочее); replace — заменить текст пункта id; remove — удалить пункт id. id бери из последнего ответа memory_read или memory_write. Пиши коротко, в третьем лице, например «Живёт в Нови-Саде». Пароли, ключи, токены и номера карт не записывай."
 INBOX_DESCRIPTION = "Непрочитанные сообщения mypi для получателя to: global, организация, код проекта или ключ задачи; без to — получатель из настроек; limit — сколько показать, до 20."
 
 
@@ -23,6 +26,7 @@ def own_tools(
     weather: Weather | None,
     search: Search | None,
     mypi: Mypi | None,
+    memory: MemoryTool,
 ) -> list[llm.Tool]:
     async def get_time(context: RunContext[Any], timezone: str | None = None) -> str:
         async def call() -> dict[str, Any]:
@@ -32,8 +36,38 @@ def own_tools(
             context, "get_time", "time", {"timezone": timezone}, call
         )
 
+    async def memory_read(context: RunContext[Any]) -> str:
+        async def call() -> dict[str, Any]:
+            return memory.read()
+
+        return await turns.run(context, "memory_read", "memory", {}, call)
+
+    async def memory_write(
+        context: RunContext[Any],
+        op: Literal["add", "replace", "remove"],
+        text: str | None = None,
+        section: Literal["user", "notes"] = "user",
+        id: int | None = None,
+    ) -> str:
+        async def call() -> dict[str, Any]:
+            return memory.write(op, text, section, id)
+
+        return await turns.run(
+            context,
+            "memory_write",
+            "memory_write",
+            {"op": op, "text": text, "section": section, "id": id},
+            call,
+        )
+
     tools: list[llm.Tool] = [
-        function_tool(get_time, name="get_time", description=TIME_DESCRIPTION)
+        function_tool(get_time, name="get_time", description=TIME_DESCRIPTION),
+        function_tool(
+            memory_read, name="memory_read", description=MEMORY_READ_DESCRIPTION
+        ),
+        function_tool(
+            memory_write, name="memory_write", description=MEMORY_WRITE_DESCRIPTION
+        ),
     ]
     if weather is not None:
         forecast = weather

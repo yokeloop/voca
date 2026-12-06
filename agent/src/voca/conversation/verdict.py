@@ -8,9 +8,11 @@ Move = Literal["approve", "deny", "next", "repeat", "ask", "exit", "other"]
 MOVES: tuple[Move, ...] = ("approve", "deny", "next", "repeat", "ask", "exit", "other")
 Read = Literal["read", "other"]
 READS: tuple[Read, ...] = ("read", "other")
-Route = Literal["work", "quick", "talk"]
-ROUTES: tuple[Route, ...] = ("work", "quick", "talk")
-Ask = Literal["plain", "read", "stream", "route"]
+Route = Literal["work", "quick", "talk", "steer"]
+ROUTES: tuple[Route, ...] = ("work", "quick", "talk", "steer")
+Answer = Literal["answer", "ask", "other"]
+ANSWERS: tuple[Answer, ...] = ("answer", "ask", "other")
+Ask = Literal["plain", "read", "stream", "route", "answer"]
 
 
 @dataclass(frozen=True)
@@ -32,6 +34,8 @@ class SorterPrompt:
     stream_criteria: dict[str, str]
     route_instructions: str
     route_criteria: dict[str, str]
+    answer_instructions: str
+    answer_criteria: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -45,6 +49,8 @@ class Sorted:
     move_confidence: float = 0.0
     route: Route | None = None
     route_confidence: float = 0.0
+    answer: Answer | None = None
+    answer_confidence: float = 0.0
 
 
 class Sorter(Protocol):
@@ -80,6 +86,13 @@ def sorter_body(
             "criteria": {name: prompt.stream_criteria[name] for name in MOVES},
         }
         return {"model": model, "state": state, "questions": {"stream": stream}}
+    if ask == "answer":
+        answer = {
+            "type": "choice",
+            "instructions": prompt.answer_instructions,
+            "criteria": {name: prompt.answer_criteria[name] for name in ANSWERS},
+        }
+        return {"model": model, "state": state, "questions": {"answer": answer}}
     route_question = {
         "type": "choice",
         "instructions": prompt.route_instructions,
@@ -134,6 +147,13 @@ def read_sort(data: object, ms: int, ask: Ask = "plain") -> Sorted | DecisionFai
             return failure
         return Sorted(
             None, 0.0, ms, route=cast(Route, route[0]), route_confidence=route[1]
+        )
+    if ask == "answer":
+        answer = _pick(answers, "answer", ANSWERS)
+        if answer is None:
+            return failure
+        return Sorted(
+            None, 0.0, ms, answer=cast(Answer, answer[0]), answer_confidence=answer[1]
         )
     kind = _pick(answers, "kind", KINDS)
     if kind is None:

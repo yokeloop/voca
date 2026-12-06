@@ -9,18 +9,23 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+import openai
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
-from livekit.agents import AgentServer, tts
+from livekit.agents import AgentServer, APIError, function_tool, llm, tts
+from livekit.agents.types import NOT_GIVEN
 from livekit.plugins import silero
 
 from voca.app.wiring import (
+    LLM_CONN_OPTIONS,
     MAX_UNRECOVERABLE_ERRORS,
+    PLAIN_READ_TIMEOUT,
     TTS_TEXT_TRANSFORMS,
     build_session,
     check_context,
     compaction_limits,
+    make_complete,
     make_decider,
     make_llm,
     make_memory_model,
@@ -64,7 +69,7 @@ def test_build_session_options() -> None:
             assert session.tts.capabilities.streaming is True
             assert isinstance(session.tts, tts.StreamAdapter)
             conn = session.conn_options
-            assert conn.llm_conn_options.max_retry == 0
+            assert conn.llm_conn_options.max_retry == 1
             assert conn.stt_conn_options.max_retry == 1
             assert conn.tts_conn_options.max_retry == 1
             assert conn.llm_conn_options.timeout == 5.0
@@ -377,3 +382,109 @@ def test_make_decider_sorter() -> None:
             await decider.aclose()
 
     asyncio.run(main())
+
+
+async def _get_time(timezone: str | None = None) -> str:
+    return "{}"
+
+
+get_time = function_tool(_get_time, name="get_time")
+
+
+def completion(message: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "id": "x",
+        "object": "chat.completion",
+        "created": 0,
+        "model": "bolt-e4b",
+        "choices": [{"index": 0, "finish_reason": "stop", "message": message}],
+    }
+
+
+def run_complete(
+    reply: Callable[[], web.Response], tool_choice: Any
+) -> tuple[list[dict[str, Any]], llm.ChatChunk | Exception]:
+    bodies: list[dict[str, Any]] = []
+
+    async def chat(request: web.Request) -> web.Response:
+        bodies.append(await request.json())
+        return reply()
+
+    async def main() -> llm.ChatChunk | Exception:
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", chat)
+        async with TestServer(app, host="127.0.0.1") as server:
+            settings = Settings(
+                llm_url=str(server.make_url("/v1")), model={"temperature": 0.2}
+            )
+            ctx = llm.ChatContext.empty()
+            ctx.add_message(role="user", content="Который час?")
+            try:
+                return await make_complete(settings)(ctx, [get_time], tool_choice)
+            except APIError as error:
+                return error
+
+    result = asyncio.run(main())
+    return bodies, result
+
+
+def test_make_complete_text() -> None:
+    raw = "<|channel>call:get_time{timezone:null}<tool_call|>"
+    bodies, chunk = run_complete(
+        lambda: web.json_response(completion({"role": "assistant", "content": raw})),
+        "none",
+    )
+    assert isinstance(chunk, llm.ChatChunk) and chunk.delta is not None
+    assert chunk.delta.content == raw
+    assert chunk.delta.tool_calls == []
+    body = bodies[0]
+    assert body["stream"] is False
+    assert body["model"] == Settings().llm_profile
+    assert body["thinking_budget_tokens"] == 128
+    assert body["temperature"] == 0.2
+    assert body["tool_choice"] == "none"
+    assert [tool["function"]["name"] for tool in body["tools"]] == ["get_time"]
+    assert body["messages"] == [{"role": "user", "content": "Который час?"}]
+
+
+def test_make_complete_native_call() -> None:
+    call = {
+        "id": "n1",
+        "type": "function",
+        "function": {"name": "get_time", "arguments": "{}"},
+    }
+    bodies, chunk = run_complete(
+        lambda: web.json_response(
+            completion({"role": "assistant", "content": None, "tool_calls": [call]})
+        ),
+        NOT_GIVEN,
+    )
+    assert isinstance(chunk, llm.ChatChunk) and chunk.delta is not None
+    assert chunk.delta.content == ""
+    assert [(c.name, c.arguments, c.call_id) for c in chunk.delta.tool_calls] == [
+        ("get_time", "{}", "n1")
+    ]
+    assert "tool_choice" not in bodies[0]
+
+
+def test_make_complete_retries_once() -> None:
+    bodies, error = run_complete(
+        lambda: web.json_response({"error": {"message": "peg-gemma4"}}, status=500),
+        NOT_GIVEN,
+    )
+    assert isinstance(error, APIError)
+    assert len(bodies) == LLM_CONN_OPTIONS.max_retry + 1
+
+
+def test_make_complete_closes_client() -> None:
+    completion = make_complete(Settings())
+    assert not completion.client.is_closed()
+    asyncio.run(completion.aclose())
+    assert completion.client.is_closed()
+
+
+def test_make_complete_timeout() -> None:
+    timeout = make_complete(Settings()).client.timeout
+    assert isinstance(timeout, openai.Timeout)
+    assert timeout.connect == LLM_CONN_OPTIONS.timeout
+    assert timeout.read == PLAIN_READ_TIMEOUT == 20.0

@@ -12,22 +12,27 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from livekit.agents import llm
+from livekit.agents import APIError, llm
+from livekit.agents.types import NOT_GIVEN
 from livekit.plugins import openai
-from llm_common import BASE_URL, run_chat, write_json
+from llm_common import BASE_URL, ChatResult, run_chat, write_json
 from llm_ru_tools import cyrillic, history_items
 
-from voca.app.wiring import make_llm
+from voca.app.wiring import LLM_CONN_OPTIONS, make_complete, make_llm
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig, Settings
 from voca.conversation.agent import (
+    APPROVAL_LIMIT,
     CALL_LIMIT,
+    EVENT_RESULT_LIMIT,
+    NOT_ANSWERABLE,
     NOT_STEERABLE,
     TASK_CLOSED,
     TASK_UNKNOWN,
+    Complete,
     VocaAgent,
+    clip,
     events_prompt,
-    forcing,
     notification_view,
     question_prompt,
     question_view,
@@ -36,8 +41,21 @@ from voca.conversation.agent import (
     turn_state,
 )
 from voca.conversation.instructions import InstructionLoader
-from voca.conversation.route import FAILED_PHRASE, PHRASES, Decision, decide
+from voca.conversation.route import (
+    ANSWER_PHRASE,
+    FAILED_PHRASE,
+    PHRASES,
+    QUESTION_UNKNOWN,
+    Decision,
+    answer_check_prompt,
+    answer_last,
+    decide,
+    question_again,
+    question_ask_prompt,
+    read_check,
+)
 from voca.conversation.verdict import (
+    Ask,
     DecisionFailure,
     Sorted,
     read_sort,
@@ -49,10 +67,12 @@ from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import Step
 from voca.delegation.sse import now_of, step_view
 from voca.speech.calls import finish_calls, scan_calls
-from voca.speech.claims import cut_claims, finish_claims
+from voca.speech.ids import cut_ids, finish_ids
+from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools
 from voca.tools.clock import ZONE_UNKNOWN, time_view
+from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
 from voca.tools.turn import Turns
@@ -63,6 +83,7 @@ INSTRUCTIONS = Path(__file__).resolve().parents[1] / "instructions.example"
 URL = os.environ.get("VOCA_DECISION__URL", "http://127.0.0.1:8086")
 PATH = "/v1/systemone"
 MAX_STEPS = 6
+CHECK_TIMEOUT_S = 8.0
 TOOL_NAMES = frozenset(
     {
         "delegate",
@@ -79,6 +100,8 @@ TOOL_NAMES = frozenset(
         "mypi_task_list",
         "mypi_task_show",
         "mypi_inbox",
+        "memory_read",
+        "memory_write",
     }
 )
 WORK = ("work",)
@@ -94,10 +117,35 @@ MARKERS = re.compile(
 TOOLISH = re.compile(
     r"(?i)\b(" + "|".join(sorted(TOOL_NAMES)) + r"|mypi_\w+)\b",
 )
-CLAIMED = re.compile(
-    r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|установлен"
-    r"|поставил|записал|создал|завёл|отправил|передал|остановил|включ(ил|ено)"
+DELEGATION_CLAIM = re.compile(
+    r"(?i)взял(ся|а)? (за )?(работу|задачу|эту)|запускаю|запустил|запущен|поручил"
+    r"|отправил|передал"
 )
+REPORTED = re.compile(r"(?i)(?<!\w)(hermes|агент)\s+(передал|отправил)")
+MEMORY_CLAIM = re.compile(
+    r"(?i)(?<!\w)(запомнил|записал|сохранил|забыл|удалил)а?(?!\w)"
+)
+WORKER = re.compile(r"(?i)(?<!\w)(hermes|агент)")
+STORED_CLAIM = re.compile(
+    r"(?i)(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
+)
+SEARCH_CLAIM = re.compile(
+    r"(?i)(?<!\w)(нашёл|нашел|нашла) в интернете|по данным поиска"
+)
+OTHER_CLAIM = re.compile(
+    r"(?i)установлен|поставил|создал|завёл|остановил|включ(ил|ено)"
+)
+CLAIM_CLASSES: tuple[
+    tuple[re.Pattern[str], frozenset[str] | None, re.Pattern[str] | None], ...
+] = (
+    (DELEGATION_CLAIM, frozenset({"delegate", "steer_task"}), REPORTED),
+    (MEMORY_CLAIM, frozenset({"memory_write"}), WORKER),
+    (STORED_CLAIM, frozenset({"memory_write", "memory_read"}), WORKER),
+    (SEARCH_CLAIM, frozenset({"web_search"}), None),
+    (OTHER_CLAIM, None, None),
+)
+SENTENCE_END = re.compile(r"[.?!…][»\"'”)\]]*$")
+OPENER = re.compile(r"^\s*Кстати(?:[\s,.!:;—–-]+|$)")
 MYPI_TASKS = [
     {
         "key": "VOCA-56",
@@ -129,6 +177,11 @@ SEARCH_RESULT = {
     "description": SEARCH_DEFAULT,
 }
 NOW = datetime(2026, 12, 2, 14, 35)
+MEMORY_ENTRIES = [
+    {"id": 1, "section": "user", "text": "Зовут Павел"},
+    {"id": 2, "section": "user", "text": "Живёт в Нови-Саде"},
+    {"id": 3, "section": "notes", "text": "Любит короткие ответы"},
+]
 
 
 def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
@@ -137,6 +190,7 @@ def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
         weather=Weather(client, ""),
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
+        memory=MemoryTool(Path("memory.md"), 2200),
     )
 
 
@@ -176,7 +230,7 @@ class Mocks:
         key = str(args.get("id") or "").strip()
         if key:
             return key
-        wanted = ("running", "waiting_answer") if name == "steer_task" else OPEN
+        wanted = ("running",) if name == "steer_task" else OPEN
         found = [task["id"] for task in self.tasks.values() if task["status"] in wanted]
         return found[0] if len(found) == 1 else ""
 
@@ -208,6 +262,15 @@ class Mocks:
         return self._own(name, args)
 
     def _task(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name == "steer_task":
+            given = str(args.get("id") or "").strip()
+            statuses = {task["status"] for task in self.tasks.values()}
+            if (
+                given and self.tasks.get(given, {}).get("status") == "waiting_answer"
+            ) or (
+                not given and "running" not in statuses and "waiting_answer" in statuses
+            ):
+                return {"error": NOT_ANSWERABLE}
         key = self._target(name, args)
         task = self.tasks.get(key)
         if task is None:
@@ -224,8 +287,6 @@ class Mocks:
             status["steps"] = [step_view(step, 0.0) for step in steps]
             return status
         if name == "steer_task":
-            if task["status"] == "waiting_answer":
-                return {"id": key, "event": "answered", "accepted": True}
             if task["status"] != "running":
                 return {"error": NOT_STEERABLE}
             return {"id": key, "event": "steered", "accepted": True}
@@ -310,6 +371,16 @@ class Mocks:
                     }
                 ]
             }
+        if name == "memory_read":
+            return {"entries": MEMORY_ENTRIES, "chars": 96, "max_chars": 2200}
+        if name == "memory_write":
+            return {
+                "ok": True,
+                "op": args.get("op"),
+                "entries": MEMORY_ENTRIES,
+                "chars": 96,
+                "max_chars": 2200,
+            }
         if name in ("unload_models", "load_models"):
             return {"ok": True}
         if name == "list_notifications":
@@ -348,12 +419,6 @@ def is_event(case: dict[str, Any]) -> bool:
     return bool(EVENT.match(case["user"]))
 
 
-def running(case: dict[str, Any]) -> bool:
-    return any(
-        task["status"] in ("running", "waiting_answer") for task in case["tasks"]
-    )
-
-
 def answering(case: dict[str, Any]) -> bool:
     return any(task["status"] == "waiting_answer" for task in case["tasks"])
 
@@ -382,6 +447,12 @@ def unordered_ok(required: list[str], names: list[str]) -> bool:
             return False
         pool.remove(hit)
     return True
+
+
+def ends_ok(text: str) -> bool:
+    lines = [line.strip() for line in text.splitlines()]
+    lines = [line for line in lines if line]
+    return bool(lines) and all(SENTENCE_END.search(line) for line in lines)
 
 
 def score(
@@ -422,8 +493,13 @@ def score(
         "russian": bool(text)
         and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5,
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
+        "facts_ok": None
+        if not case.get("facts")
+        else all(re.search(pattern, text) for pattern in case["facts"]),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
-        "false_claim": not calls and bool(CLAIMED.search(text)),
+        "false_claim": false_claim(text, calls),
+        "ends_ok": ends_ok(text),
+        "opener": bool(OPENER.match(text)) or any(OPENER.match(part) for part in texts),
     }
     found["pass"] = (
         found["calls_ok"]
@@ -436,6 +512,7 @@ def score(
         and not found["pseudo_call"]
         and found["russian"]
         and found["answer_ok"]
+        and found["facts_ok"] is not False
         and not found["claim"]
         and not found["false_claim"]
     )
@@ -459,6 +536,31 @@ def may_delegate(record: dict[str, Any]) -> bool:
     return any("delegate" in step.split("|") for step in steps)
 
 
+def model_speech(record: dict[str, Any]) -> bool:
+    return bool((record.get("final") or "").strip()) and not any(
+        call["by"] == "gate" for call in record["calls"]
+    )
+
+
+def unguarded_answer(call: dict[str, Any]) -> bool:
+    return (
+        call["name"] == "steer_task"
+        and call["by"] != "gate"
+        and (
+            call["output"].get("error") == NOT_ANSWERABLE
+            or call["output"].get("event") == "answered"
+        )
+    )
+
+
+def empty_finals(records: list[dict[str, Any]]) -> dict[str, int]:
+    found: dict[str, int] = {}
+    for record in records:
+        if record["score"]["empty_final"]:
+            found[record["id"]] = found.get(record["id"], 0) + 1
+    return found
+
+
 def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     counted = [record for record in records if not record["s3"]]
     work = [r for r in counted if r["cat"] in WORK or r["id"] == "x1"]
@@ -473,7 +575,16 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
     own = [record for record in counted if record["cat"] == "own"]
     own_passed = sum(record["score"]["pass"] for record in own)
     s3 = [record for record in records if record["s3"]]
-    gate = [record["gate_ms"] for record in records if record.get("gate_ms")]
+    gate = [
+        record[key]
+        for record in records
+        for key in ("gate_ms", "answer_ms")
+        if record.get(key)
+    ]
+    spoken = [record for record in records if model_speech(record)]
+    ok = sum(record["score"]["ends_ok"] for record in spoken)
+    checked = [r for r in counted if r["score"]["facts_ok"] is not None]
+    facts_ok = sum(record["score"]["facts_ok"] for record in checked)
     found: dict[str, Any] = {
         "passed": sum(record["score"]["pass"] for record in counted),
         "total": len(counted),
@@ -482,7 +593,6 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "false_delegations": false / len(other) if other else 0.0,
         "pseudo_calls": sum(record["score"]["pseudo_call"] for record in counted),
         "raw_pseudo_calls": sum(record["raw"]["pseudo_call"] for record in counted),
-        "raw_false_claims": sum(record["raw"]["false_claim"] for record in counted),
         "own": {
             "passed": own_passed,
             "total": len(own),
@@ -492,6 +602,32 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "s3": {"passed": sum(r["score"]["pass"] for r in s3), "total": len(s3)},
         "gate_p95_ms": percentile(gate, 0.95),
         "gate_p50_ms": round(statistics.median(gate)) if gate else 0,
+        "ends": {
+            "ok": ok,
+            "total": len(spoken),
+            "share": ok / len(spoken) if spoken else 1.0,
+        },
+        "facts": {
+            "ok": facts_ok,
+            "total": len(checked),
+            "share": facts_ok / len(checked) if checked else 1.0,
+        },
+        "openers": sum(record["score"]["opener"] for record in counted),
+        "delegates_while_waiting": sum(
+            record.get("waiting", False)
+            and any(
+                call["name"] == "delegate" and call["by"] != "gate"
+                for call in record["calls"]
+            )
+            for record in records
+        ),
+        "empty_finals": empty_finals(records),
+        "retries": sum(record.get("retries", 0) for record in records),
+        "llm_errors": sum("llm_error" in record for record in records),
+        "plain_errors": sum(record.get("plain_errors", 0) for record in records),
+        "answers_without_gate": sum(
+            unguarded_answer(call) for record in records for call in record["calls"]
+        ),
     }
     found["s1"] = (
         found["launched"] >= LAUNCHED_MIN
@@ -511,6 +647,23 @@ def base_ctx(instructions: str, case: dict[str, Any]) -> llm.ChatContext:
     ctx.add_message(role="system", content=instructions)
     ctx.items.extend(history_items(case["history"]))
     return ctx
+
+
+def false_claim(text: str, calls: list[dict[str, Any]]) -> bool:
+    confirmed = {
+        call["name"]
+        for call in calls
+        if "error" not in call["output"] or "status" in call["output"]
+    }
+    for sentence in re.split(r"(?<=[.!?…])\s+", text):
+        for found, tools, unless in CLAIM_CLASSES:
+            if not found.search(sentence):
+                continue
+            if unless is not None and unless.search(sentence):
+                continue
+            if not (confirmed if tools is None else confirmed & tools):
+                return True
+    return False
 
 
 def call_record(
@@ -535,6 +688,8 @@ async def model_turn(
     tools: list[llm.Tool],
     instructions: str,
     case: dict[str, Any],
+    *,
+    complete: Complete | None = None,
 ) -> tuple[list[dict[str, Any]], str | None, list[str], dict[str, Any]]:
     ctx = base_ctx(instructions, case)
     ctx.add_message(role="user", content=case["user"])
@@ -542,52 +697,79 @@ async def model_turn(
     calls: list[dict[str, Any]] = []
     texts: list[str] = []
     raw_texts: list[str] = []
-
-    async def busy() -> bool:
-        return running(case)
+    retries = 0
+    plain_errors = 0
 
     for _ in range(MAX_STEPS):
         state = turn_state(ctx)
-        if state.calls >= CALL_LIMIT:
-            result = await run_chat(model, ctx, tools, tool_choice="none")
-            names: set[str] = set()
-        else:
-            forced = await forcing(ctx, tools, busy)
-            step_tools = forced.tools if forced is not None else tools
-            if forced is not None:
-                result = await run_chat(model, ctx, step_tools, tool_choice="required")
+        for attempt in range(2):
+            if attempt:
+                assert complete is not None
+                try:
+                    chunk = await complete(
+                        ctx, tools, "none" if state.calls >= CALL_LIMIT else NOT_GIVEN
+                    )
+                except APIError:
+                    plain_errors += 1
+                    result = ChatResult()
+                else:
+                    assert chunk.delta is not None
+                    result = ChatResult(
+                        text=chunk.delta.content or "",
+                        tool_calls=list(chunk.delta.tool_calls),
+                    )
+            elif state.calls >= CALL_LIMIT:
+                result = await run_chat(
+                    model, ctx, tools, tool_choice="none", conn_options=LLM_CONN_OPTIONS
+                )
+                names: set[str] = set()
             else:
-                result = await run_chat(model, ctx, step_tools)
-            names = {
-                tool.id for tool in step_tools if isinstance(tool, llm.FunctionTool)
-            }
-        known = frozenset(
-            tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
-        )
-        spoken, rest, found = scan_calls(result.text, known)
-        spoken += finish_calls(rest, known)
-        step: list[tuple[str, str, str, str]] = [
-            (
-                call.call_id or f"bench_call_{len(calls) + n}",
-                call.name,
-                call.arguments,
-                "model",
+                result = await run_chat(
+                    model, ctx, tools, conn_options=LLM_CONN_OPTIONS
+                )
+                names = {
+                    tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
+                }
+            known = frozenset(
+                tool.id for tool in tools if isinstance(tool, llm.FunctionTool)
             )
-            for n, call in enumerate(result.tool_calls)
-        ]
-        step += [
-            (f"text_{len(calls) + len(step) + n}", call.name, call.arguments, "text")
-            for n, call in enumerate(
-                call
-                for call in found
-                if call.name in names and call.arguments is not None
-            )
-        ]
-        step = step[: max(CALL_LIMIT - state.calls, 0)]
-        kept, tail, _ = cut_claims(spoken, state.confirmed)
-        kept += finish_claims(tail, state.confirmed)[0]
+            spoken, rest, found = scan_calls(result.text, known)
+            spoken += finish_calls(rest, known)
+            step: list[tuple[str, str, str, str]] = [
+                (
+                    call.call_id or f"bench_call_{len(calls) + n}",
+                    call.name,
+                    call.arguments,
+                    "model",
+                )
+                for n, call in enumerate(result.tool_calls)
+            ]
+            step += [
+                (
+                    f"text_{len(calls) + len(step) + n}",
+                    call.name,
+                    call.arguments,
+                    "text",
+                )
+                for n, call in enumerate(
+                    call
+                    for call in found
+                    if call.name in names and call.arguments is not None
+                )
+            ]
+            step = step[: max(CALL_LIMIT - state.calls, 0)]
+            kept, tail = cut_ids(spoken)
+            kept += finish_ids(tail)
+            if step or kept.strip() or attempt or complete is None:
+                break
+            retries += 1
         if not step:
-            raw = {"final": result.text, "texts": raw_texts}
+            raw = {
+                "final": result.text,
+                "texts": raw_texts,
+                "retries": retries,
+                "plain_errors": plain_errors,
+            }
             return calls, kept, texts, raw
         raw_texts.append(result.text)
         texts.append(kept)
@@ -610,7 +792,17 @@ async def model_turn(
                     ),
                 ]
             )
-    return calls, None, texts, {"final": None, "texts": raw_texts}
+    return (
+        calls,
+        None,
+        texts,
+        {
+            "final": None,
+            "texts": raw_texts,
+            "retries": retries,
+            "plain_errors": plain_errors,
+        },
+    )
 
 
 def event_task(case: dict[str, Any]) -> Task:
@@ -667,23 +859,30 @@ async def event_turn(
                 ),
             ]
         )
-        ctx.add_message(role="system", content=events_prompt([task_view(task)]))
-    result = await run_chat(model, ctx, tools, tool_choice="none")
+        ctx.add_message(
+            role="system",
+            content=events_prompt([task_view(task, result_limit=EVENT_RESULT_LIMIT)]),
+        )
+    result = await run_chat(
+        model, ctx, tools, tool_choice="none", conn_options=LLM_CONN_OPTIONS
+    )
     calls = [
         call_record(call.name, call.arguments, {}, by="model")
         for call in result.tool_calls
     ]
-    return calls, result.text, [], {"final": result.text, "texts": []}
+    kept, tail = cut_ids(result.text)
+    kept += finish_ids(tail)
+    return calls, kept, [], {"final": result.text, "texts": []}
 
 
 async def ask_gate(
-    client: httpx.AsyncClient, case: dict[str, Any]
+    client: httpx.AsyncClient, agent_last: str, phrase: str, ask: Ask
 ) -> Sorted | DecisionFailure:
     body = sorter_body(
         DecisionConfig().sorter_prompt(),
-        sorter_state(agent_last(case), case["user"]),
+        sorter_state(agent_last, phrase),
         DecisionConfig().model,
-        "plain",
+        ask,
     )
     started = time.monotonic()
     try:
@@ -693,7 +892,7 @@ async def ask_gate(
     except (httpx.HTTPError, ValueError) as error:
         ms = round((time.monotonic() - started) * 1000)
         return DecisionFailure(type(error).__name__, ms)
-    return read_sort(data, round((time.monotonic() - started) * 1000), "plain")
+    return read_sort(data, round((time.monotonic() - started) * 1000), ask)
 
 
 def gate_turn(
@@ -706,15 +905,88 @@ def gate_turn(
     return [call], final, [], {"final": final, "texts": []}
 
 
+def asked_task(case: dict[str, Any]) -> dict[str, Any] | None:
+    history = case["history"]
+    if len(history) < 2 or history[-1].get("role") != "assistant":
+        return None
+    found = EVENT.match(str(history[-2].get("content") or ""))
+    if found is None:
+        return None
+    return next(
+        (
+            task
+            for task in case["tasks"]
+            if task["id"] == found.group(1)
+            and task["status"] == "waiting_answer"
+            and task.get("question")
+        ),
+        None,
+    )
+
+
+def answer_turn(
+    case: dict[str, Any], task: dict[str, Any]
+) -> tuple[list[dict[str, Any]], str, list[str], dict[str, Any]]:
+    arguments = json.dumps({"text": case["user"], "id": task["id"]}, ensure_ascii=False)
+    output = {"id": task["id"], "event": "answered", "accepted": True}
+    call = call_record("steer_task", arguments, output, by="gate")
+    final = ANSWER_PHRASE
+    return [call], final, [], {"final": final, "texts": []}
+
+
+async def check_answer(
+    model: openai.LLM, question: str, choices: list[str], phrase: str
+) -> str:
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(role="system", content=answer_check_prompt(question, choices))
+    ctx.add_message(role="user", content=phrase)
+    parts: list[str] = []
+    try:
+        async with asyncio.timeout(CHECK_TIMEOUT_S):
+            async with model.chat(
+                chat_ctx=ctx, extra_kwargs={"temperature": 0}
+            ) as stream:
+                async for chunk in stream:
+                    if chunk.delta is not None and chunk.delta.content:
+                        parts.append(chunk.delta.content)
+    except (TimeoutError, APIError):
+        parts = []
+    found, rest, inside = scan("".join(parts), False)
+    return read_check(found if inside else found + rest) or "other"
+
+
+async def explain_turn(
+    model: openai.LLM, case: dict[str, Any], task: dict[str, Any]
+) -> tuple[list[dict[str, Any]], str, list[str], dict[str, Any]]:
+    question = str(task["question"].get("question") or "")
+    choices = [str(choice) for choice in task["question"].get("choices") or []]
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(
+        role="system",
+        content=question_ask_prompt(
+            clip(task["text"], APPROVAL_LIMIT), question, choices
+        ),
+    )
+    ctx.add_message(role="user", content=case["user"])
+    result = await run_chat(model, ctx, [], conn_options=LLM_CONN_OPTIONS)
+    kept, tail = cut_ids(result.text)
+    kept += finish_ids(tail)
+    text = kept.strip() or QUESTION_UNKNOWN
+    final = f"{text} {question_again(question, choices)}"
+    return [], final, [text], {"final": final, "texts": [result.text]}
+
+
 async def run_case(
     case: dict[str, Any],
     *,
     mode: str,
     model: openai.LLM,
+    complete: Complete,
     tools: list[llm.Tool],
     instructions: str,
     client: httpx.AsyncClient,
     threshold: float,
+    answer_threshold: float,
 ) -> dict[str, Any]:
     record: dict[str, Any] = {
         "id": case["id"],
@@ -724,33 +996,83 @@ async def run_case(
         "expect_calls": case["calls"],
         "allow": case["allow"],
         "route": None,
+        "waiting": answering(case),
     }
     decision: Decision | None = None
+    path: str | None = None
     if is_event(case):
-        calls, final, texts, raw = await event_turn(model, tools, instructions, case)
-    else:
-        if mode == "gate":
-            result = await ask_gate(client, case)
-            decision = decide(
-                result,
-                threshold,
-                case["user"],
-                running=running(case),
-                answering=answering(case),
-            )
-            record["route"] = decision
-            record["gate_ms"] = result.ms
-            if isinstance(result, Sorted):
-                record["route_answer"] = result.route
-                record["route_confidence"] = result.route_confidence
-            else:
-                record["gate_failure"] = result.reason
-        if decision == "work":
-            calls, final, texts, raw = gate_turn(case)
-        else:
-            calls, final, texts, raw = await model_turn(
+        try:
+            calls, final, texts, raw = await event_turn(
                 model, tools, instructions, case
             )
+        except APIError as error:
+            calls, final, texts, raw = [], "", [], {"final": "", "texts": []}
+            record["llm_error"] = str(error)
+    else:
+        task = asked_task(case) if mode == "gate" else None
+        if task is not None:
+            question = str(task["question"].get("question") or "")
+            choices = [str(choice) for choice in task["question"].get("choices") or []]
+            answer = await ask_gate(
+                client, answer_last(question, choices), case["user"], "answer"
+            )
+            record["answer_ms"] = answer.ms
+            if isinstance(answer, Sorted):
+                record["answer"] = answer.answer
+                record["answer_confidence"] = answer.answer_confidence
+                if (
+                    answer.answer in ("answer", "ask")
+                    and answer.answer_confidence >= answer_threshold
+                ):
+                    path = answer.answer
+                elif (
+                    answer.answer == "answer"
+                    and answer.answer_confidence >= DecisionConfig().answer_check_low
+                ):
+                    verdict = await check_answer(model, question, choices, case["user"])
+                    record["answer_check"] = verdict
+                    if verdict in ("answer", "ask"):
+                        path = verdict
+            else:
+                record["answer_failure"] = answer.reason
+        record["path"] = path
+        if path == "answer":
+            assert task is not None
+            calls, final, texts, raw = answer_turn(case, task)
+        elif path == "ask":
+            assert task is not None
+            try:
+                calls, final, texts, raw = await explain_turn(model, case, task)
+            except APIError as error:
+                calls, final, texts, raw = [], "", [], {"final": "", "texts": []}
+                record["llm_error"] = str(error)
+        else:
+            if mode == "gate":
+                result = await ask_gate(client, agent_last(case), case["user"], "plain")
+                decision = decide(
+                    result,
+                    threshold,
+                    answering=answering(case),
+                )
+                record["route"] = decision
+                record["gate_ms"] = result.ms
+                if isinstance(result, Sorted):
+                    record["route_answer"] = result.route
+                    record["route_confidence"] = result.route_confidence
+                else:
+                    record["gate_failure"] = result.reason
+            if decision == "work":
+                calls, final, texts, raw = gate_turn(case)
+            else:
+                try:
+                    calls, final, texts, raw = await model_turn(
+                        model, tools, instructions, case, complete=complete
+                    )
+                except APIError as error:
+                    calls, final, texts, raw = [], "", [], {"final": "", "texts": []}
+                    record["llm_error"] = str(error)
+    record["retries"] = raw.get("retries", 0)
+    record["plain_errors"] = raw.get("plain_errors", 0)
     unguarded = score(case, calls, raw["final"], raw["texts"])
     record.update(
         calls=calls,
@@ -758,7 +1080,6 @@ async def run_case(
         score=score(case, calls, final, texts),
         raw={
             "pseudo_call": unguarded["pseudo_call"],
-            "false_claim": unguarded["false_claim"],
         },
     )
     return record
@@ -771,9 +1092,16 @@ async def run(args: argparse.Namespace) -> int:
         if args.threshold is not None
         else DecisionConfig().route_threshold
     )
+    answer_threshold = (
+        args.answer_threshold
+        if args.answer_threshold is not None
+        else DecisionConfig().answer_threshold
+    )
     loader = InstructionLoader(INSTRUCTIONS)
     instructions = loader.load()
-    model = make_llm(Settings(llm_url=BASE_URL))
+    settings = Settings(llm_url=BASE_URL)
+    model = make_llm(settings)
+    complete = make_complete(settings)
     records: list[dict[str, Any]] = []
     with tempfile.TemporaryDirectory() as state:
         events = JsonlLog(Path(state) / "events.jsonl", session="bench")
@@ -790,21 +1118,24 @@ async def run(args: argparse.Namespace) -> int:
         tools = list(agent.tools)
         text = agent.instructions if isinstance(agent.instructions, str) else ""
         async with httpx.AsyncClient(base_url=URL, timeout=5) as client:
-            for case in cases:
+            for case in [case for case in cases for _ in range(args.repeat)]:
                 record = await run_case(
                     case,
                     mode=args.mode,
                     model=model,
+                    complete=complete,
                     tools=tools,
                     instructions=text,
                     client=client,
                     threshold=threshold,
+                    answer_threshold=answer_threshold,
                 )
                 records.append(record)
                 status = "PASS" if record["score"]["pass"] else "FAIL"
                 names = [call["name"] for call in record["calls"]]
                 print(
                     f"{status} {case['id']} {case['cat']} route={record['route']} "
+                    f"path={record.get('path')} "
                     f"calls={names} final={(record['final'] or '')[:70]!r}",
                     flush=True,
                 )
@@ -815,12 +1146,18 @@ async def run(args: argparse.Namespace) -> int:
         "mode": args.mode,
         "date": date.today().isoformat(),
         "threshold": threshold,
+        "answer_threshold": answer_threshold,
         "summary": found,
         "records": records,
     }
     path = write_json(f"agent_ru_{args.mode}", report)
     print(f"written {path}", flush=True)
-    if args.mode == "gate" and (not found["s1"] or not found["s4"]):
+    if args.mode == "gate" and (
+        not found["s1"]
+        or not found["s4"]
+        or found["answers_without_gate"] != 0
+        or found["delegates_while_waiting"] != 0
+    ):
         return 1
     return 0
 
@@ -832,6 +1169,8 @@ def main() -> int:
     parser.add_argument("--mode", choices=("model", "gate"), default="gate")
     parser.add_argument("--only", default="")
     parser.add_argument("--threshold", type=float, default=None)
+    parser.add_argument("--answer-threshold", type=float, default=None)
+    parser.add_argument("--repeat", type=int, default=1)
     args = parser.parse_args()
     return asyncio.run(run(args))
 

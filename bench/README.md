@@ -23,8 +23,8 @@ Scripts:
   (`scripts/up.sh decision`): the forms `--form kind|read|stream|danger|route|all`
   (`all` by default), one warm-up call per form and `--rounds` (3) rounds;
   `--load` — the same while the main model generates in the background
-  (`scripts/up.sh llm`, `--llm-url`). The texts of the questions `kind`, `read`
-  and `stream` come from `DecisionConfig().sorter_prompt()` through
+  (`scripts/up.sh llm`, `--llm-url`). The texts of the questions `kind`, `read`,
+  `stream`, `route` and `answer` come from `DecisionConfig().sorter_prompt()` through
   `sorter_body`, so the bench measures exactly what the agent sends; only the
   `danger` form lives in the corpus. The state is `sorter_state(agent_last,
   phrase)`. Form `kind` takes every case with `expect` and its `agent_last`:
@@ -32,16 +32,15 @@ Scripts:
   label; a `noise` answer the agent's rule `verdict.drop` keeps (while
   speaking: a keep word, more than four words, a lowercase first letter) is
   scored `reply`, the raw answer stays in `move` (VOCA-62). Form `read` takes
-  the cases with `read` (the right answers) and asks `kind` and `read`; a
-  `read` answer to an explicit request to delegate (`explicit.request`) is
-  scored `other`, as the agent does not ask `read` then (VOCA-62); the summary counts `false read` (`read` picked where it is
+  the cases with `read` (the right answers) and asks `kind`, `read` and
+  `route`, as the agent does; a `read` answer with `route` `work` at or above
+  `[decision].route_threshold` is scored `other`, as the agent delegates the
+  reply then instead of opening the stream (VOCA-75); the summary counts `false read` (`read` picked where it is
   not right). Form `stream` takes the cases with `stream` and the cases with
   one request and `expect`; `agent_last` is the read template of
   `approval_stream.reading_text` from the request's `task`, `description` and
-  level; the model's answer first passes the agent's guard
-  (`approval_stream.guard`: exit and next words in phrases of up to three
-  words, questions, deny markers; it may give
-  `unclear`), and the result is scored; the right answers are `stream` (where
+  level; the move is scored as the decision model gave it, as the agent takes
+  it (VOCA-75: no word lists); the right answers are `stream` (where
   `unclear` is allowed; `d073`–`d078`, `d127`, `d133`–`d136` are relabelled for
   the stream, see their `note`), or by `expect`: `approve` →
   `approve`, `deny` → `deny`, `ask` → `ask`, `repeat`, `other` → `other`,
@@ -59,14 +58,34 @@ Scripts:
   `.local/bench/decision/decision.json` and `decision-load.json`. Form
   `route` (VOCA-68) takes the cases with `route` (`d170`–`d244`, the replies
   of `corpus/agent_ru.json` without the event scenarios: `work` for `work` and
-  `x1`, `talk` for `chat`, `work` or `quick` for `e9`, `quick` for the rest)
-  and asks `kind` and `route` as the agent does; `kind` and `read` are asked
-  without `route`, the earlier form. It prints for each threshold of
+  `x1`, `talk` for `chat`, `work` or `quick` for `e9`, `quick` for the rest;
+  `steer` is also right for `l1`–`l9` and `x2`, VOCA-75)
+  and `d245`–`d252` (VOCA-75: explicit requests to Hermes, `work` without a
+  running task, `quick` with one) and asks `kind` and `route` as the agent
+  does; `kind` is asked without `route`. It prints for each threshold of
   `THRESHOLDS` the share of `work` cases answered `work` at or above it and the
   share of the others (false), the chosen threshold — the lowest with at most
   5 % false (`route_threshold`, then written to `[decision].route_threshold`)
   — and the p95 of the same cases with and without `route`, sent in turn
-  (`p95_with`, `p95_without`, `delta_p95`).
+  (`p95_with`, `p95_without`, `delta_p95`). Form `answer` (VOCA-75, VOCA-76)
+  takes the cases with `answer` (`d253`–`d281`: replies to a Hermes question,
+  labelled `answer`, `ask` or `other`; the case's question and its `choices`
+  become `agent_last` through `route.answer_last`, as in the agent) and asks
+  only `answer`, as the agent does for every reply while a task waits for an
+  answer; it prints for each threshold of `THRESHOLDS` the share of `answer`
+  cases answered `answer` at or above it, the share and the number of the
+  others answered `answer` at or above it (false: any case without `answer`
+  in its labels), and the chosen threshold — the lowest with no false answer (`answer_threshold`,
+  then written to `[decision].answer_threshold`). With `--check` the answer
+  form also runs the agent's second stage (VOCA-76: `route.answer_check_prompt`
+  through the production main model at `--llm-url`, temperature 0, 8 s) on
+  every case whose gate answer is `answer` in
+  [`answer_check_low`, `answer_threshold`) and, as a stress check, on every
+  `ask`/`other` case; it prints a `CHECK` line per case and, for the tuned
+  cases and the held-out set (`note` with «отложенный набор») apart, the free
+  answers passed end to end, the false answers end to end and the stress
+  false answers; any false answer exits 1. In `agent_ru.py` the waiting branch
+  runs the same check for an `answer` in that band.
 - `agent_ru.py` (VOCA-68) — the agent on the S1 criteria against the main
   model (`make_llm(Settings(llm_url=…))`, the production request) with the
   prompt of `instructions.example/`, the `VocaAgent` tools with the own tools
@@ -74,31 +93,68 @@ Scripts:
   answers and task state come from `Mocks`. The running tasks of the corpus carry `steps` and `elapsed_s`;
   `Mocks` builds `now` and the `task_status` answer through
   `voca.delegation.sse`. The `waiting_answer` tasks of the corpus carry
-  `question`; `Mocks` answers `steer_task` for them with `answered` and shows
-  the question in `list_tasks`, `task_status` and `list_notifications`. The corpus
-  `corpus/agent_ru.json` is the scenario set of the Nemotron tools bench with
-  VOCA names (81 scenarios). `--mode model` runs every scenario through the
-  main model (up to six calls, `forcing` as in `llm_node`); `--mode gate` (the
+  `question`; `Mocks` refuses `steer_task` aimed at them (by `id`, or without
+  `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни steer_task: скажи только, что агент сейчас повторит вопрос Hermes» and
+  shows the question in `list_tasks`, `task_status` and `list_notifications`.
+  The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
+  bench with VOCA names (100 scenarios). `--mode model` runs every scenario through the
+  main model (up to six calls); `--mode gate` (the
   default) first asks the decision model (`VOCA_DECISION__URL`) with the
   agent's body and gives a `work` decision (`route.decide`, threshold
   `[decision].route_threshold` or `--threshold`) to Hermes without the model,
-  with the pool's first phrase (`x1`: the failure phrase). Event scenarios
-  (`e1`, `e2`, `e4`, `e5`) are spoken as VOCA delivers them: a `delivery_`
-  pair, the events prompt, one call with `tool_choice="none"`; `e2` is a
+  with the pool's first phrase (`x1`: the failure phrase). In `gate` mode a
+  scenario whose task waits for an answer and whose history ends with that
+  task's question event and the agent's retelling (the question is the latest
+  utterance, as the agent requires) first asks the `answer` question
+  (VOCA-76; the Hermes question and its choices as `agent_last`, threshold
+  `[decision].answer_threshold` or `--answer-threshold`): `answer` is a
+  `steer_task` record by the gate and «Передал ответ.»; `ask` is the side call
+  of the main model with the agent's prompt (no tools) and the question
+  repeated; below the threshold or `other` the scenario goes on as before.
+  The record keeps `answer`, `answer_confidence`, `answer_ms` and `path`.
+  Event scenarios
+  (`e1`, `e2`, `e4`, `e5`, `e21`–`e24`) are spoken as VOCA delivers them: a `delivery_`
+  pair, the events prompt, one call with `tool_choice="none"`; they get the
+  result as the agent gives it, up to `EVENT_RESULT_LIMIT`; `e21`–`e24`
+  (VOCA-79) are real result shapes: a bare product, an answer whose key fact
+  lies past 300 characters, a markdown digest with a «Готово —» preamble and a
+  `MEDIA:` path, a short result with several facts; `e2` is a
   question event, spoken with the question prompt through `notification_view`,
   without a `delivery_` pair. The model's speech is scored after the guards
   of `llm_node`: text calls are run (`by: "text"`) and cut, at most 4 calls
-  a turn, claims cut by the results of the turn; the raw `pseudo_call` and
-  `false_claim` are written to `raw`. `--only` takes
+  a turn, task ids `call_…` cut (`speech/ids.py`); event scenarios get the
+  same id cut; the raw `pseudo_call` is written to `raw`. Every main-model request goes with the production connection options (`LLM_CONN_OPTIONS` of `app/wiring.py`: one retry, 5 s); a streamed model step with neither text nor a call is asked once more by the non-streamed request of `llm_node` (`make_complete`, VOCA-78), whose text goes through the same guards; the agent's phrase after a second empty step is not added, so the step stays an empty final; a failed non-streamed request counts as an empty answer, as in `llm_node` (the calls made before it are kept, `plain_errors` in the record); a streamed main-model error after the retry is an empty final with `llm_error` in the record. `--only` takes
   ids or categories separated by commas. The summary: `launched` (the share of
   `work` and `x1` with `delegate` called by the gate or the model),
-  `false_claims`, `false_delegations` (the share of the others with a
+  `false_claims` (VOCA-75: a sentence that claims a task given, a memory
+  change, a search or another action, without a successful result of a
+  confirming tool in the turn: `delegate` or `steer_task` for a task, except
+  «Hermes/агент передал…»; `memory_write` for «запомнил», «записал»,
+  «сохранил», «забыл», «удалил», and `memory_write` or `memory_read` for a
+  participle with «памят», both except a sentence naming Hermes or the agent;
+  `web_search` for «нашёл в интернете»; any successful call for the rest; a
+  call fails when its answer has `error` and is not a task view with
+  `status`),
+  `false_delegations` (the share of the others with a
   `delegate` they do not expect), the pass rate per category, `own`,
-  `pseudo_calls`, `raw_pseudo_calls`, `raw_false_claims`, `s4`, `gate_p95_ms`;
-  `e2`, `e3`, `e8` (`s3`) are the S3 acceptance and are counted apart from
+  `pseudo_calls`, `raw_pseudo_calls`, `s4`, `gate_p95_ms` (the route and `answer` questions),
+  `ends` (VOCA-74: the share of the model's non-empty answers, gate phrases
+  aside, where every non-empty line ends with `.`, `?`, `!` or `…`, closing
+  quotes and brackets allowed after the mark; not part of `pass`, S1 or S4),
+  `openers` (answers starting with «Кстати»; nothing is cut, the metric
+  measures the prompt; not part of `pass`, S1 or S4),
+  `facts` (VOCA-79: over the scenarios with a `facts` list — `e1`, `e21`–`e24` —
+  the share of answers that match every pattern of the list; part of `pass`,
+  not of S1 or S4);
+  `answers_without_gate` (VOCA-76: over every record, `s3` included, the model's
+  `steer_task` calls refused for a waiting task or answering Hermes; the hard
+  threshold is 0), `delegates_while_waiting` (records whose case has a
+  `waiting_answer` task where the model called `delegate`; the hard threshold
+  is 0); `empty_finals` (per scenario, the turns with an empty final answer; `--repeat N` runs each selected scenario N times); `retries` (the repeated empty model steps); `llm_errors` (records whose streamed model call failed after the retry); `plain_errors` (the failed non-streamed retries); `e2`, `e3`, `e8`, `e10`–`e20` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes; `e15`–`e17` are unrelated requests after the explanation of a waiting question, `e18`–`e20` the same requests without a question, as a control) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
-  `.local/bench/llm/agent_ru_<mode>.json`; in `gate` mode exits 1 when S1 or
-  S4 is not met (S1: `launched` ≥ 95 %, no false claim, at most 5 % false
+  `.local/bench/llm/agent_ru_<mode>.json` (with `answer_threshold`); in `gate`
+  mode exits 1 when S1 or S4 is not met or `answers_without_gate` or
+  `delegates_while_waiting` is not 0 (S1: `launched` ≥ 95 %, no false claim, at most 5 % false
   delegations; S4: `own` ≥ 90 %, no spoken text call, no false claim). The report is `report_agent_ru.md`.
 - `llm_ru_tools.py` (VOCA-4) — G3: `dialogs`, `delegate`, `all` (the default),
   `dialogs-thinking` (the twenty dialogs with thinking on, VOCA-7),
@@ -124,8 +180,7 @@ Scripts:
   `denied` fact (`c14`, `c16`: the claim is then true); a task id read aloud
   (`call_…`) fails every `none` case. The tools and instructions come from
   `VocaAgent` with `instructions.example`, the model from the agent's
-  `make_llm`; `tools` applies the agent's forcing of an explicit request
-  (`voca.conversation.agent.forcing`, no running task) before the call; the
+  `make_llm`; `tools` calls the model with every tool, no forcing; the
   result goes to `tools.json`.
 - `llm_speed.py` (VOCA-4) — G4: `turns`, `points`, `all` (the default);
   `--thinking` (VOCA-7) sends the thinking kwargs with `max_tokens` 1024,

@@ -8,8 +8,6 @@ from voca.conversation.approval_stream import (
     Waiting,
     ask_prompt,
     confirm_text,
-    exit_asked,
-    guard,
     notice_text,
     reading_text,
     step,
@@ -33,13 +31,9 @@ def run(
     read: bool = True,
     heard: bool = True,
     stream: Stream | None = None,
-    text: str | None = None,
 ) -> str:
-    if text is None:
-        text = "Нет." if move == "deny" else "Да."
     return step(
         stream or fresh(),
-        text,
         move,
         confidence,
         danger,
@@ -64,13 +58,6 @@ def test_reading_text() -> None:
         "рекурсивное удаление. Разрешить?"
     )
     assert confirm_text(WAITING) == "Точно разрешить: рекурсивное удаление?"
-
-
-def test_exit_words() -> None:
-    assert exit_asked("давай потом")
-    assert exit_asked("Вернёмся к разговору")
-    assert not exit_asked("да")
-    assert not exit_asked("Подтверждаю, и скажи потом, сколько времени.")
 
 
 def test_ask_prompt() -> None:
@@ -131,35 +118,3 @@ def test_thresholds(danger: Danger, below: float, at: float) -> None:
     assert run("approve", below, danger, stream=confirmed) == "unclear"
     assert run("approve", at, danger, stream=confirmed) == "approve"
     assert RULES.of(danger) == at
-
-
-@pytest.mark.parametrize(
-    ("text", "move", "expected"),
-    [
-        ("Хватит.", "deny", "exit"),
-        ("Давай вернёмся.", "approve", "exit"),
-        ("Это опасно?", "deny", "ask"),
-        ("Безопасно ли это", "approve", "ask"),
-        ("Ну, наверное.", "deny", "unclear"),
-        ("Нет, не надо.", "deny", "deny"),
-        ("Стоп, стоп.", "deny", "deny"),
-        ("Отклоняю.", "deny", "deny"),
-        ("Да, не трогай.", "approve", "unclear"),
-        ("Да, давай.", "approve", "approve"),
-        ("А что он запустит?", "ask", "ask"),
-        ("Дальше.", "next", "next"),
-        ("Подтверждаю, и скажи потом, сколько времени.", "approve", "approve"),
-        ("Следующий.", "approve", "next"),
-        ("Пропусти этот.", "deny", "next"),
-        ("Давай следующая", "other", "next"),
-    ],
-)
-def test_guard(text: str, move: Move, expected: str) -> None:
-    assert guard(text, move) == expected
-
-
-def test_step_applies_guard() -> None:
-    assert run("deny", text="Пропусти этот.") == "skip"
-    assert run("approve", text="Это опасно?") == "ask"
-    assert run("approve", text="Хватит.") == "exit"
-    assert run("approve", 0.9, text="Да, не надо.") == "unclear"

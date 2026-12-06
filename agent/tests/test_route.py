@@ -1,14 +1,21 @@
+import json
 from collections.abc import Sequence
 
 from voca.conversation.route import (
+    ANSWER_CHECK_PROMPT,
     FAILED_PHRASE,
     FILLERS,
     PAIRS,
     PHRASES,
-    answer_choice,
+    QUESTION_ASK_PROMPT,
+    answer_check_prompt,
+    answer_last,
     decide,
     pick,
     pick_fresh,
+    question_again,
+    question_ask_prompt,
+    read_check,
     task_input,
 )
 from voca.conversation.verdict import DecisionFailure, Sorted
@@ -18,42 +25,39 @@ TEXT = "Разбери последние коммиты voca и напиши, �
 
 
 def test_decide_work_above_threshold() -> None:
-    assert decide(WORK, 0.6, TEXT, running=False) == "work"
-    assert decide(WORK, 0.8, TEXT, running=True) == "work"
+    assert decide(WORK, 0.6) == "work"
+    assert decide(WORK, 0.8) == "work"
 
 
 def test_decide_below_threshold_none() -> None:
-    assert decide(WORK, 0.85, TEXT, running=False) is None
+    assert decide(WORK, 0.85) is None
     quick = Sorted("reply", 0.9, 30, route="quick", route_confidence=0.99)
-    assert decide(quick, 0.6, TEXT, running=False) is None
+    assert decide(quick, 0.6) is None
     unasked = Sorted("reply", 0.9, 30)
-    assert decide(unasked, 0.6, TEXT, running=False) is None
+    assert decide(unasked, 0.6) is None
 
 
 def test_decide_failure_none() -> None:
-    assert decide(DecisionFailure("timeout", 300), 0.6, TEXT, running=False) is None
-    assert decide(None, 0.6, TEXT, running=False) is None
+    assert decide(DecisionFailure("timeout", 300), 0.6) is None
+    assert decide(None, 0.6) is None
 
 
-def test_decide_more_word_while_running_is_steer() -> None:
-    text = "А ещё пусть потом прогонит линтер."
-    assert decide(WORK, 0.6, text, running=True) == "steer"
-    assert decide(WORK, 0.6, "Пусть тоже проверит тесты.", running=True) == "steer"
+def test_decide_steer_is_none() -> None:
+    steer = Sorted("reply", 0.9, 30, route="steer", route_confidence=0.9)
+    assert decide(steer, 0.6) is None
+    assert decide(steer, 0.6, answering=True) is None
 
 
-def test_decide_more_word_without_running_is_work() -> None:
-    text = "А ещё пусть потом прогонит линтер."
-    assert decide(WORK, 0.6, text, running=False) == "work"
+def test_decide_work_while_running_is_work() -> None:
+    assert decide(WORK, 0.6) == "work"
 
 
 def test_decide_work_while_answering_is_steer() -> None:
-    text = "Перепиши его под новый код."
-    assert decide(WORK, 0.6, text, running=False, answering=True) == "steer"
+    assert decide(WORK, 0.6, answering=True) == "steer"
 
 
 def test_decide_answering_below_threshold_none() -> None:
-    text = "Перепиши его под новый код."
-    assert decide(WORK, 0.85, text, running=False, answering=True) is None
+    assert decide(WORK, 0.85, answering=True) is None
 
 
 def test_task_input_sections_and_pair_limit() -> None:
@@ -103,32 +107,68 @@ def test_pick_never_repeats_last() -> None:
     assert FAILED_PHRASE not in PHRASES
 
 
-CHOICES = ["удалить (Recommended)", "переписать"]
+def test_answer_check_prompt() -> None:
+    prompt = answer_check_prompt("Какой порт взять?", ["8080", "3000"])
+    head, data = prompt.split("\n", 1)
+    assert head == ANSWER_CHECK_PROMPT
+    assert json.loads(data) == {
+        "вопрос": "Какой порт взять?",
+        "варианты": ["8080", "3000"],
+    }
 
 
-def test_answer_choice_matches_word_forms() -> None:
-    assert answer_choice("Удали", CHOICES) == "удалить (Recommended)"
-    assert answer_choice("перепиши.", CHOICES) == "переписать"
-    assert answer_choice("Давай, перепиши его", CHOICES) == "переписать"
-    assert answer_choice("Синий?", ["Синий", "Красный"]) == "Синий"
+def test_read_check() -> None:
+    assert read_check('{"choice": "answer"}') == "answer"
+    assert read_check(' {"choice": "ask"}\n') == "ask"
+    assert read_check('{"choice": "other"}') == "other"
+    assert read_check('{"choice": "maybe"}') is None
+    assert read_check('```json\n{"choice": "answer"}\n```') is None
+    assert read_check("answer") is None
+    assert read_check('["answer"]') is None
+    assert read_check('{"choice": "answer", "why": "x"}') is None
 
 
-def test_answer_choice_no_match() -> None:
-    assert answer_choice("как дела", CHOICES) is None
-    assert answer_choice("уд", CHOICES) is None
-    assert answer_choice("Удали его, а потом прогони тесты", CHOICES) is None
-    assert answer_choice("Удали", []) is None
-    assert answer_choice("Что значит переписать?", CHOICES) is None
-    assert answer_choice("Почему удалить?", CHOICES) is None
-    assert answer_choice("А удалить можно", CHOICES) is None
+def test_answer_last() -> None:
+    assert (
+        answer_last("Какой цвет выбрать?", ["красный", "синий"])
+        == "Какой цвет выбрать? Варианты: красный, синий."
+    )
+    assert answer_last("Как назвать файл?", []) == "Как назвать файл?"
 
 
-def test_answer_choice_ambiguous() -> None:
-    assert answer_choice("удали", ["удалить", "удалить всё"]) is None
+def test_question_again() -> None:
+    assert (
+        question_again("Какой цвет выбрать?", ["красный", "синий"])
+        == "Hermes спрашивает: Какой цвет выбрать? Варианты: красный, синий."
+    )
+    assert question_again("Как назвать файл?", []) == (
+        "Hermes спрашивает: Как назвать файл?"
+    )
+
+
+def test_question_ask_prompt() -> None:
+    prompt = question_ask_prompt(
+        "Выбери цвет", "Какой цвет выбрать?", ["красный", "синий"]
+    )
+    head, data = prompt.split("\n", 1)
+    assert head == QUESTION_ASK_PROMPT
+    assert json.loads(data) == {
+        "поручение": "Выбери цвет",
+        "вопрос": "Какой цвет выбрать?",
+        "варианты": ["красный", "синий"],
+    }
+    assert "Какой цвет выбрать?" in data
 
 
 def test_fillers_pools() -> None:
-    assert set(FILLERS) == {"time", "weather", "search", "mypi"}
+    assert set(FILLERS) == {
+        "time",
+        "weather",
+        "search",
+        "mypi",
+        "memory",
+        "memory_write",
+    }
     for pool in FILLERS.values():
         assert len(set(pool)) >= 6
         for phrase in pool:
