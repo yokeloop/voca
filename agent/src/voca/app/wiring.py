@@ -150,6 +150,7 @@ def make_stt(settings: Settings, vad: vad.VAD) -> stt.StreamAdapter:
 
 
 LLM_CONN_OPTIONS = APIConnectOptions(max_retry=1, timeout=5.0)
+PLAIN_READ_TIMEOUT = 20.0
 
 
 def llm_extra_body(settings: Settings) -> dict[str, Any]:
@@ -178,7 +179,7 @@ class Completion:
             base_url=settings.llm_url,
             api_key="none",
             max_retries=LLM_CONN_OPTIONS.max_retry,
-            timeout=LLM_CONN_OPTIONS.timeout,
+            timeout=httpx.Timeout(LLM_CONN_OPTIONS.timeout, read=PLAIN_READ_TIMEOUT),
         )
         self.model = settings.llm_profile
         self.extra_body = llm_extra_body(settings)

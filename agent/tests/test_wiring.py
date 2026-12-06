@@ -9,6 +9,7 @@ from contextlib import closing
 from pathlib import Path
 from typing import Any
 
+import httpx
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
@@ -19,6 +20,7 @@ from livekit.plugins import silero
 from voca.app.wiring import (
     LLM_CONN_OPTIONS,
     MAX_UNRECOVERABLE_ERRORS,
+    PLAIN_READ_TIMEOUT,
     TTS_TEXT_TRANSFORMS,
     build_session,
     check_context,
@@ -481,3 +483,10 @@ def test_make_complete_closes_client() -> None:
     assert not completion.client.is_closed()
     asyncio.run(completion.aclose())
     assert completion.client.is_closed()
+
+
+def test_make_complete_timeout() -> None:
+    timeout = make_complete(Settings()).client.timeout
+    assert isinstance(timeout, httpx.Timeout)
+    assert timeout.connect == LLM_CONN_OPTIONS.timeout
+    assert timeout.read == PLAIN_READ_TIMEOUT == 20.0
