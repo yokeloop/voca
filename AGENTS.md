@@ -200,7 +200,12 @@ a section) are no longer read.
   the question by a side call; below it the turn is ordinary),
   `answer_check_low` (0.3, at most `answer_threshold`: from it up to the
   threshold an `answer` answer is checked by a side call of the main model,
-  whose JSON choice decides); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
+  whose JSON choice decides); `sorter_call_instructions` and
+  `sorter_call_criteria` (exactly `call`, `other`: asked together with `kind`
+  and `route` only when the caller requests it, `call=True`; the agent's names
+  come in the state line «имя агента»; VOCA-82 measures it on the text corpus,
+  the threshold `call_threshold` is proposed in `bench/report_decision.md`);
+  `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
   0.59: the confidence of an `approve` or `deny` answer in the stream needed
   to act on a request of that danger level);
   `sorter_timeout_s` (0.3); `sorter_keep_words` (single words; a reply with
