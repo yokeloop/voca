@@ -12,7 +12,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from livekit.agents import llm
+from livekit.agents import APIError, llm
 from livekit.plugins import openai
 from llm_common import BASE_URL, run_chat, write_json
 from llm_ru_tools import cyrillic, history_items
@@ -44,10 +44,12 @@ from voca.conversation.route import (
     PHRASES,
     QUESTION_UNKNOWN,
     Decision,
+    answer_check_prompt,
     answer_last,
     decide,
     question_again,
     question_ask_prompt,
+    read_check,
 )
 from voca.conversation.verdict import (
     Ask,
@@ -63,6 +65,7 @@ from voca.delegation.ports import Step
 from voca.delegation.sse import now_of, step_view
 from voca.speech.calls import finish_calls, scan_calls
 from voca.speech.ids import cut_ids, finish_ids
+from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
 from voca.tools.build import own_tools
 from voca.tools.clock import ZONE_UNKNOWN, time_view
@@ -77,6 +80,7 @@ INSTRUCTIONS = Path(__file__).resolve().parents[1] / "instructions.example"
 URL = os.environ.get("VOCA_DECISION__URL", "http://127.0.0.1:8086")
 PATH = "/v1/systemone"
 MAX_STEPS = 6
+CHECK_TIMEOUT_S = 8.0
 TOOL_NAMES = frozenset(
     {
         "delegate",
@@ -587,6 +591,14 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             "share": ok / len(spoken) if spoken else 1.0,
         },
         "openers": sum(record["score"]["opener"] for record in counted),
+        "delegates_while_waiting": sum(
+            record.get("waiting", False)
+            and any(
+                call["name"] == "delegate" and call["by"] != "gate"
+                for call in record["calls"]
+            )
+            for record in records
+        ),
         "answers_without_gate": sum(
             unguarded_answer(call) for record in records for call in record["calls"]
         ),
@@ -842,6 +854,27 @@ def answer_turn(
     return [call], final, [], {"final": final, "texts": []}
 
 
+async def check_answer(
+    model: openai.LLM, question: str, choices: list[str], phrase: str
+) -> str:
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(role="system", content=answer_check_prompt(question, choices))
+    ctx.add_message(role="user", content=phrase)
+    parts: list[str] = []
+    try:
+        async with asyncio.timeout(CHECK_TIMEOUT_S):
+            async with model.chat(
+                chat_ctx=ctx, extra_kwargs={"temperature": 0}
+            ) as stream:
+                async for chunk in stream:
+                    if chunk.delta is not None and chunk.delta.content:
+                        parts.append(chunk.delta.content)
+    except (TimeoutError, APIError):
+        parts = []
+    found, rest, inside = scan("".join(parts), False)
+    return read_check(found if inside else found + rest) or "other"
+
+
 async def explain_turn(
     model: openai.LLM, case: dict[str, Any], task: dict[str, Any]
 ) -> tuple[list[dict[str, Any]], str, list[str], dict[str, Any]]:
@@ -882,6 +915,7 @@ async def run_case(
         "expect_calls": case["calls"],
         "allow": case["allow"],
         "route": None,
+        "waiting": answering(case),
     }
     decision: Decision | None = None
     path: str | None = None
@@ -904,6 +938,14 @@ async def run_case(
                     and answer.answer_confidence >= answer_threshold
                 ):
                     path = answer.answer
+                elif (
+                    answer.answer == "answer"
+                    and answer.answer_confidence >= DecisionConfig().answer_check_low
+                ):
+                    verdict = await check_answer(model, question, choices, case["user"])
+                    record["answer_check"] = verdict
+                    if verdict in ("answer", "ask"):
+                        path = verdict
             else:
                 record["answer_failure"] = answer.reason
         record["path"] = path
@@ -1011,7 +1053,10 @@ async def run(args: argparse.Namespace) -> int:
     path = write_json(f"agent_ru_{args.mode}", report)
     print(f"written {path}", flush=True)
     if args.mode == "gate" and (
-        not found["s1"] or not found["s4"] or found["answers_without_gate"] != 0
+        not found["s1"]
+        or not found["s4"]
+        or found["answers_without_gate"] != 0
+        or found["delegates_while_waiting"] != 0
     ):
         return 1
     return 0

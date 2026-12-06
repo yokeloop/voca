@@ -11,6 +11,7 @@ import httpx
 import pytest
 from livekit.agents import llm
 
+from tests.test_agent_approval import FakeLLM
 from voca.clientio.cards import CardState
 from voca.conversation.agent import VocaAgent
 from voca.conversation.instructions import InstructionLoader
@@ -333,6 +334,19 @@ def test_explain_prompt_clips_task(monkeypatch: pytest.MonkeyPatch) -> None:
     assert data["поручение"] == bench.clip("x" * 200, bench.APPROVAL_LIMIT)
 
 
+def test_delegates_while_waiting() -> None:
+    waiting = record("e14", ["delegate"])
+    waiting["waiting"] = True
+    gate = record("e3", [])
+    gate["waiting"] = True
+    gate["calls"] = [
+        bench.call_record("delegate", json.dumps({"task": "x"}), {}, by="gate")
+    ]
+    plain = record("d1", ["delegate"])
+    found = bench.summary([waiting, gate, plain])
+    assert found["delegates_while_waiting"] == 1
+
+
 def test_answers_without_gate() -> None:
     refused = record("e3", [])
     refused["calls"] = [
@@ -539,3 +553,13 @@ def test_task_keys_not_counted_in_russian_share() -> None:
     assert (
         bench.score(case, [call], "There are 3 tasks: VOCA-56.", [])["russian"] is False
     )
+
+
+def test_check_answer_reads_json() -> None:
+    assert (
+        asyncio.run(bench.check_answer(FakeLLM('{"choice": "answer"}'), "Q?", [], "x"))
+        == "answer"
+    )
+    assert asyncio.run(bench.check_answer(FakeLLM("Ответ."), "Q?", [], "x")) == "other"
+    failing = FakeLLM(error=TimeoutError())
+    assert asyncio.run(bench.check_answer(failing, "Q?", [], "x")) == "other"

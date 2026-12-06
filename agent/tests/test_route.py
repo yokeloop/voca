@@ -2,17 +2,20 @@ import json
 from collections.abc import Sequence
 
 from voca.conversation.route import (
+    ANSWER_CHECK_PROMPT,
     FAILED_PHRASE,
     FILLERS,
     PAIRS,
     PHRASES,
     QUESTION_ASK_PROMPT,
+    answer_check_prompt,
     answer_last,
     decide,
     pick,
     pick_fresh,
     question_again,
     question_ask_prompt,
+    read_check,
     task_input,
 )
 from voca.conversation.verdict import DecisionFailure, Sorted
@@ -102,6 +105,27 @@ def test_pick_never_repeats_last() -> None:
         assert last != PHRASES[2]
         assert last in PHRASES
     assert FAILED_PHRASE not in PHRASES
+
+
+def test_answer_check_prompt() -> None:
+    prompt = answer_check_prompt("Какой порт взять?", ["8080", "3000"])
+    head, data = prompt.split("\n", 1)
+    assert head == ANSWER_CHECK_PROMPT
+    assert json.loads(data) == {
+        "вопрос": "Какой порт взять?",
+        "варианты": ["8080", "3000"],
+    }
+
+
+def test_read_check() -> None:
+    assert read_check('{"choice": "answer"}') == "answer"
+    assert read_check(' {"choice": "ask"}\n') == "ask"
+    assert read_check('{"choice": "other"}') == "other"
+    assert read_check('{"choice": "maybe"}') is None
+    assert read_check('```json\n{"choice": "answer"}\n```') is None
+    assert read_check("answer") is None
+    assert read_check('["answer"]') is None
+    assert read_check('{"choice": "answer", "why": "x"}') is None
 
 
 def test_answer_last() -> None:

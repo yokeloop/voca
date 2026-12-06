@@ -11,12 +11,15 @@ from pathlib import Path
 from typing import Any
 
 import httpx
+from livekit.agents import APIError, llm
 
-from voca.config import DecisionConfig
+from voca.app.wiring import make_llm
+from voca.config import DecisionConfig, Settings
 from voca.conversation.approval_stream import Waiting, reading_text
-from voca.conversation.route import answer_last
+from voca.conversation.route import answer_check_prompt, answer_last, read_check
 from voca.conversation.verdict import Ask, Sorted, drop, sorter_body, sorter_state
 from voca.delegation.danger import Danger
+from voca.speech.markup import scan
 
 ROOT = Path(__file__).resolve().parents[1]
 CORPUS = Path(__file__).resolve().parent / "corpus" / "decision.json"
@@ -512,6 +515,113 @@ def print_answer(form: dict[str, Any]) -> None:
     print(f"answer threshold chosen {form['threshold']}", flush=True)
 
 
+HELD_OUT = "отложенный набор"
+CHECK_TIMEOUT_S = 8.0
+
+
+def in_band(row: dict[str, Any], threshold: float, low: float) -> bool:
+    confidence: float = row.get("confidence", 0.0)
+    return row.get("picked") == "answer" and low <= confidence < threshold
+
+
+def check_final(
+    row: dict[str, Any], verdict: str | None, threshold: float, low: float
+) -> str:
+    picked = row.get("picked")
+    if picked in ("answer", "ask") and row.get("confidence", 0.0) >= threshold:
+        return str(picked)
+    if in_band(row, threshold, low) and verdict in ("answer", "ask"):
+        return str(verdict)
+    return "other"
+
+
+def check_table(rows: list[dict[str, Any]]) -> dict[str, dict[str, int]]:
+    table: dict[str, dict[str, int]] = {}
+    for name, held in (("tuned", False), ("heldout", True)):
+        part = [row for row in rows if row["held"] == held]
+        answers = [row for row in part if row["expect"] == ["answer"]]
+        others = [row for row in part if "answer" not in row["expect"]]
+        table[name] = {
+            "answered": sum(row["final"] == "answer" for row in answers),
+            "answers": len(answers),
+            "false": sum(row["final"] == "answer" for row in others),
+            "stress_false": sum(row["verdict"] == "answer" for row in others),
+        }
+    return table
+
+
+async def check_answer(model: llm.LLM, case: dict[str, Any]) -> tuple[str, int]:
+    ctx = llm.ChatContext.empty()
+    ctx.add_message(
+        role="system",
+        content=answer_check_prompt(case["agent_last"], case.get("choices", [])),
+    )
+    ctx.add_message(role="user", content=case["phrase"])
+    parts: list[str] = []
+    started = time.monotonic()
+    try:
+        async with asyncio.timeout(CHECK_TIMEOUT_S):
+            async with model.chat(
+                chat_ctx=ctx, extra_kwargs={"temperature": 0}
+            ) as stream:
+                async for chunk in stream:
+                    if chunk.delta is not None and chunk.delta.content:
+                        parts.append(chunk.delta.content)
+    except (TimeoutError, APIError):
+        parts = []
+    found, rest, inside = scan("".join(parts), False)
+    verdict = read_check(found if inside else found + rest) or "other"
+    return verdict, round((time.monotonic() - started) * 1000)
+
+
+async def answer_checks(
+    rows: list[dict[str, Any]], corpus: dict[str, Any], llm_url: str
+) -> dict[str, Any]:
+    threshold = DECISION.answer_threshold
+    low = DECISION.answer_check_low
+    cases = {case["id"]: case for case in corpus["cases"]}
+    model = make_llm(Settings(llm_url=f"{llm_url}/v1"))
+    checked: list[dict[str, Any]] = []
+    times: list[int] = []
+    for row in rows:
+        case = cases[row["id"]]
+        band = in_band(row, threshold, low)
+        verdict: str | None = None
+        if band or "answer" not in row["expect"]:
+            verdict, ms = await check_answer(model, case)
+            times.append(ms)
+        final = check_final(row, verdict, threshold, low)
+        held = HELD_OUT in case.get("note", "")
+        checked.append(
+            {
+                "id": row["id"],
+                "expect": row["expect"],
+                "picked": row.get("picked"),
+                "confidence": row.get("confidence"),
+                "band": band,
+                "verdict": verdict,
+                "final": final,
+                "held": held,
+            }
+        )
+        print(
+            f"CHECK {row['id']} expect={'/'.join(row['expect'])} "
+            f"gate={row.get('picked')} {round(row.get('confidence', 0.0), 3)} "
+            f"band={band} verdict={verdict} final={final}",
+            flush=True,
+        )
+    table = check_table(checked)
+    for name, entry in table.items():
+        print(
+            f"answer check {name}: answered {entry['answered']}/{entry['answers']} "
+            f"false {entry['false']} stress false {entry['stress_false']}",
+            flush=True,
+        )
+    p50 = round(statistics.median(times)) if times else 0
+    print(f"answer check p50 {p50} ms p95 {percentile(times, 0.95)} ms", flush=True)
+    return {"cases": checked, "table": table, "p50_ms": p50}
+
+
 async def llm_alive(client: httpx.AsyncClient, llm_url: str) -> bool:
     try:
         response = await client.get(f"{llm_url}/health", timeout=5)
@@ -580,6 +690,10 @@ async def run(args: argparse.Namespace) -> int:
                 answer["table"] = answer_table(answer["cases"])
                 answer["threshold"] = answer_threshold(answer["cases"])
                 print_answer(answer)
+                if args.check:
+                    answer["check"] = await answer_checks(
+                        answer["cases"], corpus, args.llm_url
+                    )
         finally:
             if load is not None:
                 stop.set()
@@ -603,6 +717,11 @@ async def run(args: argparse.Namespace) -> int:
     out.write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
+    checked = forms.get("answer", {}).get("check")
+    if checked is not None and any(
+        entry["false"] or entry["stress_false"] for entry in checked["table"].values()
+    ):
+        return 1
     return 0 if all(form["failures"] == 0 for form in forms.values()) else 1
 
 
@@ -619,6 +738,7 @@ def main() -> int:
     parser.add_argument("--timeout", type=float, default=1.5)
     parser.add_argument("--load", action="store_true")
     parser.add_argument("--llm-url", default=LLM_URL_DEFAULT)
+    parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     return asyncio.run(run(args))
 

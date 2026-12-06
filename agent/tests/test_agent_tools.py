@@ -527,6 +527,8 @@ def test_steer_task_refuses_question(tmp_path: Path) -> None:
         assert stand.backend.clarified == []
         assert stand.backend.steers == []
         assert "p1" not in stand.agent.replied_questions
+        assert "Hermes всё ещё ждёт ответа" in NOT_ANSWERABLE
+        assert "не вызывай ни delegate, ни steer_task" in NOT_ANSWERABLE
 
     asyncio.run(main())
 
