@@ -14,7 +14,7 @@ from collections.abc import (
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
 from livekit import rtc
 from livekit.agents import (
@@ -189,6 +189,8 @@ EVENT_SILENCE_S = 1.5
 ASK_TIMEOUT_S = 20.0
 CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
+Mode = Literal["off", "wait", "talk"]
+WAIT_TEXT = "Жду обращения."
 
 
 def asleep_text(word: str) -> str:
@@ -513,7 +515,12 @@ class VocaAgent(Agent):
         answer_check_low: float | None = None,
         tools: list[llm.Tool] | None = None,
         complete: Complete | None = None,
+        activation: bool = False,
         names: frozenset[str] = frozenset(),
+        call_threshold: float = 1.0,
+        stop_phrases: frozenset[tuple[str, ...]] = frozenset(),
+        idle_s: float = 30.0,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -600,6 +607,13 @@ class VocaAgent(Agent):
         self.on_archive: OnArchive | None = None
         self.route_said: str | None = None
         self.names = names
+        self.call_threshold = call_threshold
+        self.stop_phrases = stop_phrases
+        self.idle_s = idle_s
+        self.sleep = sleep
+        self.mode: Mode = "wait" if activation else "off"
+        self.idle_task: asyncio.Task[None] | None = None
+        self.waited: stt.SpeechEvent | None = None
 
     def set_present(self, present: bool) -> None:
         if present:
@@ -614,6 +628,39 @@ class VocaAgent(Agent):
         task = asyncio.create_task(coro)
         self.background.add(task)
         task.add_done_callback(self._finished)
+
+    def _set_mode(self, to: Mode, by: str, **extra: object) -> None:
+        if to == self.mode:
+            return
+        self.log.write("mode", **{"from": self.mode, "to": to, "by": by, **extra})
+        self.mode = to
+        if self.idle_task is not None and self.idle_task is not asyncio.current_task():
+            self.idle_task.cancel()
+        self.idle_task = None
+        if to == "talk" and not self.stopped:
+            self.idle_task = asyncio.create_task(self._idle_watch())
+            self.background.add(self.idle_task)
+            self.idle_task.add_done_callback(self._finished)
+
+    async def _paused(self) -> bool:
+        return (
+            self.stream is not None
+            or self.user_speaking
+            or self.agent_state in BUSY
+            or await self._answering()
+            or bool(await self._requests())
+        )
+
+    async def _idle_watch(self) -> None:
+        while self.mode == "talk":
+            mark = self.activity
+            await self.sleep(self.idle_s)
+            if self.mode != "talk":
+                return
+            if await self._paused() or self.activity != mark:
+                continue
+            self._set_mode("wait", "idle")
+            return
 
     def _finished(self, task: asyncio.Task[Any]) -> None:
         self.background.discard(task)

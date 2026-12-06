@@ -66,6 +66,7 @@ def make_agent(
     sorter: FakeSorter | None = None,
     sorter_prompt: SorterPrompt | None = None,
     memory_path: Path | None = None,
+    **agent_kwargs: Any,
 ) -> tuple[VocaAgent, Path, Path, CardState]:
     directory = tmp_path / "instructions"
     shutil.copytree(EXAMPLE, directory)
@@ -88,6 +89,7 @@ def make_agent(
         sorter=sorter,
         sorter_prompt=sorter_prompt,
         memory_path=memory_path,
+        **agent_kwargs,
     )
     return agent, directory, events, cards
 
