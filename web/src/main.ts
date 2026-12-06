@@ -159,7 +159,9 @@ if (app) {
           return false;
         }
         setTimeout(() => {
-          leave().catch((error) => console.warn("leave", error));
+          if (live()) {
+            leave().catch((error) => console.warn("leave", error));
+          }
         }, LEAVE_DELAY_MS);
         return true;
       },
