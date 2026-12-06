@@ -23,11 +23,13 @@ from voca.config import DecisionConfig
 from voca.conversation import agent as agent_module
 from voca.conversation.agent import (
     EVENT_PROMPT,
+    EVENT_RESULT_LIMIT,
     EVENT_SILENCE_S,
     NOT_ANSWERABLE,
     QUESTION_MARK,
     QUESTION_PROMPT,
     SPEECH_LIMIT,
+    TOOL_RESULT_LIMIT,
     UNHEARD_RETRY_S,
     VocaAgent,
     clip,
@@ -37,6 +39,7 @@ from voca.conversation.agent import (
     question_prompt,
     records,
     result_outcome,
+    task_view,
 )
 from voca.conversation.compaction import Limits
 from voca.conversation.instructions import InstructionLoader
@@ -1444,6 +1447,26 @@ def test_clip() -> None:
     assert clip("раз\nдва\n\n  три") == "раз два три"
 
 
+def test_clip_short_preamble_keeps_words() -> None:
+    lines = "\n".join(f"- строка {n} без точки в конце" for n in range(100))
+    digest = f"Готово, вот сводка.\n{lines}"
+    cut = clip(digest, EVENT_RESULT_LIMIT, words=True)
+    assert EVENT_RESULT_LIMIT // 2 <= len(cut) <= EVENT_RESULT_LIMIT
+    assert " ".join(digest.split()).startswith(cut)
+    assert clip(digest, EVENT_RESULT_LIMIT) == "Готово, вот сводка."
+    task = finished("a", digest)
+    event = Event("a", EventKind.RESULT, "", EventState.ARRIVED, 0.0, 0.0, id=1)
+    for view in (
+        notification_view(event, task, 0.0, result_limit=EVENT_RESULT_LIMIT),
+        task_view(task, result_limit=EVENT_RESULT_LIMIT),
+    ):
+        assert view["result"] == cut
+    assert notification_view(event, task, 0.0)["result"] == "Готово, вот сводка."
+    text = " ".join(sentence(letter, 700) for letter in "абв")
+    kept = clip(text, EVENT_RESULT_LIMIT, words=True)
+    assert kept == " ".join(sentence(letter, 700) for letter in "аб")
+
+
 def test_delegate_speaks_task_text(tmp_path: Path) -> None:
     async def main() -> None:
         stand = Stand(tmp_path)
@@ -1636,7 +1659,7 @@ def test_event_record_uses_notification_view(tmp_path: Path) -> None:
         stand.open()
         await until(lambda: len(session.replies) == 1)
         (event,) = stand.repo.events.values()
-        view = notification_view(event, task, NOW)
+        view = notification_view(event, task, NOW, result_limit=EVENT_RESULT_LIMIT)
         assert view["kind"] == "result"
         assert isinstance(view["id"], str)
         assert session.replies[0][0] == events_prompt([view])
@@ -1645,6 +1668,48 @@ def test_event_record_uses_notification_view(tmp_path: Path) -> None:
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
+
+
+DIGEST = (
+    "Готово, вот сводка.\n\n## Итог\n"
+    + "- работа по задачам потока шла всю неделю без остановок и сбоев\n" * 5
+    + "- **99 коммитов** в main, последний — слияние VOCA-78\n"
+    + "- открыт один PR, он ждёт ручной проверки инженера\n" * 18
+)
+
+
+def test_event_reply_has_full_result(tmp_path: Path) -> None:
+    async def main(result: str) -> str:
+        stand = Stand(tmp_path / str(len(result)))
+        task = finished("a", result)
+        await stand.repo.save(task, NOW, arrival(task, NOW))
+        session = FakeSession()
+        stand.start(session)
+        stand.agent.enqueue(task)
+        stand.open()
+        await until(lambda: len(session.replies) == 1)
+        await stand.agent.stop_delegation()
+        body = session.replies[0][0].split("\n", 1)[1]
+        found: str = json.loads(body)["events"][0]["result"]
+        return found
+
+    assert " ".join(DIGEST.split()).index("99 коммитов") > TOOL_RESULT_LIMIT
+    assert 1200 < len(DIGEST) < 1400
+    assert asyncio.run(main(DIGEST)) == " ".join(DIGEST.split())
+    long = asyncio.run(main("слово " * 600))
+    assert TOOL_RESULT_LIMIT < len(long) <= EVENT_RESULT_LIMIT
+
+
+def test_tool_views_keep_tool_limit() -> None:
+    task = finished("a", "слово " * 3800)
+    event = Event("a", EventKind.RESULT, "", EventState.ARRIVED, 0.0, 0.0, id=1)
+    assert len(notification_view(event, task, 0.0)["result"]) <= TOOL_RESULT_LIMIT
+    assert len(task_view(task)["result"]) <= TOOL_RESULT_LIMIT
+    for view in (
+        notification_view(event, task, 0.0, result_limit=EVENT_RESULT_LIMIT),
+        task_view(task, result_limit=EVENT_RESULT_LIMIT),
+    ):
+        assert TOOL_RESULT_LIMIT < len(view["result"]) <= EVENT_RESULT_LIMIT
 
 
 def test_interrupted_reply_keeps_event_open(tmp_path: Path) -> None:
@@ -1699,6 +1764,13 @@ def test_events_prompt() -> None:
     prompt = events_prompt([{"id": "1"}])
     assert prompt.startswith(EVENT_PROMPT)
     assert prompt.endswith('{"events": [{"id": "1"}]}')
+
+
+def test_event_prompt_asks_for_substance() -> None:
+    assert "числа, имена, выводы" in EVENT_PROMPT
+    assert "как есть" in EVENT_PROMPT
+    assert "своими словами" not in EVENT_PROMPT
+    assert "не читай" not in EVENT_PROMPT
 
 
 APPROVAL = {

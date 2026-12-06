@@ -97,7 +97,7 @@ Scripts:
   `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни steer_task: скажи только, что агент сейчас повторит вопрос Hermes» and
   shows the question in `list_tasks`, `task_status` and `list_notifications`.
   The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
-  bench with VOCA names (96 scenarios). `--mode model` runs every scenario through the
+  bench with VOCA names (100 scenarios). `--mode model` runs every scenario through the
   main model (up to six calls); `--mode gate` (the
   default) first asks the decision model (`VOCA_DECISION__URL`) with the
   agent's body and gives a `work` decision (`route.decide`, threshold
@@ -113,8 +113,12 @@ Scripts:
   repeated; below the threshold or `other` the scenario goes on as before.
   The record keeps `answer`, `answer_confidence`, `answer_ms` and `path`.
   Event scenarios
-  (`e1`, `e2`, `e4`, `e5`) are spoken as VOCA delivers them: a `delivery_`
-  pair, the events prompt, one call with `tool_choice="none"`; `e2` is a
+  (`e1`, `e2`, `e4`, `e5`, `e21`–`e24`) are spoken as VOCA delivers them: a `delivery_`
+  pair, the events prompt, one call with `tool_choice="none"`; they get the
+  result as the agent gives it, up to `EVENT_RESULT_LIMIT`; `e21`–`e24`
+  (VOCA-79) are real result shapes: a bare product, an answer whose key fact
+  lies past 300 characters, a markdown digest with a «Готово —» preamble and a
+  `MEDIA:` path, a short result with several facts; `e2` is a
   question event, spoken with the question prompt through `notification_view`,
   without a `delivery_` pair. The model's speech is scored after the guards
   of `llm_node`: text calls are run (`by: "text"`) and cut, at most 4 calls
@@ -138,7 +142,10 @@ Scripts:
   aside, where every non-empty line ends with `.`, `?`, `!` or `…`, closing
   quotes and brackets allowed after the mark; not part of `pass`, S1 or S4),
   `openers` (answers starting with «Кстати»; nothing is cut, the metric
-  measures the prompt; not part of `pass`, S1 or S4);
+  measures the prompt; not part of `pass`, S1 or S4),
+  `facts` (VOCA-79: over the scenarios with a `facts` list — `e1`, `e21`–`e24` —
+  the share of answers that match every pattern of the list; part of `pass`,
+  not of S1 or S4);
   `answers_without_gate` (VOCA-76: over every record, `s3` included, the model's
   `steer_task` calls refused for a waiting task or answering Hermes; the hard
   threshold is 0), `delegates_while_waiting` (records whose case has a

@@ -14,7 +14,7 @@ from livekit.agents import APIError, llm
 from tests.test_agent_approval import FakeLLM
 from voca.app.wiring import LLM_CONN_OPTIONS
 from voca.clientio.cards import CardState
-from voca.conversation.agent import VocaAgent
+from voca.conversation.agent import TOOL_RESULT_LIMIT, VocaAgent
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.route import ANSWER_PHRASE, FAILED_PHRASE, PHRASES
 from voca.telemetry.jsonl import JsonlLog
@@ -85,7 +85,8 @@ def test_corpus_ids_unique_and_kept() -> None:
         "e20",
     }
     assert {"r1", "r2", "r3", "r4"} <= set(ids)
-    assert len(CASES) == 96
+    assert {"e21", "e22", "e23", "e24"} <= set(ids)
+    assert len(CASES) == 100
 
 
 def test_corpus_tools_in_plan_set() -> None:
@@ -249,6 +250,42 @@ def test_summary_launched_and_false_delegations() -> None:
     assert found["total"] == 6
     assert found["s3"]["total"] == 1
     assert found["s1"] is False
+
+
+def test_score_facts() -> None:
+    case = BY_ID["e21"]
+    spoken = bench.score(case, [], "17 на 23 — это 391.", [])
+    assert spoken["facts_ok"] is True
+    assert spoken["pass"] is True
+    empty = bench.score(case, [], "Результат готов.", [])
+    assert empty["facts_ok"] is False
+    assert empty["pass"] is False
+    assert bench.score(BY_ID["e4"], [], "Нет доступа к GitHub.", [])["facts_ok"] is None
+
+
+def test_summary_facts() -> None:
+    product = record("e21", [], "17 на 23 — это 391.")
+    capital = record("e22", [], "Столица Сербии — Белград.")
+    found = bench.summary([product, capital, record("d1", ["delegate"])])
+    assert found["facts"] == {"ok": 1, "total": 2, "share": 0.5}
+    assert bench.summary([record("d1", ["delegate"])])["facts"] == {
+        "ok": 0,
+        "total": 0,
+        "share": 1.0,
+    }
+
+
+def test_retell_facts_in_full_result() -> None:
+    for key in ("e1", "e21", "e22", "e23", "e24"):
+        case = BY_ID[key]
+        result = case["tasks"][0]["result"]
+        full = " ".join(result.split())
+        for pattern in case["facts"]:
+            assert re.search(pattern, full), (key, pattern)
+    for key in ("e22", "e23"):
+        case = BY_ID[key]
+        clipped = bench.clip(case["tasks"][0]["result"], TOOL_RESULT_LIMIT)
+        assert not all(re.search(pattern, clipped) for pattern in case["facts"]), key
 
 
 def test_summary_openers() -> None:
@@ -474,6 +511,7 @@ class FakeChat:
         self.results = results
         self.choices: list[Any] = []
         self.conn_options: list[Any] = []
+        self.contexts: list[Any] = []
 
     async def __call__(
         self,
@@ -484,6 +522,7 @@ class FakeChat:
         conn_options: Any = None,
     ) -> Any:
         self.choices.append(tool_choice)
+        self.contexts.append(ctx)
         self.conn_options.append(conn_options)
         return self.results[min(len(self.choices), len(self.results)) - 1]
 
@@ -550,6 +589,21 @@ def test_event_turn_guards(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> N
     assert final == "Кстати, Hermes исправил 5 тестов, все проходят."
     assert bench.score(case, calls, final, texts)["opener"] is True
     assert bench.score(case, calls, raw["final"], raw["texts"])["opener"] is True
+
+
+def test_event_turn_sends_full_result(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    fake = FakeChat([chat("99 коммитов, последний — VOCA-78.")])
+    monkeypatch.setattr(bench, "run_chat", fake)
+    case = BY_ID["e23"]
+    asyncio.run(bench.event_turn(None, bench_tools(tmp_path), "Ты — VOCA.", case))
+    system = fake.contexts[-1].items[-1]
+    assert system.role == "system"
+    [view] = json.loads((system.text_content or "").split("\n", 1)[1])["events"]
+    full = " ".join(case["tasks"][0]["result"].split())
+    assert view["result"] == full
+    assert "99 коммитов" in view["result"]
 
 
 class FakeComplete:
