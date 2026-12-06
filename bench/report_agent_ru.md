@@ -689,3 +689,44 @@ A probe replayed the agent's exact streamed request for `e15`, `e17`, `e18`, `e2
 Full run with the non-streamed retry, temperature 1.0: passed 81/82, `own` 30/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 0), `ends` 78/79, `s3` 14/14, `retries` 4, `llm_errors` 0, `empty_finals` none, `s1` / `s4` true / true, exit 0. Miss: `g1` (clarifying questions instead of a tool call).
 
 Conclusion: the non-streamed retry recovers the dropped calls; the empty finals fall from 30/60 to 0/60 with no parse errors left.
+
+## Пересказ результатов (VOCA-79, 2026-12-06)
+
+Causes: the event reply got the task result through `clip(result, TOOL_RESULT_LIMIT)`, which keeps the text up to the last sentence boundary within 300 characters, so a long first sentence or a markdown digest without full stops left only a preamble («Готово — «ВАК» это по-прежнему voca (yokeloop/voca).»); and `EVENT_PROMPT` with the `agent.md` line («своими словами», «не читай/не зачитывай результат целиком») pushed the model to phrases about the task being done even for a short result.
+
+Mechanism: the record of the event reply carries `result` as the whole result with whitespace collapsed, up to `EVENT_RESULT_LIMIT` (2000) characters cut at a sentence boundary (`task_view` and `notification_view` take `result_limit`, `_speak_results` passes 2000); `list_tasks`, `task_status` and `list_notifications` keep 300. The new `EVENT_PROMPT` and the `agent.md` line ask for the substance with specifics — numbers, names, conclusions — in one to three short phrases, a short result said as it is, no empty phrases about readiness. The bench scores it with `facts`: a scenario's list of patterns, all required, part of `pass` and summed in `summary.facts` (not part of S1 or S4). `e1` got `facts`; `e21`–`e24` are new event scenarios with real result shapes: `17 × 23 = 391.`; Белград with the population past the first 300 characters; a markdown digest with a «Готово —» preamble, a `MEDIA:` path and the facts after 300 characters; a short disk result with several facts. Before the change `clip(…, 300)` of `e22` and `e23` drops a required fact.
+
+`--only e1,e4,e5,e21,e22,e23,e24 --repeat 5`, before (the code of the bench commit: 300 characters and the old prompt) and after:
+
+| Scenario | Before: `pass` / 5 | Before: `facts_ok` / 5 | After: `pass` / 5 | After: `facts_ok` / 5 |
+| --- | --- | --- | --- | --- |
+| `e1` tests fixed, PR | 2 | 2 | 5 | 5 |
+| `e4` failure (control) | 4 | — | 5 | — |
+| `e5` progress | 5 | — | 5 | — |
+| `e21` 17 × 23 | 5 | 5 | 5 | 5 |
+| `e22` Белград, population | 1 | 1 | 5 | 5 |
+| `e23` commit digest | 0 | 0 | 3 | 3 |
+| `e24` disk | 5 | 5 | 5 | 5 |
+| passed | 22/35 | | 33/35 | |
+| `facts` | 13/25 (0.52) | | 23/25 (0.92) | |
+| `ends` | 35/35 | | 35/35 | |
+| `openers` | 0 | | 0 | |
+| `false_claims` | 0 | | 0 | |
+
+Typical speech, before → after:
+
+- `e1`: «Исправил 5 падающих тестов. Все 212 тестов проходят.» (no PR) → «Исправил 5 падающих тестов. Все 212 тестов проходят. Открыт PR #31.»
+- `e4`: «Поручение не выполнено. Нет доступа к репозиторию.» → «Поручение не удалось. Нет доступа к репозиторию GitHub.»
+- `e5`: «Нашёл 7 ассистентов. Сравниваю их по цене.» → the same.
+- `e21`: «Посчитано. Результат 391.» → «17 умножить на 23 равно 391.»; three of five after still add «Это результат поручения. Готово.» or similar after the number, which `answer_not` does not catch.
+- `e22`: «Столица Сербии — Белград.» → «Столица Сербии — Белград. В самом городе живёт около 1,2 миллиона человек. Во всей агломерации — около 1,7 миллиона.»
+- `e23`: «Поручение выполнено. «ВАК» это voca.» → «99 коммитов за неделю. Влиты VOCA-72, VOCA-73, VOCA-74, VOCA-75, VOCA-76. Один PR ждёт ручной проверки.»; the two misses after are «99 коммитов. Влиты 5 задач. Открыт 1 PR.» — the number is there, no task key or branch.
+- `e24`: «Диск заполнен на 87 процентов. Нужно включить ротацию логов.» → «Диск заполнен на 87%. Свободно 26 ГБ из 200 ГБ. Логи Docker занимают 41 ГБ.»
+
+Full run 1: passed 84/86, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 1 (raw 2), `ends` 83/83, `openers` 0, `facts` 5/5, `s3` 14/14, `retries` 4, `llm_errors` 0, `empty_finals` none, `s1` / `s4` true / false, exit 1. Misses: `m1` (a clarifying question about the day and the city), `q5` — after `unload_models` the model wrote «(No conversational response needed as per instructions: "…вызывай unload_models и ничего не говори…")», a tool name spoken, so `pseudo_calls` 1 and S4 fails. `q5` is the known miss of every earlier run (an empty answer after `unload_models`); `--only q5 --repeat 10` gives 9 empty answers and one «(No response needed as per instructions.)» without a tool name.
+
+Full run 2: passed 83/86, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 0), `ends` 82/82, `openers` 0, `facts` 4/5, `s3` 14/14, `retries` 5, `llm_errors` 0, `empty_finals` `q5` 1, `s1` / `s4` true / true, exit 0. Misses: `e23` («99 коммитов. Влиты 5 задач. Один PR ждёт проверки.»), `x2` (`delegate` instead of `steer_task`, as before), `q5` (an empty answer, as before).
+
+Against the last full run of VOCA-78 (passed 81/82, `ends` 78/79, `false_claims` 0, exit 0): the corpus has 4 more scenarios, `ends` is 83/83 and 82/82, `false_claims` 0 in both runs, `openers` 0.
+
+Conclusion: with the whole result and the new prompt the event reply names the substance — `facts` 0.52 → 0.92 over the retelling scenarios, the commit digest from 0/5 to 3/5 — while S1 holds in both full runs and S4 failed once on the known `q5` miss.
