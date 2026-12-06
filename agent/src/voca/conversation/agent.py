@@ -98,6 +98,7 @@ from voca.conversation.verdict import (
     SorterPrompt,
     drop,
     sorter_state,
+    words,
 )
 from voca.delegation.danger import Danger
 from voca.delegation.events import (
@@ -1568,6 +1569,10 @@ class VocaAgent(Agent):
                 yield event
                 continue
             text = event.alternatives[0].text.strip()
+            if event is self.waited:
+                self.waited = None
+                yield event
+                continue
             if not text or not speaking() or self.stream is not None:
                 yield event
                 continue
@@ -1576,18 +1581,85 @@ class VocaAgent(Agent):
                 text, "stt", speaking=True, ask=ask, agent_last=self._agent_last()
             )
             if dropped and not await self._answering():
-                self.final_at = self.clock()
-                self.user_changed.set()
-                self.user_changed = asyncio.Event()
+                self._drop_final()
                 continue
             self.passed.append((text, result, ask))
+            yield event
+
+    def _drop_final(self) -> None:
+        self.final_at = self.clock()
+        self.user_changed.set()
+        self.user_changed = asyncio.Event()
+
+    async def _wait_step(
+        self, events: AsyncIterable[stt.SpeechEvent | str]
+    ) -> AsyncGenerator[stt.SpeechEvent | str]:
+        async for event in events:
+            if (
+                not isinstance(event, stt.SpeechEvent)
+                or event.type != stt.SpeechEventType.FINAL_TRANSCRIPT
+                or not event.alternatives
+            ):
+                yield event
+                continue
+            text = event.alternatives[0].text.strip()
+            if not text or self.mode == "off":
+                yield event
+                continue
+            found = words(text)
+            if self.mode == "talk":
+                if tuple(found) in self.stop_phrases:
+                    try:
+                        self._say_code(self.session, WAIT_TEXT)
+                    except RuntimeError:
+                        pass
+                    self._set_mode("wait", "phrase")
+                    self._drop_final()
+                    continue
+                yield event
+                continue
+            if not self.names.intersection(found):
+                self.log.write("wait_drop", stage="name")
+                self._drop_final()
+                continue
+            if self.sorter is None:
+                self._set_mode("talk", "call", fallback="disabled")
+                passed = None
+            else:
+                ask: Ask = "read" if await self._requests() else "plain"
+                _, result = await self._sort(
+                    text,
+                    "wait",
+                    speaking=False,
+                    ask=ask,
+                    agent_last=self._agent_last(),
+                    call=True,
+                )
+                if isinstance(result, DecisionFailure):
+                    self._set_mode("talk", "call", fallback=result.reason)
+                elif (
+                    result.call == "call"
+                    and result.call_confidence >= self.call_threshold
+                ):
+                    self._set_mode("talk", "call", confidence=result.call_confidence)
+                else:
+                    self.log.write("wait_drop", stage="model", ms=result.ms)
+                    self._drop_final()
+                    continue
+                passed = (text, result, ask)
+            if not set(found) - self.names:
+                self._drop_final()
+                continue
+            if passed is not None:
+                self.passed.append(passed)
+                self.waited = event
             yield event
 
     async def stt_node(
         self, audio: AsyncIterable[rtc.AudioFrame], model_settings: ModelSettings
     ) -> AsyncGenerator[stt.SpeechEvent | str]:
         async for event in self._screen(
-            Agent.default.stt_node(self, audio, model_settings),
+            self._wait_step(Agent.default.stt_node(self, audio, model_settings)),
             lambda: talking(self.session, self.voiced),
         ):
             yield event
