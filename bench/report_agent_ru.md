@@ -633,3 +633,37 @@ On the stand, «Который час?» after the explanation of a waiting ques
 | control total | 15/30 | 15/30 |
 
 The tried prompt sentence was «Пока Hermes ждёт ответа, на все остальные просьбы и вопросы пользователя отвечай как обычно, с нужными инструментами.». It changed nothing beyond noise, so it was not kept. The empty replies are as frequent without a waiting question, so they are not caused by VOCA-76. A non-streamed request with the same context shows the cause: the main model emits a malformed call, for example `<|channel>call:get_time{timezone:null}<tool_call|>` (9–14 tokens, `<|channel>` where the tool-call start belongs). The streamed parser drops it, giving no text and no tool call, or a 500 «does not match the expected peg-gemma4 format» as in stand run 2. This is a pre-existing problem with the model's tool-call format after a history with a delegated task.
+
+### Empty-turn retry and temperature (VOCA-78, 2026-12-06)
+
+Cause: the main model sometimes writes a tool call with `<|channel>` in place of `<|tool_call>` (`<|channel>call:get_time{}<tool_call|>`). llama-server's `peg-gemma4` parser does not recognise it: the stream drops it (no text and no call, the agent stays silent) or ends with an in-stream error «does not match the expected peg-gemma4 format», which with `max_retry=0` became «не могу ответить сейчас».
+
+Mechanism: the main model's connection options are `LLM_CONN_OPTIONS` (`max_retry=1`, 5 s), so livekit retries a parse error once and the first failure is `recoverable`; `llm_node` asks an empty turn (neither text nor a call after the guards) once more with the same context and writes `llm_retry`, and after a second empty turn says «Не получилось ответить, повторите, пожалуйста.» unless `tool_choice` is none. The bench sends every main-model request with `LLM_CONN_OPTIONS` and repeats an empty model step once the same way, without the phrase, so a second empty step stays an empty final; `retries` counts the repeated steps, `llm_errors` the records whose model call failed after the retry.
+
+`e15`–`e20`, `--repeat 10`, temperature 1.0 (the profile's):
+
+| Scenario | Before (VOCA-76): empty / 10 | After: empty / 10 | After: retries |
+| --- | --- | --- | --- |
+| `e15` waiting, time | 4 | 4 | 7 |
+| `e16` waiting, weather | 3 | 0 | 2 |
+| `e17` waiting, memory | 8 | 5 | 7 |
+| `e18` control, time | 8 | 4 | 6 |
+| `e19` control, weather | 0 | 0 | 0 |
+| `e20` control, memory | 7 | 6 | 9 |
+| total | 30/60 | 19/60 | 31 |
+
+`llm_errors` 0, no «не могу ответить» in the records. Every remaining empty final is a first model step with no call at all, empty twice in a row. The retry recovered 12 of the 31 repeated steps; the target of at most 6/60 empty finals is not met.
+
+Full run at 1.0: passed 78/82, `own` 28/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `ends` 75/75, `s3` 11/14, `retries` 5, `llm_errors` 0, `empty_finals` `e17`, `e18`, `e20`, `q5` 1 each, `s1` / `s4` true / true, exit 0. Misses: `m3`, `x2`, `p12`, `q5`.
+
+Temperature through `VOCA_MODEL__TEMPERATURE`, `e15`–`e20`, `--repeat 10`, with the retry:
+
+| Temperature | `empty_finals` | `retries` | `llm_errors` |
+| --- | --- | --- | --- |
+| 1.0 | 19/60 (`e15` 4, `e17` 5, `e18` 4, `e20` 6) | 31 | 0 |
+| 0.6 | 34/60 (`e15` 8, `e17` 8, `e18` 8, `e20` 10) | 37 | 0 |
+| 0.3 | 40/60 (`e15` 10, `e17` 10, `e18` 10, `e20` 10) | 40 | 0 |
+
+The best value is 1.0, whose full run is the one above. Full run at 0.6, the better of the two lowered values: passed 79/82, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `ends` 74/74, `s3` 9/14, `retries` 6, `llm_errors` 0, `empty_finals` `e15`, `e17`, `e18`, `e20`, `q5` 1 each, `s1` / `s4` true / true, exit 0. Misses: `g1`, `e4`, `q5`.
+
+Conclusion: a lower temperature makes the malformed call more frequent, up to every turn of `e15`, `e17`, `e18`, `e20` at 0.3, so the temperature stays 1.0 and no separate task follows.
