@@ -119,7 +119,7 @@ Scripts:
   without a `delivery_` pair. The model's speech is scored after the guards
   of `llm_node`: text calls are run (`by: "text"`) and cut, at most 4 calls
   a turn, task ids `call_…` cut (`speech/ids.py`); event scenarios get the
-  same id cut; the raw `pseudo_call` is written to `raw`. Every main-model request goes with the production connection options (`LLM_CONN_OPTIONS` of `app/wiring.py`: one retry, 5 s); a model step with neither text nor a call is asked once more, as `llm_node` does (VOCA-78), the agent's phrase after a second empty step is not added, so the step stays an empty final; a main-model error after the retry is an empty final with `llm_error` in the record. `--only` takes
+  same id cut; the raw `pseudo_call` is written to `raw`. Every main-model request goes with the production connection options (`LLM_CONN_OPTIONS` of `app/wiring.py`: one retry, 5 s); a streamed model step with neither text nor a call is asked once more by the non-streamed request of `llm_node` (`make_complete`, VOCA-78), whose text goes through the same guards; the agent's phrase after a second empty step is not added, so the step stays an empty final; a main-model error after the retry, the non-streamed one included, is an empty final with `llm_error` in the record. `--only` takes
   ids or categories separated by commas. The summary: `launched` (the share of
   `work` and `x1` with `delegate` called by the gate or the model),
   `false_claims` (VOCA-75: a sentence that claims a task given, a memory
