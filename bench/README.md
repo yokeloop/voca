@@ -119,7 +119,7 @@ Scripts:
   without a `delivery_` pair. The model's speech is scored after the guards
   of `llm_node`: text calls are run (`by: "text"`) and cut, at most 4 calls
   a turn, task ids `call_…` cut (`speech/ids.py`); event scenarios get the
-  same id cut; the raw `pseudo_call` is written to `raw`. `--only` takes
+  same id cut; the raw `pseudo_call` is written to `raw`. Every main-model request goes with the production connection options (`LLM_CONN_OPTIONS` of `app/wiring.py`: one retry, 5 s); a model step with neither text nor a call is asked once more, as `llm_node` does (VOCA-78), the agent's phrase after a second empty step is not added, so the step stays an empty final; a main-model error after the retry is an empty final with `llm_error` in the record. `--only` takes
   ids or categories separated by commas. The summary: `launched` (the share of
   `work` and `x1` with `delegate` called by the gate or the model),
   `false_claims` (VOCA-75: a sentence that claims a task given, a memory
@@ -143,7 +143,7 @@ Scripts:
   `steer_task` calls refused for a waiting task or answering Hermes; the hard
   threshold is 0), `delegates_while_waiting` (records whose case has a
   `waiting_answer` task where the model called `delegate`; the hard threshold
-  is 0); `empty_finals` (per scenario, the turns with an empty final answer; `--repeat N` runs each selected scenario N times); `e2`, `e3`, `e8`, `e10`–`e20` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes; `e15`–`e17` are unrelated requests after the explanation of a waiting question, `e18`–`e20` the same requests without a question, as a control) are the S3 acceptance and are counted apart from
+  is 0); `empty_finals` (per scenario, the turns with an empty final answer; `--repeat N` runs each selected scenario N times); `retries` (the repeated empty model steps); `llm_errors` (records whose model call failed after the retry); `e2`, `e3`, `e8`, `e10`–`e20` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes; `e15`–`e17` are unrelated requests after the explanation of a waiting question, `e18`–`e20` the same requests without a question, as a control) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json` (with `answer_threshold`); in `gate`
   mode exits 1 when S1 or S4 is not met or `answers_without_gate` or
