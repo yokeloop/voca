@@ -495,6 +495,42 @@ def test_models_rejected(
         Settings()
 
 
+def test_activation_defaults() -> None:
+    activation = Settings().activation
+    assert activation.enabled is False
+    assert activation.names == ["вока"]
+    assert activation.words() == frozenset({"вока"})
+    assert activation.stop_words() == frozenset({("отбой",), ("спасибо", "все")})
+    assert activation.idle_s == 30.0
+    assert activation.call_threshold == 0.8
+
+
+def test_activation_words_lowercase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(tmp_path, monkeypatch, '[activation]\nnames = ["Вока", "VOCA"]\n')
+    assert Settings().activation.words() == frozenset({"вока", "voca"})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[activation]\nnames = []\n",
+        '[activation]\nnames = ["два слова"]\n',
+        '[activation]\nstop_phrases = [" , "]\n',
+        "[activation]\ncall_threshold = 1.5\n",
+        "[activation]\nidle_s = 0\n",
+        '[activation]\nextra = "x"\n',
+    ],
+)
+def test_activation_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    write_config(tmp_path, monkeypatch, text)
+    with pytest.raises(ValueError):
+        Settings()
+
+
 def test_tools_off_by_default() -> None:
     assert Settings().tools is None
 
