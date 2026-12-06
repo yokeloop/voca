@@ -86,7 +86,8 @@ def test_corpus_ids_unique_and_kept() -> None:
     }
     assert {"r1", "r2", "r3", "r4"} <= set(ids)
     assert {"e21", "e22", "e23", "e24"} <= set(ids)
-    assert len(CASES) == 100
+    assert {f"v{n}" for n in range(1, 11)} <= set(ids)
+    assert len(CASES) == 110
 
 
 def test_corpus_tools_in_plan_set() -> None:
