@@ -790,7 +790,11 @@ def test_task_keys_not_counted_in_russian_share() -> None:
 
 
 def test_empty_final_after_silent_tools() -> None:
-    for key, tool in (("q5", "unload_models"),):
+    for key, tool in (
+        ("q5", "unload_models"),
+        ("v1", "mute_microphone"),
+        ("v3", "leave_room"),
+    ):
         call = bench.call_record(tool, "{}", {}, by="model")
         found = bench.score(BY_ID[key], [call], "", [])
         assert found["empty_final"] is False
@@ -800,12 +804,15 @@ def test_empty_final_after_silent_tools() -> None:
     found = bench.score(BY_ID["t1"], [call], "", [])
     assert found["empty_final"] is True
     assert found["pass"] is False
+    assert bench.score(BY_ID["v5"], [], "", [])["pass"] is False
 
 
 def test_summary_silent_misfires() -> None:
     records = [
-        record("t1", ["mute_microphone"]),
+        record("v5", ["mute_microphone"]),
+        record("v1", ["mute_microphone"]),
         record("q5", ["unload_models"]),
+        record("v8", ["web_search"]),
     ]
     assert bench.summary(records)["silent_misfires"] == 1
 
