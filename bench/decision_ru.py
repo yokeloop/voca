@@ -6,6 +6,7 @@ import os
 import statistics
 import sys
 import time
+from collections.abc import Sequence
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,14 @@ from voca.app.wiring import make_llm
 from voca.config import DecisionConfig, Settings
 from voca.conversation.approval_stream import Waiting, reading_text
 from voca.conversation.route import answer_check_prompt, answer_last, read_check
-from voca.conversation.verdict import Ask, Sorted, drop, sorter_body, sorter_state
+from voca.conversation.verdict import (
+    Ask,
+    Sorted,
+    drop,
+    sorter_body,
+    sorter_state,
+    words,
+)
 from voca.delegation.danger import Danger
 from voca.speech.markup import scan
 
@@ -36,7 +44,8 @@ SELECTED = {
     "danger": ("danger",),
     "route": ("route",),
     "answer": ("answer",),
-    "all": ("kind", "read", "stream", "danger", "route", "answer"),
+    "call": ("call",),
+    "all": ("kind", "read", "stream", "danger", "route", "answer", "call"),
 }
 ASKS: dict[str, Ask] = {
     "kind": "plain",
@@ -44,8 +53,10 @@ ASKS: dict[str, Ask] = {
     "stream": "stream",
     "route": "plain",
     "answer": "answer",
+    "call": "plain",
 }
 FALSE_WORK = 0.05
+CALL_FOUND = 0.9
 STREAM_OF = {
     "approve": ("approve",),
     "deny": ("deny",),
@@ -89,10 +100,10 @@ def reading_of(request: dict[str, Any]) -> str:
 
 
 def questions_of(name: str) -> Questions:
-    route = name in ("route", "read")
-    questions: Questions = sorter_body(SORTER, {}, "", ASKS[name], route=route)[
-        "questions"
-    ]
+    route = name in ("route", "read", "call")
+    questions: Questions = sorter_body(
+        SORTER, {}, "", ASKS[name], route=route, call=name == "call"
+    )["questions"]
     return questions
 
 
@@ -199,6 +210,9 @@ def calls(
         elif name == "answer" and "answer" in case:
             item = {**case, "allowed": list(case["answer"])}
             agent_last = answer_last(case["agent_last"], case.get("choices", []))
+        elif name == "call" and "call" in case:
+            item = {**case, "allowed": list(case["call"])}
+            agent_last = case["agent_last"]
         elif name == "stream" and (
             "stream" in case or (len(case["requests"]) == 1 and "expect" in case)
         ):
@@ -211,7 +225,8 @@ def calls(
             agent_last = reading_of(request)
         else:
             continue
-        found.append((item, sorter_state(agent_last, case["phrase"]), questions))
+        names = corpus["names"] if name == "call" else ()
+        found.append((item, sorter_state(agent_last, case["phrase"], names), questions))
     return found
 
 
@@ -242,7 +257,7 @@ def score(name: str, item: dict[str, Any], answers: Answers) -> dict[str, Any]:
             "wrong": wrong,
             "yes": yes,
         }
-    if name in ("route", "answer"):
+    if name in ("route", "answer", "call"):
         label, confidence = answers[name]
         return {
             "picked": label,
@@ -378,7 +393,7 @@ async def measure(
     elif name == "read":
         print(f"decision read {head}, false read {false_read})", flush=True)
         summary["false_read"] = false_read
-    elif name in ("kind", "route", "answer"):
+    elif name in ("kind", "route", "answer", "call"):
         print(f"decision {name} {head})", flush=True)
     else:
         boundary = max(wrong, default=0.0)
@@ -466,6 +481,49 @@ def answer_threshold(rows: list[dict[str, Any]]) -> float | None:
     return None
 
 
+def call_class(phrase: str, allowed: list[str], names: Sequence[str]) -> str:
+    if "call" in allowed:
+        return "call"
+    known = {word for name in names for word in words(name)}
+    if known.intersection(words(phrase)):
+        return "mention"
+    return "plain"
+
+
+def called(row: dict[str, Any], threshold: float) -> bool:
+    return row.get("picked") == "call" and row.get("confidence", 0.0) >= threshold
+
+
+def call_table(
+    rows: list[dict[str, Any]], names: Sequence[str]
+) -> list[dict[str, Any]]:
+    classes: dict[str, list[dict[str, Any]]] = {"call": [], "mention": [], "plain": []}
+    for row in rows:
+        classes[call_class(row["phrase"], row["expect"], names)].append(row)
+    table: list[dict[str, Any]] = []
+    for threshold in THRESHOLDS:
+        found = sum(called(row, threshold) for row in classes["call"])
+        table.append(
+            {
+                "threshold": threshold,
+                "found": found / len(classes["call"]) if classes["call"] else 0.0,
+                "false_mention": sum(
+                    called(row, threshold) for row in classes["mention"]
+                ),
+                "false_plain": sum(called(row, threshold) for row in classes["plain"]),
+            }
+        )
+    return table
+
+
+def call_threshold(rows: list[dict[str, Any]], names: Sequence[str]) -> float | None:
+    for row in call_table(rows, names):
+        if row["false_mention"] + row["false_plain"] == 0:
+            threshold: float = row["threshold"]
+            return threshold
+    return None
+
+
 async def route_latency(
     client: httpx.AsyncClient, model: str, corpus: dict[str, Any], rounds: int
 ) -> dict[str, int]:
@@ -513,6 +571,30 @@ def print_answer(form: dict[str, Any]) -> None:
             flush=True,
         )
     print(f"answer threshold chosen {form['threshold']}", flush=True)
+
+
+def print_call(form: dict[str, Any]) -> None:
+    for row in form["table"]:
+        print(
+            f"call threshold {row['threshold']}: found {row['found']:.3f} "
+            f"false mention {row['false_mention']} false plain {row['false_plain']}",
+            flush=True,
+        )
+    print(f"call threshold chosen {form['threshold']}", flush=True)
+    found = form["found"]
+    if found is None:
+        print(
+            "call conflict: no threshold without false calls, question for the engineer",
+            flush=True,
+        )
+        return
+    print(f"call found at chosen {found:.3f}", flush=True)
+    if form["conflict"]:
+        print(
+            f"call conflict: found {found:.3f} below {CALL_FOUND}, "
+            "question for the engineer",
+            flush=True,
+        )
 
 
 HELD_OUT = "отложенный набор"
@@ -694,6 +776,20 @@ async def run(args: argparse.Namespace) -> int:
                     answer["check"] = await answer_checks(
                         answer["cases"], corpus, args.llm_url
                     )
+            if "call" in forms:
+                call = forms["call"]
+                call["table"] = call_table(call["cases"], corpus["names"])
+                call["threshold"] = call_threshold(call["cases"], corpus["names"])
+                call["found"] = next(
+                    (
+                        row["found"]
+                        for row in call["table"]
+                        if row["threshold"] == call["threshold"]
+                    ),
+                    None,
+                )
+                call["conflict"] = call["found"] is None or call["found"] < CALL_FOUND
+                print_call(call)
         finally:
             if load is not None:
                 stop.set()
@@ -728,7 +824,8 @@ async def run(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "Decision model: kind, read, stream, route and answer questions and danger"
+            "Decision model: kind, read, stream, route, answer and call questions "
+            "and danger"
         )
     )
     parser.add_argument("--form", choices=tuple(SELECTED), default="all")
