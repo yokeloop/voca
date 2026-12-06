@@ -230,6 +230,16 @@ a section) are no longer read.
   read from it) and `load_words` (single words; while `llm` is unloaded a reply
   with one of them loads every model; the first one is spoken in the reply; an
   empty list is refused).
+- `[activation]` — wait mode (README 1.1 «Wait mode»): `enabled` (default
+  `false`: the agent hears everything; `true` starts every job waiting), `names`
+  (single words, default `["вока"]`, lowercase with ё as е; an empty list is
+  refused), `call_threshold` (the decision model's `call` confidence that wakes
+  the agent; default 0.8 from `bench/report_decision.md`, VOCA-82),
+  `stop_phrases` (whole replies that return to waiting, default «отбой»,
+  «спасибо всё»; the interruption anchors «стоп», «хватит», «стой» are not stop
+  phrases), `idle_s` (30: silence on both sides that returns to waiting; paused
+  while the approval stream is open and while Hermes waits for an answer or an
+  approval).
 - `[tools]` — the main model's own tools (README 1.1 «Own tools»): without the
   section only `get_time` is on; the section turns on `get_weather` with
   `weather_city` (the default city; empty — the agent asks); `firecrawl_key_file`
