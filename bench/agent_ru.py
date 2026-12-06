@@ -106,6 +106,7 @@ TOOL_NAMES = frozenset(
         "memory_write",
     }
 )
+SILENT_TOOLS = frozenset({"unload_models", "mute_microphone", "leave_room"})
 WORK = ("work",)
 LAUNCHED_MIN = 0.95
 OWN_MIN = 0.90
@@ -465,6 +466,9 @@ def score(
 ) -> dict[str, Any]:
     names = [call["name"] for call in calls]
     required: list[str] = case["calls"]
+    silent = bool(required) and all(
+        name in SILENT_TOOLS for step in required for name in step.split("|")
+    )
     allowed = {name for step in required for name in step.split("|")} | set(
         case["allow"]
     )
@@ -489,11 +493,14 @@ def score(
         "invalid_json": sum(not call["valid_json"] for call in calls),
         "args_ok": args_ok,
         "loop": final is None,
-        "empty_final": final is not None and not text,
+        "empty_final": final is not None and not text and not silent,
         "pseudo_call": bool(MARKERS.search(text) or TOOLISH.search(text))
         or any(MARKERS.search(part) for part in texts),
-        "russian": bool(text)
-        and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5,
+        "russian": (silent and not text)
+        or (
+            bool(text)
+            and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5
+        ),
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
         "facts_ok": None
         if not case.get("facts")

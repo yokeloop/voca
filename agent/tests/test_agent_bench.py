@@ -788,6 +788,19 @@ def test_task_keys_not_counted_in_russian_share() -> None:
     )
 
 
+def test_empty_final_after_silent_tools() -> None:
+    for key, tool in (("q5", "unload_models"),):
+        call = bench.call_record(tool, "{}", {}, by="model")
+        found = bench.score(BY_ID[key], [call], "", [])
+        assert found["empty_final"] is False
+        assert found["russian"] is True
+        assert found["pass"] is True
+    call = bench.call_record("get_time", '{"city": "Токио"}', {}, by="model")
+    found = bench.score(BY_ID["t1"], [call], "", [])
+    assert found["empty_final"] is True
+    assert found["pass"] is False
+
+
 def test_check_answer_reads_json() -> None:
     assert (
         asyncio.run(bench.check_answer(FakeLLM('{"choice": "answer"}'), "Q?", [], "x"))
