@@ -474,3 +474,10 @@ def test_make_complete_retries_once() -> None:
     )
     assert isinstance(error, APIError)
     assert len(bodies) == LLM_CONN_OPTIONS.max_retry + 1
+
+
+def test_make_complete_closes_client() -> None:
+    completion = make_complete(Settings())
+    assert not completion.client.is_closed()
+    asyncio.run(completion.aclose())
+    assert completion.client.is_closed()

@@ -33,7 +33,6 @@ from openai.types.chat import (
 from pydantic import SecretStr
 
 from voca.config import CompressionModel, MemoryModel, Settings
-from voca.conversation.agent import Complete
 from voca.conversation.compaction import Limits
 from voca.conversation.decision import DecisionClient
 from voca.conversation.summarizer import Summarizer
@@ -173,16 +172,19 @@ def make_llm(settings: Settings) -> openai.LLM:
     )
 
 
-def make_complete(settings: Settings) -> Complete:
-    client = openai_sdk.AsyncOpenAI(
-        base_url=settings.llm_url,
-        api_key="none",
-        max_retries=LLM_CONN_OPTIONS.max_retry,
-        timeout=LLM_CONN_OPTIONS.timeout,
-    )
-    extra_body = llm_extra_body(settings)
+class Completion:
+    def __init__(self, settings: Settings) -> None:
+        self.client = openai_sdk.AsyncOpenAI(
+            base_url=settings.llm_url,
+            api_key="none",
+            max_retries=LLM_CONN_OPTIONS.max_retry,
+            timeout=LLM_CONN_OPTIONS.timeout,
+        )
+        self.model = settings.llm_profile
+        self.extra_body = llm_extra_body(settings)
 
-    async def complete(
+    async def __call__(
+        self,
         chat_ctx: llm.ChatContext,
         tools: list[llm.Tool],
         tool_choice: NotGivenOr[llm.ToolChoice],
@@ -198,13 +200,13 @@ def make_complete(settings: Settings) -> Complete:
         elif is_given(tool_choice):
             choice = tool_choice
         try:
-            response = await client.chat.completions.create(
-                model=settings.llm_profile,
+            response = await self.client.chat.completions.create(
+                model=self.model,
                 messages=cast(list[ChatCompletionMessageParam], messages),
                 tools=cast(list[ChatCompletionToolParam], schemas) or omit,
                 tool_choice=choice if schemas else omit,
                 stream=False,
-                extra_body=extra_body,
+                extra_body=self.extra_body,
             )
         except openai_sdk.APIError as error:
             raise APIError(str(error)) from error
@@ -225,7 +227,12 @@ def make_complete(settings: Settings) -> Complete:
             ),
         )
 
-    return complete
+    async def aclose(self) -> None:
+        await self.client.close()
+
+
+def make_complete(settings: Settings) -> Completion:
+    return Completion(settings)
 
 
 def compaction_limits(settings: Settings) -> Limits:
