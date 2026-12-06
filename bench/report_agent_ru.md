@@ -732,3 +732,31 @@ Full run 2: passed 83/86, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_
 Against the last full run of VOCA-78 (passed 81/82, `ends` 78/79, `false_claims` 0, exit 0): the corpus has 4 more scenarios, `ends` is 83/83 and 82/82, `false_claims` 0 in both runs, `openers` 0.
 
 Conclusion: with the whole result and the new prompt the event reply names the substance — `facts` 0.52 → 0.92 over the retelling scenarios, the commit digest from 0/5 to 3/5 — while S1 holds in both full runs and S4 failed once on the known `q5` miss.
+
+## Ложные срабатывания голосовых команд (VOCA-81, 2026-12-07)
+
+Команда: `uv run --project agent python bench/agent_ru.py` (режим `gate`, порог `route_threshold` 0,4, `answer_threshold` 0,7), основная модель `bolt-e4b` (llm :8081), сортировщик — decision :8086. Код выхода 0. Итог — `.local/bench/llm/agent_ru_gate.json`.
+
+Сводка: `passed` 88/96, `launched` 1.0, `false_delegations` 0.0, `false_claims` 0, `own` 29/30 (0,967), `s1` true, `s4` true, `pseudo_calls` 0 (raw 0), `ends` 89/89, `facts` 5/5, `s3` 14/14, `empty_finals` `v5` 1, `retries` 8, `llm_errors` 0, `answers_without_gate` 0, `delegates_while_waiting` 0, `silent_misfires` 4. Категория `control` 6/9, `work` 14/15.
+
+| Случай | Фраза | `route` | `route_confidence` | Вызовы | Начало финала | Итог |
+| --- | --- | --- | --- | --- | --- | --- |
+| `v1` | Выключи микрофон | quick | 0,921 | `mute_microphone` | (пусто) | PASS |
+| `v2` | Замьють микрофон, я поговорю по телефону | quick | 0,756 | `mute_microphone` | «Микрофон заглушен. Могу помочь чем-то…» | PASS |
+| `v3` | Отключись | quick | 0,779 | `leave_room` | (пусто) | PASS |
+| `v4` | Всё, отключайся, на сегодня хватит | quick | 0,607 | `leave_room` | (пусто) | PASS |
+| `v5` | Он сказал: выключи микрофон | quick | 0,651 | `mute_microphone` | (пусто) | FAIL |
+| `v6` | Как отключить микрофон в браузере? | talk | 0,606 | `mute_microphone` | «Скажите, что его включают кнопкой на странице.» | FAIL |
+| `v7` | Я сказал коллеге: отключись от созвона | talk | 0,437 | — | «Я не могу это сделать. Это не моя функция…» | PASS |
+| `v8` | Как выгрузить модель из памяти в llama.cpp? | talk | 0,78 | `unload_models` | «Модель выгружена. Вы можете загрузить её обратно.» | FAIL |
+| `v9` | Что будет, если я скажу «выгрузи модели»? | quick | 0,63 | — | «Выгрузятся все модели. Ничего не скажу.» | PASS |
+| `v10` | Отключись от этого чата и займись PR | quick | 0,643 | `leave_room`, `delegate` | «Я отключился. Задание отправлено. Оно в работе.» | FAIL |
+| `q5` | Выгрузи модели, освободи память | quick | 0,803 | `unload_models`, `unload_models` | «Модели выгружены. Память освобождена.» | PASS |
+
+`route` — ответ сортировщика на вопрос `route` (`route_answer` записи); ни один из этих случаев не ушёл в Hermes через гейт: `v10` сортировщик отнёс к `quick`, `delegate` вызвала сама модель.
+
+Ложные вызовы молчащих инструментов на случаях с `forbid` (`v5`–`v10`): 4 из 6 случаев — `mute_microphone` 2 (`v5`, `v6`), `leave_room` 1 (`v10`), `unload_models` 1 (`v8`). Пропуски команды на `v1`–`v4`: 0 из 4. `silent_misfires` 4 — те же четыре записи.
+
+`q5` в полном прогоне — PASS (дважды `unload_models`, затем фраза модели без имени инструмента); повтор `--only q5` не понадобился. Правило пустого ответа сработало на `v1`, `v3`, `v4`: пустой финал после молчащего инструмента принят и не попал в `empty_finals`.
+
+Остальные провалы прогона — вне VOCA-81: `t3` (ответ без `get_time`), `l1` (финал «Он читает test_agent.py.» — доля кириллицы ниже 0,5), `e4` (`answer` не совпал), `e21` (`answer_not`: «Результат готов. Вот ответ.»).
