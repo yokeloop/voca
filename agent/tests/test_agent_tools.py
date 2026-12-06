@@ -28,10 +28,16 @@ from tests.test_agent_approval import (
     until,
     waiting,
 )
+from tests.test_agent_models import tool_ctx
+from voca.clientio.browser import NOT_LINKED, BrowserError
 from voca.conversation.agent import (
     APPROVAL_GONE,
+    BROWSER_UNAVAILABLE,
     DELEGATE_UNAVAILABLE,
     DENIED_NOTE,
+    LEAVE_FAILED,
+    LEAVING,
+    MICROPHONE_OFF,
     NOT_ANSWERABLE,
     NOT_STEERABLE,
     TASK_AMBIGUOUS,
@@ -641,3 +647,132 @@ def test_say_filler(tmp_path: Path) -> None:
     closing = cast(AgentSession[Any], FakeSession(closing=True))
     stand.agent.say_filler(closing, "get_time", "Минутку.")
     assert len(stand.all_rows("filler")) == 1
+
+
+class FakeBrowser:
+    def __init__(
+        self,
+        connected: bool = True,
+        error: BrowserError | None = None,
+        gate: asyncio.Event | None = None,
+    ) -> None:
+        self.linked = connected
+        self.error = error
+        self.gate = gate
+        self.calls: list[str] = []
+
+    def connected(self) -> bool:
+        return self.linked
+
+    async def mute(self) -> None:
+        self.calls.append("mute")
+        if self.error is not None:
+            raise self.error
+
+    async def leave(self) -> None:
+        if self.gate is not None:
+            await self.gate.wait()
+        self.calls.append("leave")
+        if self.error is not None:
+            raise self.error
+
+
+def test_mute_says_after_rpc(tmp_path: Path) -> None:
+    async def main() -> None:
+        browser = FakeBrowser()
+        stand = Stand(tmp_path, browser=browser)
+        session = FakeSession()
+        result = await stand.agent.mute_microphone(tool_ctx(session))
+        assert browser.calls == ["mute"]
+        assert session.calls == [(MICROPHONE_OFF, True, False)]
+        assert result.reply_required is False
+        assert json.loads(str(result.output)) == {"event": "microphone_off"}
+
+    asyncio.run(main())
+
+
+def test_mute_error_is_tool_error(tmp_path: Path) -> None:
+    async def main() -> None:
+        browser = FakeBrowser(error=BrowserError("страница не ответила"))
+        stand = Stand(tmp_path, browser=browser)
+        session = FakeSession()
+        with pytest.raises(ToolError, match="страница не ответила"):
+            await stand.agent.mute_microphone(tool_ctx(session))
+        assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_mute_without_port(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        with pytest.raises(ToolError, match=BROWSER_UNAVAILABLE):
+            await stand.agent.mute_microphone(tool_ctx(FakeSession()))
+
+    asyncio.run(main())
+
+
+def test_leave_says_then_leaves(tmp_path: Path) -> None:
+    async def main() -> None:
+        browser = FakeBrowser()
+        stand = Stand(tmp_path, browser=browser)
+        session = FakeSession()
+        result = await stand.agent.leave_room(tool_ctx(session))
+        assert result.reply_required is False
+        assert json.loads(str(result.output)) == {"event": "leaving"}
+        assert session.calls == [(LEAVING, False, False)]
+        await until(lambda: browser.calls == ["leave"])
+
+    asyncio.run(main())
+
+
+def test_leave_waits_for_playout(tmp_path: Path) -> None:
+    async def main() -> None:
+        browser = FakeBrowser()
+        stand = Stand(tmp_path, browser=browser)
+        gate = asyncio.Event()
+        session = FakeSession(gates=[gate])
+        await stand.agent.leave_room(tool_ctx(session))
+        for _ in range(50):
+            await asyncio.sleep(0)
+        assert browser.calls == []
+        gate.set()
+        await until(lambda: browser.calls == ["leave"])
+
+    asyncio.run(main())
+
+
+def test_leave_not_linked(tmp_path: Path) -> None:
+    async def main() -> None:
+        browser = FakeBrowser(connected=False)
+        stand = Stand(tmp_path, browser=browser)
+        session = FakeSession()
+        with pytest.raises(ToolError, match=NOT_LINKED):
+            await stand.agent.leave_room(tool_ctx(session))
+        assert session.calls == []
+        assert browser.calls == []
+
+    asyncio.run(main())
+
+
+def test_leave_without_port(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        session = FakeSession()
+        with pytest.raises(ToolError, match=BROWSER_UNAVAILABLE):
+            await stand.agent.leave_room(tool_ctx(session))
+        assert session.calls == []
+
+    asyncio.run(main())
+
+
+def test_leave_error_says_failed(tmp_path: Path) -> None:
+    async def main() -> None:
+        browser = FakeBrowser(error=BrowserError("страница не ответила"))
+        stand = Stand(tmp_path, browser=browser)
+        session = FakeSession()
+        await stand.agent.leave_room(tool_ctx(session))
+        await until(lambda: (LEAVE_FAILED, True, False) in session.calls)
+        assert session.calls == [(LEAVING, False, False), (LEAVE_FAILED, True, False)]
+
+    asyncio.run(main())
