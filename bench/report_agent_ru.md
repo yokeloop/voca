@@ -638,11 +638,11 @@ The tried prompt sentence was «Пока Hermes ждёт ответа, на вс
 
 Cause: the main model sometimes writes a tool call with `<|channel>` in place of `<|tool_call>` (`<|channel>call:get_time{}<tool_call|>`). llama-server's `peg-gemma4` parser does not recognise it: the stream drops it (no text and no call, the agent stays silent) or ends with an in-stream error «does not match the expected peg-gemma4 format», which with `max_retry=0` became «не могу ответить сейчас».
 
-Mechanism: the main model's connection options are `LLM_CONN_OPTIONS` (`max_retry=1`, 5 s), so livekit retries a parse error once and the first failure is `recoverable`; `llm_node` asks an empty turn (neither text nor a call after the guards) once more with the same context and writes `llm_retry`, and after a second empty turn says «Не получилось ответить, повторите, пожалуйста.» unless `tool_choice` is none. The bench sends every main-model request with `LLM_CONN_OPTIONS` and repeats an empty model step once the same way, without the phrase, so a second empty step stays an empty final; `retries` counts the repeated steps, `llm_errors` the records whose model call failed after the retry.
+Mechanism: the main model's connection options are `LLM_CONN_OPTIONS` (`max_retry=1`, 5 s), so livekit retries a parse error once and the first failure is `recoverable`; `llm_node` asks an empty turn (neither text nor a call after the guards) once more with the same context and writes `llm_retry`, and after a second empty turn says «Не получилось ответить, повторите, пожалуйста.» unless `tool_choice` is none. The bench sends every main-model request with `LLM_CONN_OPTIONS` and repeats an empty model step once the same way, without the phrase, so a second empty step stays an empty final; `retries` counts the repeated steps, `llm_errors` the records whose model call failed after the retry. The first runs below repeated the turn as a second stream («повтор потоком»); the final mechanism repeats it with one non-streamed request (last subsection).
 
-`e15`–`e20`, `--repeat 10`, temperature 1.0 (the profile's):
+`e15`–`e20`, `--repeat 10`, temperature 1.0 (the profile's), повтор потоком:
 
-| Scenario | Before (VOCA-76): empty / 10 | After: empty / 10 | After: retries |
+| Scenario | Before (VOCA-76): empty / 10 | Повтор потоком: empty / 10 | Повтор потоком: retries |
 | --- | --- | --- | --- |
 | `e15` waiting, time | 4 | 4 | 7 |
 | `e16` waiting, weather | 3 | 0 | 2 |
@@ -654,9 +654,9 @@ Mechanism: the main model's connection options are `LLM_CONN_OPTIONS` (`max_retr
 
 `llm_errors` 0, no «не могу ответить» in the records. Every remaining empty final is a first model step with no call at all, empty twice in a row. The retry recovered 12 of the 31 repeated steps; the target of at most 6/60 empty finals is not met.
 
-Full run at 1.0: passed 78/82, `own` 28/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `ends` 75/75, `s3` 11/14, `retries` 5, `llm_errors` 0, `empty_finals` `e17`, `e18`, `e20`, `q5` 1 each, `s1` / `s4` true / true, exit 0. Misses: `m3`, `x2`, `p12`, `q5`.
+Full run at 1.0, повтор потоком: passed 78/82, `own` 28/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `ends` 75/75, `s3` 11/14, `retries` 5, `llm_errors` 0, `empty_finals` `e17`, `e18`, `e20`, `q5` 1 each, `s1` / `s4` true / true, exit 0. Misses: `m3`, `x2`, `p12`, `q5`.
 
-Temperature through `VOCA_MODEL__TEMPERATURE`, `e15`–`e20`, `--repeat 10`, with the retry:
+Temperature through `VOCA_MODEL__TEMPERATURE`, `e15`–`e20`, `--repeat 10`, повтор потоком:
 
 | Temperature | `empty_finals` | `retries` | `llm_errors` |
 | --- | --- | --- | --- |
@@ -667,3 +667,25 @@ Temperature through `VOCA_MODEL__TEMPERATURE`, `e15`–`e20`, `--repeat 10`, wit
 The best value is 1.0, whose full run is the one above. Full run at 0.6, the better of the two lowered values: passed 79/82, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `ends` 74/74, `s3` 9/14, `retries` 6, `llm_errors` 0, `empty_finals` `e15`, `e17`, `e18`, `e20`, `q5` 1 each, `s1` / `s4` true / true, exit 0. Misses: `g1`, `e4`, `q5`.
 
 Conclusion: a lower temperature makes the malformed call more frequent, up to every turn of `e15`, `e17`, `e18`, `e20` at 0.3, so the temperature stays 1.0 and no separate task follows.
+
+#### Non-streamed retry
+
+A probe replayed the agent's exact streamed request for `e15`, `e17`, `e18`, `e20` without streaming, 20 times each: 21 of 80 answers were a valid tool call, 59 were the malformed call as plain `message.content` with HTTP 200 (`<|channel>call:get_time{timezone:null}<tool_call|>`, `<|channel>call:memory_write{op:<|"|>add<|"|>,…}<tool_call|>`), all 59 parsed into a call by `speech/calls.py`; no 500, no empty answer. The streamed parser drops these calls, the non-streamed answer keeps them as text. So `llm_node` now repeats an empty streamed turn with one non-streamed request (`make_complete` in `app/wiring.py`: the same messages, tools, `extra_body` and `tool_choice`, 5 s, one retry) whose answer goes through the same guards: a native call is passed on, a printed call is run as a text call, the call limit and the id cut hold. `llm_retry` gains `plain: true`. The bench repeats an empty model step with the same `make_complete`.
+
+`e15`–`e20`, `--repeat 10`, temperature 1.0:
+
+| Scenario | Before (VOCA-76): empty / 10 | Повтор потоком: empty / 10 | Non-streamed retry: empty / 10 | Non-streamed retry: retries |
+| --- | --- | --- | --- | --- |
+| `e15` waiting, time | 4 | 4 | 0 | 6 |
+| `e16` waiting, weather | 3 | 0 | 0 | 0 |
+| `e17` waiting, memory | 8 | 5 | 0 | 7 |
+| `e18` control, time | 8 | 4 | 0 | 8 |
+| `e19` control, weather | 0 | 0 | 0 | 0 |
+| `e20` control, memory | 7 | 6 | 0 | 10 |
+| total | 30/60 | 19/60 | 0/60 | 31 |
+
+`llm_errors` 0, `s3` 56/60. Misses: `e16` three times (a clarifying question about the day twice, a forecast without the expected answer once, none with a retry; three such misses also in the first run), `e17` once (the memory was written after a recovered call, then the final answer was «.»).
+
+Full run with the non-streamed retry, temperature 1.0: passed 81/82, `own` 30/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 0), `ends` 78/79, `s3` 14/14, `retries` 4, `llm_errors` 0, `empty_finals` none, `s1` / `s4` true / true, exit 0. Miss: `g1` (clarifying questions instead of a tool call).
+
+Conclusion: the non-streamed retry recovers the dropped calls; the empty finals fall from 30/60 to 0/60 with no parse errors left.
