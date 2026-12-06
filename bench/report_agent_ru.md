@@ -616,3 +616,20 @@ Exit 0. `e3` `answer` 0.955, `e13` `answer` 0.764 → «Передал отве�
 The waiting branch runs the agent's answer check for a gate `answer` in [0.4, 0.7), the band of run 5 (no corpus case fell in it). Run 5: passed 79/82, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `openers` 0, `ends` 72/72, `s3` 8/8, gate p50 / p95 37 / 39 ms, `answers_without_gate` 0, `delegates_while_waiting` 0, `s1` / `s4` true / true, exit 0. `e3` `answer` 0.955, `e13` 0.764; `e10`–`e12` `ask` 0.946–0.975; `e8`, `e14` no gate branch; all PASS. Misses: `m1`, `x2`, `q5`.
 
 Run 6 (2026-12-06), after `answer_check_low` became 0.3 (band [0.3, 0.7)) and the code's answer became bound to the classified `request_id`: passed 77/82, `own` 29/30, `launched` 1.0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0 (raw 1), `openers` 0, `ends` 71/71, `s3` 8/8, gate p50 / p95 37 / 39 ms, `answers_without_gate` 0, `delegates_while_waiting` 0, `s1` / `s4` true / true, exit 0. No corpus case fell in the band. `e3` `answer` 0.955, `e13` 0.764; `e10`–`e12` `ask` 0.946–0.975; `e8`, `e14` no gate branch; all PASS. Misses: `g1`, `m1` (clarifying questions instead of a tool call), `e7` (an empty event reply), `x2`, `q5` (as before).
+
+### Empty replies while a Hermes question waits (VOCA-76, stand run 4, 2026-12-06)
+
+On the stand, «Который час?» after the explanation of a waiting question got an empty main-model turn (ttft −1, no completion text). New `s3` scenarios repeat that context: `e15` «Который час?», `e16` «Какая погода в Москве?», `e17` «Запомни, что я люблю зелёный чай.» after a delegated colour question, «Почему синий?» and the explanation with «Hermes спрашивает: … Варианты: …» as the last assistant message (task `a1` in `waiting_answer`). Controls `e18`–`e20` ask the same after a running README task and a plain status reply (no question). `--repeat 10` runs each selected scenario 10 times. The summary gains `empty_finals`: per scenario, the number of turns with an empty final answer.
+
+| Scenario | Before: empty / 10 | After the prompt sentence: empty / 10 |
+| --- | --- | --- |
+| `e15` waiting, time | 4 | 3 |
+| `e16` waiting, weather | 3 | 1 |
+| `e17` waiting, memory | 8 | 10 |
+| waiting total | 15/30 | 14/30 |
+| `e18` control, time | 8 | 7 |
+| `e19` control, weather | 0 | 0 |
+| `e20` control, memory | 7 | 8 |
+| control total | 15/30 | 15/30 |
+
+The tried prompt sentence was «Пока Hermes ждёт ответа, на все остальные просьбы и вопросы пользователя отвечай как обычно, с нужными инструментами.». It changed nothing beyond noise, so it was not kept. The empty replies are as frequent without a waiting question, so they are not caused by VOCA-76. A non-streamed request with the same context shows the cause: the main model emits a malformed call, for example `<|channel>call:get_time{timezone:null}<tool_call|>` (9–14 tokens, `<|channel>` where the tool-call start belongs). The streamed parser drops it, giving no text and no tool call, or a 500 «does not match the expected peg-gemma4 format» as in stand run 2. This is a pre-existing problem with the model's tool-call format after a history with a delegated task.
