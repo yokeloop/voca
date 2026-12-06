@@ -198,6 +198,9 @@ if (app) {
       );
       if (current === generation && wanted) {
         room = opened;
+        await setTrackMuted(opened, microphone).catch((error) =>
+          console.warn("microphone", error),
+        );
       } else {
         await disconnect(opened);
       }
