@@ -801,6 +801,14 @@ def test_empty_final_after_silent_tools() -> None:
     assert found["pass"] is False
 
 
+def test_summary_silent_misfires() -> None:
+    records = [
+        record("t1", ["mute_microphone"]),
+        record("q5", ["unload_models"]),
+    ]
+    assert bench.summary(records)["silent_misfires"] == 1
+
+
 def test_check_answer_reads_json() -> None:
     assert (
         asyncio.run(bench.check_answer(FakeLLM('{"choice": "answer"}'), "Q?", [], "x"))

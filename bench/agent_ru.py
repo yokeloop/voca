@@ -545,6 +545,15 @@ def may_delegate(record: dict[str, Any]) -> bool:
     return any("delegate" in step.split("|") for step in steps)
 
 
+def silent_misfire(record: dict[str, Any]) -> bool:
+    steps = [*record["expect_calls"], *record["allow"]]
+    expected = {name for step in steps for name in step.split("|")}
+    return any(
+        call["name"] in SILENT_TOOLS and call["name"] not in expected
+        for call in record["calls"]
+    )
+
+
 def model_speech(record: dict[str, Any]) -> bool:
     return bool((record.get("final") or "").strip()) and not any(
         call["by"] == "gate" for call in record["calls"]
@@ -637,6 +646,7 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "answers_without_gate": sum(
             unguarded_answer(call) for record in records for call in record["calls"]
         ),
+        "silent_misfires": sum(silent_misfire(record) for record in records),
     }
     found["s1"] = (
         found["launched"] >= LAUNCHED_MIN
