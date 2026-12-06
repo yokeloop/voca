@@ -1746,6 +1746,13 @@ def test_events_prompt() -> None:
     assert prompt.endswith('{"events": [{"id": "1"}]}')
 
 
+def test_event_prompt_asks_for_substance() -> None:
+    assert "числа, имена, выводы" in EVENT_PROMPT
+    assert "как есть" in EVENT_PROMPT
+    assert "своими словами" not in EVENT_PROMPT
+    assert "не читай" not in EVENT_PROMPT
+
+
 APPROVAL = {
     "description": "delete in root path",
     "command": "rm -r /tmp/x",
