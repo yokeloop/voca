@@ -156,7 +156,7 @@ answer_threshold = 0.7
 # is other.
 answer_check_low = 0.3
 # The call question, asked together with kind and route only when the caller requests it, the agent's names as the state line «имя агента»: did the user address the agent by name; the criteria are [decision.sorter_call_criteria].
-sorter_call_instructions = "Голосового ассистента зовут по имени; его имена — в состоянии, в строке «имя агента». Фраза пользователя распознана из речи, рядом могут говорить другие люди. Обращается ли пользователь этой фразой к ассистенту по имени?"
+sorter_call_instructions = "Голосового ассистента зовут по имени; его имена — в состоянии, в строке «имя агента». Фраза пользователя распознана из речи, рядом могут говорить другие люди. Кому сказана фраза: самому ассистенту, которого позвали по имени, или другим людям, которые говорят об ассистенте или о проекте с тем же названием?"
 
 [decision.sorter_criteria]
 # Exactly these two; noise is dropped, reply makes a turn.
@@ -193,8 +193,8 @@ other = "говорит о другом, не о вопросе Hermes: «как
 
 [decision.sorter_call_criteria]
 # Exactly these two; call means the user addressed the agent by name.
-call = "обращается к ассистенту по имени из строки «имя агента»: зовёт его, просит или спрашивает его; имя стоит как обращение — в начале или в конце фразы, или фраза — одно имя"
-other = "не обращается к ассистенту: называет его имя в разговоре о нём или о проекте, говорит о нём в третьем лице, или имени во фразе нет"
+call = "сказана ассистенту: имя — обращение к нему, как к собеседнику на «ты»: «<имя>, сделай…», «…, <имя>?», или фраза — одно имя"
+other = "сказана не ассистенту: об ассистенте говорят в третьем лице («<имя> тормозит», «<имя> ответит», «настраивал <имя>», «<имя> это кто?»); или в фразе нет имени из строки «имя агента», даже если это просьба или вопрос"
 
 # [tools]
 # The main model's own tools. Without this section only get_time is on (local time, zoneinfo, no network);
