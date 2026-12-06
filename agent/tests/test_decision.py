@@ -31,6 +31,7 @@ def sort(
     transport: httpx.AsyncBaseTransport,
     timeout_s: float = 0.3,
     ask: Ask = "plain",
+    call: bool = False,
 ) -> Sorted | DecisionFailure:
     async def main() -> Sorted | DecisionFailure:
         client = DecisionClient(
@@ -40,7 +41,7 @@ def sort(
             sorter_timeout_s=timeout_s,
         )
         try:
-            return await client.sort(STATE, ask)
+            return await client.sort(STATE, ask, call=call)
         finally:
             await client.aclose()
 
@@ -95,6 +96,32 @@ def test_sort_read_posts_question() -> None:
     assert list(json.loads(seen[0].content)["questions"]) == ["kind", "read", "route"]
     assert isinstance(result, Sorted)
     assert (result.read, result.read_confidence) == ("read", 0.7)
+
+
+def test_sort_call_posts_question() -> None:
+    seen: list[httpx.Request] = []
+    data = sort_answer("reply")
+    answers = data["answers"]
+    assert isinstance(answers, dict)
+    answers["call"] = {"choice": "call", "confidence": 0.8}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request)
+        return httpx.Response(200, json=data)
+
+    result = sort(httpx.MockTransport(handler), call=True)
+    body = json.loads(seen[0].content)
+    assert body == sorter_body(SORTER, STATE, "d1-2B", call=True)
+    assert list(body["questions"]) == ["kind", "route", "call"]
+    assert isinstance(result, Sorted)
+    assert (result.call, result.call_confidence) == ("call", 0.8)
+
+    def bare(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json=sort_answer("reply"))
+
+    failed = sort(httpx.MockTransport(bare), call=True)
+    assert isinstance(failed, DecisionFailure)
+    assert failed.reason == "bad_answer"
 
 
 def test_sort_ok() -> None:
