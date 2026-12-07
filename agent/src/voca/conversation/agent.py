@@ -1585,7 +1585,11 @@ class VocaAgent(Agent):
             dropped, result = await self._sort(
                 text, "stt", speaking=True, ask=ask, agent_last=self._agent_last()
             )
-            if dropped and not await self._answering():
+            if (
+                dropped
+                and self._ending(text, result) is None
+                and not await self._answering()
+            ):
                 self._drop_final()
                 continue
             self.passed.append((text, result, ask))
@@ -1652,25 +1656,29 @@ class VocaAgent(Agent):
                 self.waited = event
             yield event
 
-    def _end_turn(self, text: str, result: Sorted | DecisionFailure | None) -> None:
+    def _ending(
+        self, text: str, result: Sorted | DecisionFailure | None
+    ) -> tuple[str, dict[str, object]] | None:
         if self.mode != "talk" or self.stream is not None:
-            return
-        extra: dict[str, object] = {}
+            return None
         if isinstance(result, Sorted) and result.route is not None:
             if result.route != "end" or result.route_confidence < self.end_threshold:
-                return
-            by = "end"
-            extra["confidence"] = result.route_confidence
-        else:
-            rest = tuple(word for word in words(text) if not named(word, self.names))
-            if rest not in self.stop_phrases:
-                return
-            by = "phrase"
+                return None
+            return "end", {"confidence": result.route_confidence}
+        rest = tuple(word for word in words(text) if not named(word, self.names))
+        if rest not in self.stop_phrases:
+            return None
+        return "phrase", {}
+
+    def _end_turn(self, text: str, result: Sorted | DecisionFailure | None) -> None:
+        ending = self._ending(text, result)
+        if ending is None:
+            return
         try:
             self._say_code(self.session, WAIT_TEXT)
         except RuntimeError:
             pass
-        self._set_mode("wait", by, **extra)
+        self._set_mode("wait", ending[0], **ending[1])
         raise StopResponse()
 
     async def stt_node(
@@ -1728,7 +1736,7 @@ class VocaAgent(Agent):
                     agent_last=self._agent_last(),
                 )
                 cached = (text, result, ask)
-            self._end_turn(text, cached[1] if glued is None and cached else None)
+            self._end_turn(text, cached[1] if cached is not None else None)
             if dropped and not await self._answering():
                 raise StopResponse()
             noise = noise or dropped
