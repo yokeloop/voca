@@ -59,6 +59,14 @@ class Gate:
         self.opened = asyncio.Event()
 
 
+class Clock:
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
 def active_agent(
     tmp_path: Path, sorter: FakeSorter | None, **extra: Any
 ) -> tuple[VocaAgent, Path]:
@@ -543,11 +551,13 @@ def test_activation_off_is_unchanged(tmp_path: Path) -> None:
 
 def test_idle_returns_to_wait(tmp_path: Path) -> None:
     gate = Gate()
-    agent, events = active_agent(tmp_path, FakeSorter(), sleep=gate.sleep)
+    clock = Clock()
+    agent, events = active_agent(tmp_path, FakeSorter(), sleep=gate.sleep, clock=clock)
 
     async def main() -> None:
         agent._set_mode("talk", "call")
         await until(lambda: gate.seen == [30.0])
+        clock.now = 30.0
         gate.release()
         await until(lambda: agent.mode == "wait")
 
@@ -562,36 +572,47 @@ def test_idle_returns_to_wait(tmp_path: Path) -> None:
     assert agent.idle_task is None
 
 
-def test_idle_activity_restarts_round(tmp_path: Path) -> None:
+@pytest.mark.parametrize("spoke", [10.0, 29.9])
+def test_idle_counts_from_last_activity(tmp_path: Path, spoke: float) -> None:
     gate = Gate()
-    agent, events = active_agent(tmp_path, FakeSorter(), sleep=gate.sleep)
+    clock = Clock()
+    agent, events = active_agent(tmp_path, FakeSorter(), sleep=gate.sleep, clock=clock)
 
     async def main() -> None:
         agent._set_mode("talk", "call")
         await until(lambda: len(gate.seen) == 1)
-        agent.activity += 1
+        clock.now = spoke
+        agent.on_user_transcribed(
+            cast(Any, type("Final", (), {"is_final": True, "created_at": spoke}))
+        )
+        clock.now = 30.0
         gate.release()
         await until(lambda: len(gate.seen) == 2)
         assert agent.mode == "talk"
+        clock.now = spoke + 30.0
         gate.release()
         await until(lambda: agent.mode == "wait")
 
     asyncio.run(main())
+    assert gate.seen == pytest.approx([30.0, spoke])
     assert [row["by"] for row in modes(events)] == ["call", "idle"]
 
 
 def test_idle_paused_by_stream(tmp_path: Path) -> None:
     gate = Gate()
-    agent, _ = active_agent(tmp_path, FakeSorter(), sleep=gate.sleep)
+    clock = Clock()
+    agent, _ = active_agent(tmp_path, FakeSorter(), sleep=gate.sleep, clock=clock)
 
     async def main() -> None:
         agent._set_mode("talk", "call")
         agent.stream = cast(Any, object())
         await until(lambda: len(gate.seen) == 1)
+        clock.now = 30.0
         gate.release()
         await until(lambda: len(gate.seen) == 2)
         assert agent.mode == "talk"
         agent.stream = None
+        clock.now = 60.0
         gate.release()
         await until(lambda: agent.mode == "wait")
 
