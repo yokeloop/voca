@@ -155,6 +155,11 @@ class DecisionConfig(BaseModel):
         "talk": "просто ответить словами",
         "steer": "поправка к поручению, которое Hermes уже выполняет: «пусть ещё "
         "и…», «скажи ему, чтобы…», «передай тому, что…»",
+        "end": "пользователь заканчивает разговор, прощается или отпускает "
+        "ассистента и больше ничего не просит: «отбой», «спасибо, всё», «пока», "
+        "«можешь отдыхать», «больше ничего не надо», «на сегодня всё»; не конец: "
+        "благодарность и сразу новая просьба («спасибо, а теперь погода»), «отбой "
+        "тревоги», «всё понятно, а теперь…»",
     }
     route_threshold: float = Field(default=0.4, gt=0, le=1)
     sorter_answer_instructions: str = (
@@ -413,10 +418,11 @@ class ActivationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    names: list[str] = ["вока"]
-    call_threshold: float = Field(default=0.8, ge=0, le=1)
+    names: list[str] = ["вока", "voca"]
+    call_threshold: float = Field(default=0.7, ge=0, le=1)
     stop_phrases: list[str] = ["отбой", "спасибо всё"]
     idle_s: float = Field(default=30.0, gt=0)
+    end_threshold: float = Field(default=0.8, gt=0, le=1)
 
     @model_validator(mode="after")
     def check(self) -> Self:

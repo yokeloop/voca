@@ -114,15 +114,20 @@ load_words = ["загрузи", "загрузить", "загрузись", "п�
 # Wait mode (VOCA-83): true starts the agent waiting to be addressed by name; replies without a name are dropped
 # before the turn, a reply with a name goes to the decision model (question call). false: the agent hears everything.
 enabled = false
-# Single words; the agent is addressed by one of them (lowercase, ё as е); an empty list is refused.
-names = ["вока"]
+# Single words; the agent is addressed by one of them (lowercase, ё as е); a word one letter away from a name
+# of four letters or more counts too; an empty list is refused.
+names = ["вока", "voca"]
 # The decision model's call confidence at or above this wakes the agent (bench/report_decision.md, VOCA-82).
-call_threshold = 0.8
-# A whole reply equal to one of these (same words) returns the agent to waiting with «Жду обращения.».
+call_threshold = 0.7
+# Only when the decision model is off or failed: a reply whose words without the name equal one of these returns
+# the agent to waiting with «Жду обращения.».
 stop_phrases = ["отбой", "спасибо всё"]
 # Seconds of silence on both sides after which the agent waits again; paused while the approval stream is open
 # and while Hermes waits for an answer or an approval.
 idle_s = 30
+# The decision model's route confidence of an end answer (the user ends the conversation) at or above this returns
+# the agent to waiting with «Жду обращения.»; the stop phrases above are used only when the model is off or failed.
+end_threshold = 0.8
 
 [decision]
 # The decision model sorts every user reply into noise or a reply (VOCA-46), asks whether the user wants
@@ -193,11 +198,13 @@ exit = "просит закончить с запросами и вернуть�
 other = "говорит о другом и не отвечает на запрос"
 
 [decision.sorter_route_criteria]
-# Exactly these four; work gives the reply to Hermes, quick, talk and steer go to the main model.
+# Exactly these five; work gives the reply to Hermes, quick, talk and steer go to the main model; end returns the
+# agent to waiting in wait mode ([activation].end_threshold) and goes to the main model otherwise.
 work = "поручить Hermes или агенту новую долгую работу (код, репозитории, PR, зависимости, переводы, проверки на серверах), запустить агента"
 quick = "быстрое действие самому или вопрос об уже запущенном поручении"
 talk = "просто ответить словами"
 steer = "поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»"
+end = "пользователь заканчивает разговор, прощается или отпускает ассистента и больше ничего не просит: «отбой», «спасибо, всё», «пока», «можешь отдыхать», «больше ничего не надо», «на сегодня всё»; не конец: благодарность и сразу новая просьба («спасибо, а теперь погода»), «отбой тревоги», «всё понятно, а теперь…»"
 
 [decision.sorter_answer_criteria]
 # Exactly these three; only answer sends the reply to Hermes.

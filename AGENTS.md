@@ -189,7 +189,7 @@ a section) are no longer read.
   `sorter_stream_instructions` and `sorter_stream_criteria` (exactly
   `approve`, `deny`, `next`, `repeat`, `ask`, `exit`, `other`: asked in the
   stream), `sorter_route_instructions` and `sorter_route_criteria` (exactly
-  `work`, `quick`, `talk`, `steer`: asked with every plain and read sort),
+  `work`, `quick`, `talk`, `steer`, `end`: asked with every plain and read sort),
   `route_threshold` (0.4: the confidence of a `work` answer needed to give the
   reply to Hermes in code, without the main model);
   `sorter_answer_instructions` and `sorter_answer_criteria` (exactly `answer`,
@@ -232,13 +232,21 @@ a section) are no longer read.
   empty list is refused).
 - `[activation]` — wait mode (README 1.1 «Wait mode»): `enabled` (default
   `false`: the agent hears everything; `true` starts every job waiting), `names`
-  (single words, default `["вока"]`, lowercase with ё as е; an empty list is
+  (single words, default `["вока", "voca"]`, lowercase with ё as е; a word one
+  letter away from a name of four letters or more also counts; an empty list is
   refused), `call_threshold` (the decision model's `call` confidence that wakes
-  the agent; default 0.8 from `bench/report_decision.md`, VOCA-82),
-  `stop_phrases` (whole replies that return to waiting, default «отбой»,
-  «спасибо всё»; the interruption anchors «стоп», «хватит», «стой» are not stop
-  phrases; while the approval stream is open a stop phrase goes to the stream,
-  whose `exit` move closes it, and the mode stays), `idle_s` (30: silence on both sides that returns to waiting; paused
+  the agent; default 0.7: the live stand on 2026-12-07 found 0.8 too strict,
+  `bench/report_decision.md`, VOCA-82),
+  `end_threshold` (0.8: the `route` confidence of an `end` answer — the user
+  ends the conversation — that returns to waiting with «Жду обращения.»; such a
+  reply over the agent's speech is not dropped as noise; a turn made of several
+  replies ends only by a stop phrase),
+  `stop_phrases` (the fallback when the decision model is off or failed for the
+  reply: a reply whose words without the name equal one of them returns to
+  waiting; default «отбой», «спасибо всё»; the interruption anchors «стоп»,
+  «хватит», «стой» are not stop phrases; while the approval stream is open
+  neither `end` nor a stop phrase applies: the reply goes to the stream, whose
+  `exit` move closes it, and the mode stays), `idle_s` (30: silence on both sides that returns to waiting; paused
   while the approval stream is open and while Hermes waits for an answer or an
   approval).
 - `[tools]` — the main model's own tools (README 1.1 «Own tools»): without the

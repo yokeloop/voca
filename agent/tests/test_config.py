@@ -286,14 +286,17 @@ def test_decision_rejected(
 @pytest.mark.parametrize(
     "text",
     [
-        '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\ntalk = "t"\n',
         (
             '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n'
-            'talk = "t"\nsteer = "s"\nother = "o"\n'
+            'talk = "t"\nsteer = "s"\n'
+        ),
+        (
+            '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n'
+            'talk = "t"\nsteer = "s"\nend = "e"\nother = "o"\n'
         ),
         (
             '[decision.sorter_route_criteria]\nwork = "w"\nquick = " "\n'
-            'talk = "t"\nsteer = "s"\n'
+            'talk = "t"\nsteer = "s"\nend = "e"\n'
         ),
         '[decision]\nsorter_route_instructions = ""\n',
         "[decision]\nroute_threshold = 0\n",
@@ -307,7 +310,13 @@ def test_route_criteria_must_be_complete(
     prompt = decision.sorter_prompt()
     assert prompt.route_instructions == decision.sorter_route_instructions
     assert prompt.route_criteria == decision.sorter_route_criteria
-    assert list(decision.sorter_route_criteria) == ["work", "quick", "talk", "steer"]
+    assert list(decision.sorter_route_criteria) == [
+        "work",
+        "quick",
+        "talk",
+        "steer",
+        "end",
+    ]
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
         Settings()
@@ -498,11 +507,12 @@ def test_models_rejected(
 def test_activation_defaults() -> None:
     activation = Settings().activation
     assert activation.enabled is False
-    assert activation.names == ["вока"]
-    assert activation.words() == frozenset({"вока"})
+    assert activation.names == ["вока", "voca"]
+    assert activation.words() == frozenset({"вока", "voca"})
     assert activation.stop_words() == frozenset({("отбой",), ("спасибо", "все")})
     assert activation.idle_s == 30.0
-    assert activation.call_threshold == 0.8
+    assert activation.call_threshold == 0.7
+    assert activation.end_threshold == 0.8
 
 
 def test_activation_words_lowercase(
@@ -520,6 +530,7 @@ def test_activation_words_lowercase(
         '[activation]\nstop_phrases = [" , "]\n',
         "[activation]\ncall_threshold = 1.5\n",
         "[activation]\nidle_s = 0\n",
+        "[activation]\nend_threshold = 0\n",
         '[activation]\nextra = "x"\n',
     ],
 )

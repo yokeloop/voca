@@ -178,6 +178,39 @@ def test_route_threshold_choice() -> None:
     )
 
 
+def test_end_corpus_classes() -> None:
+    cases = [
+        case for case in CORPUS["cases"] if case.get("note", "").startswith("VOCA-83")
+    ]
+    ends = [case for case in cases if case["route"] == ["end"]]
+    near = [case for case in cases if "end" not in case["route"]]
+    assert len(ends) >= 30
+    assert len(near) >= 30
+    assert len(ends) + len(near) == len(cases)
+    farewell = next(case for case in CORPUS["cases"] if case["id"] == "d200")
+    assert farewell["route"] == ["talk", "end"]
+
+
+def test_end_threshold_choice() -> None:
+    rows = [
+        route_row(["end"], "end", 0.95),
+        route_row(["end"], "end", 0.75),
+        route_row(["end"], "talk", 0.8),
+        route_row(["end"], None, 0.0),
+        route_row(["quick", "talk"], "end", 0.72),
+        route_row(["quick"], "quick", 0.9),
+        route_row(["work"], "end", 0.45),
+    ]
+    table = {row["threshold"]: row for row in bench.end_table(rows)}
+    assert list(table) == list(bench.THRESHOLDS)
+    assert table[0.4] == {"threshold": 0.4, "found": 0.5, "false": 2}
+    assert table[0.7] == {"threshold": 0.7, "found": 0.5, "false": 1}
+    assert table[0.75] == {"threshold": 0.75, "found": 0.5, "false": 0}
+    assert table[0.8] == {"threshold": 0.8, "found": 0.25, "false": 0}
+    assert bench.end_threshold(rows) == 0.75
+    assert bench.end_threshold([route_row(["talk"], "end", 0.99)]) is None
+
+
 def test_route_cases_from_labels() -> None:
     corpus = {
         "forms": {},

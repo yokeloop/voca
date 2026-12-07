@@ -185,6 +185,7 @@ async def entrypoint(ctx: JobContext) -> None:
         call_threshold=settings.activation.call_threshold,
         stop_phrases=settings.activation.stop_words(),
         idle_s=settings.activation.idle_s,
+        end_threshold=settings.activation.end_threshold,
     )
     turns.voice = agent.say_filler
     if delegation is not None:
