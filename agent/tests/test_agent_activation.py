@@ -651,6 +651,36 @@ def test_idle_counts_from_last_activity(tmp_path: Path, spoke: float) -> None:
     assert [row["by"] for row in modes(events)] == ["call", "idle"]
 
 
+def test_idle_rechecks_activity_after_pause_check(tmp_path: Path) -> None:
+    gate = Gate()
+    clock = Clock()
+    agent, events = active_agent(tmp_path, FakeSorter(), sleep=gate.sleep, clock=clock)
+    checks: list[float] = []
+
+    async def paused() -> bool:
+        checks.append(clock.now)
+        if len(checks) == 1:
+            agent.active_at = clock.now
+        return False
+
+    agent._paused = paused  # type: ignore[method-assign]
+
+    async def main() -> None:
+        agent._set_mode("talk", "call")
+        await until(lambda: len(gate.seen) == 1)
+        clock.now = 30.0
+        gate.release()
+        await until(lambda: len(gate.seen) == 2)
+        assert agent.mode == "talk"
+        clock.now = 60.0
+        gate.release()
+        await until(lambda: agent.mode == "wait")
+
+    asyncio.run(main())
+    assert gate.seen == [30.0, 30.0]
+    assert [row["by"] for row in modes(events)] == ["call", "idle"]
+
+
 def test_idle_paused_by_stream(tmp_path: Path) -> None:
     gate = Gate()
     clock = Clock()

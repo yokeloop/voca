@@ -666,6 +666,8 @@ class VocaAgent(Agent):
             if await self._paused():
                 since = self.clock()
                 continue
+            if max(since, self.active_at) + self.idle_s - self.clock() > 0:
+                continue
             self._set_mode("wait", "idle")
             return
 
