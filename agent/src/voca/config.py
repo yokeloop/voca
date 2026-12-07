@@ -21,11 +21,13 @@ from pydantic_settings import (
 from voca.conversation.approval_stream import Thresholds
 from voca.conversation.verdict import (
     ANSWERS,
+    CALLS,
     KINDS,
     MOVES,
     READS,
     ROUTES,
     SorterPrompt,
+    words,
 )
 
 WORD = re.compile(r"^\w+$")
@@ -153,6 +155,11 @@ class DecisionConfig(BaseModel):
         "talk": "просто ответить словами",
         "steer": "поправка к поручению, которое Hermes уже выполняет: «пусть ещё "
         "и…», «скажи ему, чтобы…», «передай тому, что…»",
+        "end": "пользователь заканчивает разговор, прощается или отпускает "
+        "ассистента и больше ничего не просит: «отбой», «спасибо, всё», «пока», "
+        "«можешь отдыхать», «больше ничего не надо», «на сегодня всё»; не конец: "
+        "благодарность и сразу новая просьба («спасибо, а теперь погода»), «отбой "
+        "тревоги», «всё понятно, а теперь…»",
     }
     route_threshold: float = Field(default=0.4, gt=0, le=1)
     sorter_answer_instructions: str = (
@@ -179,6 +186,21 @@ class DecisionConfig(BaseModel):
     }
     answer_threshold: float = Field(default=0.7, gt=0, le=1)
     answer_check_low: float = Field(default=0.3, gt=0, le=1)
+    sorter_call_instructions: str = (
+        "Голосового ассистента зовут по имени; его имена — в состоянии, в строке "
+        "«имя агента». Фраза пользователя распознана из речи, рядом могут говорить "
+        "другие люди. Кому сказана фраза: самому ассистенту, которого позвали по "
+        "имени, или другим людям, которые говорят об ассистенте или о проекте с тем "
+        "же названием?"
+    )
+    sorter_call_criteria: dict[str, str] = {
+        "call": "сказана ассистенту: имя — обращение к нему, как к собеседнику на "
+        "«ты»: «<имя>, сделай…», «…, <имя>?», или фраза — одно имя",
+        "other": "сказана не ассистенту: об ассистенте говорят в третьем лице "
+        "(«<имя> тормозит», «<имя> ответит», «настраивал <имя>», «<имя> это "
+        "кто?»); или в фразе нет имени из строки «имя агента», даже если это "
+        "просьба или вопрос",
+    }
     threshold_low: float = Field(default=0.45, gt=0, le=1)
     threshold_medium: float = Field(default=0.50, gt=0, le=1)
     threshold_high: float = Field(default=0.59, gt=0, le=1)
@@ -205,6 +227,8 @@ class DecisionConfig(BaseModel):
             raise ValueError(
                 "decision.sorter_answer_criteria: нужны " + ", ".join(ANSWERS)
             )
+        if set(self.sorter_call_criteria) != set(CALLS):
+            raise ValueError("decision.sorter_call_criteria: нужны " + ", ".join(CALLS))
         texts = {
             "url": self.url,
             "model": self.model,
@@ -233,6 +257,11 @@ class DecisionConfig(BaseModel):
                 f"sorter_answer_criteria.{name}": text
                 for name, text in self.sorter_answer_criteria.items()
             },
+            "sorter_call_instructions": self.sorter_call_instructions,
+            **{
+                f"sorter_call_criteria.{name}": text
+                for name, text in self.sorter_call_criteria.items()
+            },
         }
         for name, text in texts.items():
             if not text.strip():
@@ -259,6 +288,8 @@ class DecisionConfig(BaseModel):
             route_criteria=dict(self.sorter_route_criteria),
             answer_instructions=self.sorter_answer_instructions,
             answer_criteria=dict(self.sorter_answer_criteria),
+            call_instructions=self.sorter_call_instructions,
+            call_criteria=dict(self.sorter_call_criteria),
         )
 
     def thresholds(self) -> Thresholds:
@@ -383,6 +414,51 @@ class ModelsConfig(BaseModel):
         return frozenset(word.lower().replace("ё", "е") for word in self.load_words)
 
 
+class ActivationConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    names: list[str] = ["джарвис", "jarvis"]
+    call_threshold: float = Field(default=0.7, ge=0, le=1)
+    stop_phrases: list[str] = [
+        "отбой",
+        "спасибо всё",
+        "всё",
+        "всё пока",
+        "пока",
+        "жди обращения",
+        "ждать обращения",
+        "хватит",
+        "на сегодня всё",
+        "всё хватит",
+        "хватит на сегодня",
+        "на сегодня хватит",
+        "мы закончили",
+        "закончили",
+    ]
+    idle_s: float = Field(default=30.0, gt=0)
+    call_timeout_s: float = Field(default=1.5, gt=0)
+    end_threshold: float = Field(default=0.85, gt=0, le=1)
+
+    @model_validator(mode="after")
+    def check(self) -> Self:
+        if not self.names:
+            raise ValueError("activation.names: нужно хотя бы одно имя")
+        for name in self.names:
+            if not WORD.match(name):
+                raise ValueError(f"activation.names: одно слово: {name!r}")
+        for phrase in self.stop_phrases:
+            if not words(phrase):
+                raise ValueError(f"activation.stop_phrases: пустая фраза: {phrase!r}")
+        return self
+
+    def words(self) -> frozenset[str]:
+        return frozenset(name.lower().replace("ё", "е") for name in self.names)
+
+    def stop_words(self) -> frozenset[tuple[str, ...]]:
+        return frozenset(tuple(words(phrase)) for phrase in self.stop_phrases)
+
+
 class ToolsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -452,6 +528,7 @@ class Settings(BaseSettings):
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    activation: ActivationConfig = Field(default_factory=ActivationConfig)
     tools: ToolsConfig | None = None
 
     @field_validator("instructions_dir")

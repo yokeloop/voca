@@ -237,6 +237,8 @@ def test_decision_defaults() -> None:
         "exit",
         "other",
     }
+    assert prompt.call_instructions == decision.sorter_call_instructions
+    assert set(prompt.call_criteria) == {"call", "other"}
 
 
 def test_decision_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -284,14 +286,17 @@ def test_decision_rejected(
 @pytest.mark.parametrize(
     "text",
     [
-        '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\ntalk = "t"\n',
         (
             '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n'
-            'talk = "t"\nsteer = "s"\nother = "o"\n'
+            'talk = "t"\nsteer = "s"\n'
+        ),
+        (
+            '[decision.sorter_route_criteria]\nwork = "w"\nquick = "q"\n'
+            'talk = "t"\nsteer = "s"\nend = "e"\nother = "o"\n'
         ),
         (
             '[decision.sorter_route_criteria]\nwork = "w"\nquick = " "\n'
-            'talk = "t"\nsteer = "s"\n'
+            'talk = "t"\nsteer = "s"\nend = "e"\n'
         ),
         '[decision]\nsorter_route_instructions = ""\n',
         "[decision]\nroute_threshold = 0\n",
@@ -305,7 +310,13 @@ def test_route_criteria_must_be_complete(
     prompt = decision.sorter_prompt()
     assert prompt.route_instructions == decision.sorter_route_instructions
     assert prompt.route_criteria == decision.sorter_route_criteria
-    assert list(decision.sorter_route_criteria) == ["work", "quick", "talk", "steer"]
+    assert list(decision.sorter_route_criteria) == [
+        "work",
+        "quick",
+        "talk",
+        "steer",
+        "end",
+    ]
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
         Settings()
@@ -337,6 +348,28 @@ def test_answer_criteria_must_be_complete(
     assert prompt.answer_criteria == decision.sorter_answer_criteria
     assert list(decision.sorter_answer_criteria) == ["answer", "ask", "other"]
     assert decision.answer_check_low == 0.3
+    write_config(tmp_path, monkeypatch, text)
+    with pytest.raises(pydantic.ValidationError):
+        Settings()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        '[decision.sorter_call_criteria]\ncall = "c"\n',
+        '[decision.sorter_call_criteria]\ncall = "c"\nother = "o"\nmore = "m"\n',
+        '[decision.sorter_call_criteria]\ncall = "c"\nother = " "\n',
+        '[decision]\nsorter_call_instructions = ""\n',
+    ],
+)
+def test_call_criteria_must_be_complete(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    decision = Settings().decision
+    prompt = decision.sorter_prompt()
+    assert prompt.call_instructions == decision.sorter_call_instructions
+    assert prompt.call_criteria == decision.sorter_call_criteria
+    assert list(decision.sorter_call_criteria) == ["call", "other"]
     write_config(tmp_path, monkeypatch, text)
     with pytest.raises(pydantic.ValidationError):
         Settings()
@@ -464,6 +497,63 @@ def test_models_env_override(monkeypatch: pytest.MonkeyPatch) -> None:
     ],
 )
 def test_models_rejected(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    write_config(tmp_path, monkeypatch, text)
+    with pytest.raises(ValueError):
+        Settings()
+
+
+def test_activation_defaults() -> None:
+    activation = Settings().activation
+    assert activation.enabled is False
+    assert activation.names == ["джарвис", "jarvis"]
+    assert activation.words() == frozenset({"джарвис", "jarvis"})
+    assert activation.stop_words() == frozenset(
+        {
+            ("отбой",),
+            ("спасибо", "все"),
+            ("все",),
+            ("все", "пока"),
+            ("пока",),
+            ("жди", "обращения"),
+            ("ждать", "обращения"),
+            ("хватит",),
+            ("на", "сегодня", "все"),
+            ("все", "хватит"),
+            ("хватит", "на", "сегодня"),
+            ("на", "сегодня", "хватит"),
+            ("мы", "закончили"),
+            ("закончили",),
+        }
+    )
+    assert activation.idle_s == 30.0
+    assert activation.call_timeout_s == 1.5
+    assert activation.call_threshold == 0.7
+    assert activation.end_threshold == 0.85
+
+
+def test_activation_words_lowercase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    write_config(tmp_path, monkeypatch, '[activation]\nnames = ["Вока", "VOCA"]\n')
+    assert Settings().activation.words() == frozenset({"вока", "voca"})
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[activation]\nnames = []\n",
+        '[activation]\nnames = ["два слова"]\n',
+        '[activation]\nstop_phrases = [" , "]\n',
+        "[activation]\ncall_threshold = 1.5\n",
+        "[activation]\nidle_s = 0\n",
+        "[activation]\ncall_timeout_s = 0\n",
+        "[activation]\nend_threshold = 0\n",
+        '[activation]\nextra = "x"\n',
+    ],
+)
+def test_activation_rejected(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
     write_config(tmp_path, monkeypatch, text)

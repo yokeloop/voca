@@ -41,12 +41,14 @@ class FakeSorter:
         self.failure = failure
         self.seen: list[dict[str, str]] = []
         self.asks: list[Ask] = []
+        self.calls: list[bool] = []
 
     async def sort(
-        self, state: dict[str, str], ask: Ask = "plain"
+        self, state: dict[str, str], ask: Ask = "plain", *, call: bool = False
     ) -> Sorted | DecisionFailure:
         self.seen.append(state)
         self.asks.append(ask)
+        self.calls.append(call)
         found = self.script.get(state["фраза пользователя"])
         return found if found is not None else DecisionFailure(self.failure, 300)
 
@@ -64,6 +66,7 @@ def make_agent(
     sorter: FakeSorter | None = None,
     sorter_prompt: SorterPrompt | None = None,
     memory_path: Path | None = None,
+    **agent_kwargs: Any,
 ) -> tuple[VocaAgent, Path, Path, CardState]:
     directory = tmp_path / "instructions"
     shutil.copytree(EXAMPLE, directory)
@@ -86,6 +89,7 @@ def make_agent(
         sorter=sorter,
         sorter_prompt=sorter_prompt,
         memory_path=memory_path,
+        **agent_kwargs,
     )
     return agent, directory, events, cards
 

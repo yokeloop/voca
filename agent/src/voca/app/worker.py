@@ -36,7 +36,7 @@ from voca.app.wiring import (
     make_summarizer,
     make_tools,
 )
-from voca.clientio.actions import bind_actions
+from voca.clientio.actions import bind_actions, bind_activation
 from voca.clientio.browser import BrowserRpc
 from voca.clientio.cards import CardState
 from voca.clientio.history import HistoryChannel, send_on_wait
@@ -132,7 +132,9 @@ async def entrypoint(ctx: JobContext) -> None:
         items=len(restored.items),
         estimate=sum(item.tokens for item in records(restored)),
     )
-    cards = CardState(instructions)
+    cards = CardState(
+        instructions, mode="wait" if settings.activation.enabled else "off"
+    )
     cards.bind(ctx.room)
     if tasks is not None:
         cards.bind_tasks(tasks)
@@ -182,8 +184,15 @@ async def entrypoint(ctx: JobContext) -> None:
         answer_check_low=settings.decision.answer_check_low,
         tools=own,
         complete=complete,
+        activation=settings.activation.enabled,
+        names=settings.activation.words(),
+        call_threshold=settings.activation.call_threshold,
+        stop_phrases=settings.activation.stop_words(),
+        idle_s=settings.activation.idle_s,
+        end_threshold=settings.activation.end_threshold,
     )
     turns.voice = agent.say_filler
+    bind_activation(ctx.room, agent.activation_from_page)
     if delegation is not None:
         delegation.on_change = agent.on_task_change
         bind_actions(ctx.room, agent.approve_from_page, agent.cancel_from_page)

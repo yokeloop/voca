@@ -110,6 +110,30 @@ answer_timeout_s = 300
 # While llm is unloaded, a reply with one of these words loads every model back.
 load_words = ["загрузи", "загрузить", "загрузись", "проснись"]
 
+[activation]
+# Wait mode (VOCA-83): true starts the agent waiting to be addressed by name; replies without a name are dropped
+# before the turn, a reply with a name goes to the decision model (question call). false: the agent hears everything.
+enabled = false
+# Single words; the agent is addressed by one of them (lowercase, ё as е); a word one letter away from a name
+# of four letters or more counts too; an empty list is refused.
+names = ["джарвис", "jarvis"]
+# The decision model's call confidence at or above this wakes the agent (bench/report_decision.md, VOCA-82).
+call_threshold = 0.7
+# Commands: in the conversation a reply whose words without the name equal one of these, or whose every clause
+# between punctuation marks (`, . ; ! ? : …`, a dash) does (ё as е), returns the agent to waiting with «Жду обращения.»,
+# with the decision model on or off. «стоп» is not one: it stops the agent's speech.
+stop_phrases = ["отбой", "спасибо всё", "всё", "всё пока", "пока", "жди обращения", "ждать обращения", "хватит", "на сегодня всё", "всё хватит", "хватит на сегодня", "на сегодня хватит", "мы закончили", "закончили"]
+# Seconds since the last activity on either side (a speech state change or a final transcript) after which the agent
+# waits again, unless something pauses it at that moment (the approval stream is open, Hermes waits for an answer
+# or an approval).
+idle_s = 30
+# Seconds to wait for the decision model on a reply heard while waiting (question call); [decision].sorter_timeout_s
+# is too short while the GPU is shared with the main model and TTS. A failure still switches to the conversation.
+call_timeout_s = 1.5
+# The decision model's route confidence of an end answer (the user ends the conversation) at or above this returns
+# the agent to waiting with «Жду обращения.» (bench/report_decision.md, VOCA-83); the stop phrases above apply first.
+end_threshold = 0.85
+
 [decision]
 # The decision model sorts every user reply into noise or a reply (VOCA-46), asks whether the user wants
 # the waiting Hermes approval requests read, and sorts the answers in the notification stream (VOCA-61):
@@ -155,6 +179,8 @@ answer_threshold = 0.7
 # (the question, the choices and the reply, no tools, 8 s): answer goes to Hermes, ask is explained, anything else
 # is other.
 answer_check_low = 0.3
+# The call question, asked together with kind and route only when the caller requests it, the agent's names as the state line «имя агента»: did the user address the agent by name; the criteria are [decision.sorter_call_criteria].
+sorter_call_instructions = "Голосового ассистента зовут по имени; его имена — в состоянии, в строке «имя агента». Фраза пользователя распознана из речи, рядом могут говорить другие люди. Кому сказана фраза: самому ассистенту, которого позвали по имени, или другим людям, которые говорят об ассистенте или о проекте с тем же названием?"
 
 [decision.sorter_criteria]
 # Exactly these two; noise is dropped, reply makes a turn.
@@ -177,17 +203,24 @@ exit = "просит закончить с запросами и вернуть�
 other = "говорит о другом и не отвечает на запрос"
 
 [decision.sorter_route_criteria]
-# Exactly these four; work gives the reply to Hermes, quick, talk and steer go to the main model.
+# Exactly these five; work gives the reply to Hermes, quick, talk and steer go to the main model; end returns the
+# agent to waiting in wait mode ([activation].end_threshold) and goes to the main model otherwise.
 work = "поручить Hermes или агенту новую долгую работу (код, репозитории, PR, зависимости, переводы, проверки на серверах), запустить агента"
 quick = "быстрое действие самому или вопрос об уже запущенном поручении"
 talk = "просто ответить словами"
 steer = "поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»"
+end = "пользователь заканчивает разговор, прощается или отпускает ассистента и больше ничего не просит: «отбой», «спасибо, всё», «пока», «можешь отдыхать», «больше ничего не надо», «на сегодня всё»; не конец: благодарность и сразу новая просьба («спасибо, а теперь погода»), «отбой тревоги», «всё понятно, а теперь…»"
 
 [decision.sorter_answer_criteria]
 # Exactly these three; only answer sends the reply to Hermes.
 answer = "отвечает на вопрос Hermes: выбирает вариант или даёт своё значение вместо вариантов — называет имя, название, цвет, текст или решение, соглашается, отказывается или просит пропустить, даже одним словом и с вопросительной интонацией без вопросительного слова: «третий», «давай жёлтый», «назови его сводка за неделю», «да, стирай», «не надо, оставь», «красный?»"
 ask = "спрашивает о самом вопросе Hermes, а не отвечает: просит объяснить, уточнить, повторить, сравнить варианты или посоветовать, переспрашивает о варианте с вопросительным словом, сомневается или просит время подумать: «а для чего это?», «а какой красный?», «почему именно так?», «чем они отличаются?», «скажи ещё раз, что он спросил», «а ты бы что выбрал?», «секунду, я соображу»"
 other = "говорит о другом, не о вопросе Hermes: «какая погода?», «запомни, что…», новая просьба: «поручи ему ещё…»"
+
+[decision.sorter_call_criteria]
+# Exactly these two; call means the user addressed the agent by name.
+call = "сказана ассистенту: имя — обращение к нему, как к собеседнику на «ты»: «<имя>, сделай…», «…, <имя>?», или фраза — одно имя"
+other = "сказана не ассистенту: об ассистенте говорят в третьем лице («<имя> тормозит», «<имя> ответит», «настраивал <имя>», «<имя> это кто?»); или в фразе нет имени из строки «имя агента», даже если это просьба или вопрос"
 
 # [tools]
 # The main model's own tools. Without this section only get_time is on (local time, zoneinfo, no network);

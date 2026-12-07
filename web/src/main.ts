@@ -6,9 +6,11 @@ import {
   deviceName,
   disconnect,
   type Handlers,
+  type Mode,
   setTrackMuted,
 } from "./room";
 import {
+  chime,
   render,
   replaceHistory,
   replaceTasks,
@@ -16,9 +18,12 @@ import {
   setConnected,
   setErrorLine,
   setMicrophoneLabel,
+  setMode,
+  setModeAction,
   setState,
   setTaskActions,
   stateLabel,
+  unlockChime,
   upsertSegment,
   upsertTask,
 } from "./ui";
@@ -48,15 +53,21 @@ if (app) {
       choice: kind === "approve" ? "once" : "deny",
     });
   });
+  setModeAction(async (target) =>
+    room === undefined
+      ? { ok: false, error: "нет подключения" }
+      : act(room, "voca.activation", { mode: target }),
+  );
   let connection = ConnectionState.Disconnected;
   let agent: string | undefined;
+  let mode: Mode | undefined;
   let wanted = false;
   let microphone = true;
   let connecting = false;
   let generation = 0;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const update = () => setState(stateLabel(connection, agent));
+  const update = () => setState(stateLabel(connection, agent, mode));
   const stop = () => {
     wanted = false;
     connecting = false;
@@ -97,7 +108,14 @@ if (app) {
       },
       cards(state) {
         if (live()) {
+          const previous = mode;
+          mode = state.mode;
+          if (previous === "wait" && mode === "talk") {
+            chime();
+          }
           setCards(state);
+          setMode(mode);
+          update();
         }
       },
       history(items) {
@@ -128,6 +146,8 @@ if (app) {
         connection = state;
         if (state === ConnectionState.Disconnected) {
           agent = undefined;
+          mode = undefined;
+          setMode(undefined);
           room = undefined;
           setCards(undefined);
         }
@@ -182,6 +202,8 @@ if (app) {
     stop();
     connection = ConnectionState.Disconnected;
     agent = undefined;
+    mode = undefined;
+    setMode(undefined);
     setCards(undefined);
     update();
     if (current !== undefined) {
@@ -218,6 +240,7 @@ if (app) {
       if (!wanted) {
         wanted = true;
         setConnected(true);
+        unlockChime();
         await open();
       } else {
         await leave();

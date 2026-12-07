@@ -446,12 +446,14 @@ class FakeSorter:
         self.failure = failure
         self.seen: list[dict[str, str]] = []
         self.asks: list[Ask] = []
+        self.calls: list[bool] = []
 
     async def sort(
-        self, state: dict[str, str], ask: Ask = "plain"
+        self, state: dict[str, str], ask: Ask = "plain", *, call: bool = False
     ) -> Sorted | DecisionFailure:
         self.seen.append(state)
         self.asks.append(ask)
+        self.calls.append(call)
         found = self.script.get(state["фраза пользователя"])
         return found if found is not None else DecisionFailure(self.failure, 300)
 
@@ -469,6 +471,7 @@ class Stand:
         limits: Limits | None = None,
         summarizer: Summarizer | None = None,
         models: Models | None = None,
+        agent_kwargs: dict[str, Any] | None = None,
         browser: Browser | None = None,
     ) -> None:
         self.sorter = sorter
@@ -486,6 +489,7 @@ class Stand:
         self.limits = limits
         self.summarizer = summarizer
         self.models = models
+        self.agent_kwargs = agent_kwargs
         self.browser = browser
         self.agent = self.make_agent()
         self.history = asyncio.Event()
@@ -509,6 +513,7 @@ class Stand:
             models=self.models,
             browser=self.browser,
             load_words=frozenset({"загрузи"}),
+            **(self.agent_kwargs or {}),
         )
         self.service.on_change = agent.on_task_change
         return agent

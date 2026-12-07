@@ -189,7 +189,7 @@ a section) are no longer read.
   `sorter_stream_instructions` and `sorter_stream_criteria` (exactly
   `approve`, `deny`, `next`, `repeat`, `ask`, `exit`, `other`: asked in the
   stream), `sorter_route_instructions` and `sorter_route_criteria` (exactly
-  `work`, `quick`, `talk`, `steer`: asked with every plain and read sort),
+  `work`, `quick`, `talk`, `steer`, `end`: asked with every plain and read sort),
   `route_threshold` (0.4: the confidence of a `work` answer needed to give the
   reply to Hermes in code, without the main model);
   `sorter_answer_instructions` and `sorter_answer_criteria` (exactly `answer`,
@@ -200,7 +200,12 @@ a section) are no longer read.
   the question by a side call; below it the turn is ordinary),
   `answer_check_low` (0.3, at most `answer_threshold`: from it up to the
   threshold an `answer` answer is checked by a side call of the main model,
-  whose JSON choice decides); `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
+  whose JSON choice decides); `sorter_call_instructions` and
+  `sorter_call_criteria` (exactly `call`, `other`: asked together with `kind`
+  and `route` only when the caller requests it, `call=True`; the agent's names
+  come in the state line «имя агента»; VOCA-82 measures it on the text corpus,
+  the threshold `call_threshold` is proposed in `bench/report_decision.md`);
+  `threshold_low`, `threshold_medium`, `threshold_high` (0.45, 0.50,
   0.59: the confidence of an `approve` or `deny` answer in the stream needed
   to act on a request of that danger level);
   `sorter_timeout_s` (0.3); `sorter_keep_words` (single words; a reply with
@@ -225,6 +230,34 @@ a section) are no longer read.
   read from it) and `load_words` (single words; while `llm` is unloaded a reply
   with one of them loads every model; the first one is spoken in the reply; an
   empty list is refused).
+- `[activation]` — wait mode (README 1.1 «Wait mode»): `enabled` (default
+  `false`: the agent hears everything; `true` starts every job waiting), `names`
+  (single words, default `["джарвис", "jarvis"]`, lowercase with ё as е; a word one
+  letter away from a name of four letters or more also counts; an empty list is
+  refused), `call_threshold` (the decision model's `call` confidence that wakes
+  the agent; default 0.7: the live stand on 2026-12-07 found 0.8 too strict,
+  `bench/report_decision.md`, VOCA-82),
+  `end_threshold` (0.85, `bench/report_decision.md`, VOCA-83: the `route` confidence of an `end` answer — the user
+  ends the conversation — that returns to waiting with «Жду обращения.»; such a
+  reply over the agent's speech is not dropped as noise; a turn made of several
+  replies ends only by a stop phrase),
+  `stop_phrases` (commands, applied before `end` with the decision model on or
+  off: in the conversation a reply whose words without the name equal one of
+  them, ё as е, or whose every non-empty clause between punctuation marks
+  (`, . ; ! ? : …`, a dash) equals one of them, returns to waiting; default
+  «отбой», «спасибо всё», «всё», «всё пока», «пока», «жди обращения», «ждать
+  обращения», «хватит», «на сегодня всё», «всё хватит», «хватит на сегодня»,
+  «на сегодня хватит», «мы закончили», «закончили»; «стоп» and «стой» are not stop
+  phrases, they stop the agent's speech; while the approval stream is open
+  neither `end` nor a stop phrase applies: the reply goes to the stream, whose
+  `exit` move closes it, and the mode stays; a reply with a word starting with
+  «отключ» is never ended by either nor dropped as noise over the agent's
+  speech, it goes on as a turn so the main model calls `leave_room`), `idle_s` (30: seconds since the
+  last activity on either side — a speech state change or a final transcript —
+  that return to waiting when nothing pauses it then; paused while the approval
+  stream is open and while Hermes waits for an answer or an approval), `call_timeout_s` (1.5, above 0: the decision model's deadline for a
+  reply heard while waiting, the `wait` branch; other replies keep
+  `[decision].sorter_timeout_s`).
 - `[tools]` — the main model's own tools (README 1.1 «Own tools»): without the
   section only `get_time` is on; the section turns on `get_weather` with
   `weather_city` (the default city; empty — the agent asks); `firecrawl_key_file`
@@ -448,7 +481,12 @@ classes come from `livekit-api` in the `agent/` environment.
 - The agent sends a JSON `state` message on the text stream topic
   `voca.cards`: `{"type": "state", "instructions_sha256",
   "instructions_source": "fresh"|"last_valid", "instructions_error":
-  string|null, "components": {"stt", "llm", "tts": "ok"|"down"}}`.
+  string|null, "components": {"stt", "llm", "tts": "ok"|"down"}, "mode":
+  "off"|"wait"|"talk"}`. `mode` is the wait mode of the agent (README 1.1
+  «Wait mode»): `[activation].enabled` at job start, then the voice (the
+  name), the idle timeout, an `end` answer of the decision model or a stop
+  phrase, a Hermes announcement or the page's buttons; the message goes out on
+  every change of `mode`.
 - The message goes out at the start of the session, when a participant
   connects and on every change.
 - A component is `down` after an unrecoverable error and `ok` after the first
@@ -482,6 +520,16 @@ classes come from `livekit-api` in the `agent/` environment.
   (only with a `request_id`); every open card has «Отменить задачу». A
   `waiting_answer` card shows «ждёт ответа», «Hermes спрашивает: <question>»
   and the choices; it has no answer buttons, the answer is spoken.
+- The status line shows «Жду обращения» in `wait`, «Разговор · <agent
+  state>» in `talk` («Разговор» alone without a known agent state), the agent
+  state as before in `off`; connection states («отключено», «подключение…»)
+  go first. Under it the buttons «Ждать обращения» (enabled in `off` and
+  `talk`) and «Слушать всё» (enabled in `wait` and `talk`) call
+  `voca.activation` with `wait` and `off`; both are disabled without a
+  connection or a known mode and while the call runs; an error shows
+  «ошибка: …». On a change from `wait` to `talk` the page plays one Web Audio
+  tone (880 Hz, 150 ms); the audio context is unlocked by «Подключиться» and
+  the mode buttons; the first `state` after a (re)connect plays nothing.
 - The page calls RPC methods of the agent participant (the one with
   `lk.agent.state`): `voca.approve` with `{"tool_call_id", "request_id",
   "choice": "once"|"deny"}` and `voca.cancel_task` with `{"tool_call_id"}`,
@@ -491,6 +539,14 @@ classes come from `livekit-api` in the `agent/` environment.
   request only when `request_id` matches the waiting one, puts a fact into the model's
   context, and the agent says the fixed phrase «Разрешил.» or «Отклонил.» in the
   event speech.
+- `voca.activation` with `{"mode": "off"|"wait"}`: registered always, with or
+  without Hermes; it answers `{"ok": true}` right after the switch (the same
+  mode is a no-op), the new mode arrives as a `state` message; any other
+  payload, `"talk"` included, gives «неверный запрос». The choice lasts until
+  the agent restarts; then the mode comes from `[activation].enabled` again.
+  The switch always acts, also while the approval stream is open or Hermes
+  waits for an answer or an approval: while waiting, a spoken answer to an
+  open request needs the name; the card buttons keep working.
 - The agent calls RPC methods of the linked `user-*` participant:
   `voca.microphone` only with `{"enabled": false}` (any other payload gives
   «неверный запрос») and `voca.leave` with `{}`. The answer is `{"ok": true}`

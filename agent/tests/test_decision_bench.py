@@ -4,7 +4,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
-from voca.conversation.verdict import ANSWERS, MOVES, READS, ROUTES
+from voca.conversation.verdict import ANSWERS, CALLS, MOVES, READS, ROUTES
 
 
 def load() -> ModuleType:
@@ -99,6 +99,7 @@ def test_forms_send_agent_questions() -> None:
     assert list(bench.questions_of("route")) == ["kind", "route"]
     assert list(bench.questions_of("stream")) == ["stream"]
     assert list(bench.questions_of("answer")) == ["answer"]
+    assert list(bench.questions_of("call")) == ["kind", "route", "call"]
     assert list(CORPUS["forms"]) == ["danger"]
 
 
@@ -108,7 +109,30 @@ def test_corpus_labels_and_tasks() -> None:
         assert set(case.get("read", [])) <= set(READS), case["id"]
         assert set(case.get("route", [])) <= set(ROUTES), case["id"]
         assert set(case.get("answer", [])) <= set(ANSWERS), case["id"]
+        assert set(case.get("call", [])) <= set(CALLS), case["id"]
     assert all(request["task"] for request in CORPUS["requests"])
+
+
+def test_corpus_ids_unique() -> None:
+    ids = [case["id"] for case in CORPUS["cases"]]
+    assert len(ids) == len(set(ids))
+
+
+def test_call_corpus_classes() -> None:
+    names = CORPUS["names"]
+    cases = [case for case in CORPUS["cases"] if "call" in case]
+    ids = [case["id"] for case in cases]
+    assert ids == [f"d{number}" for number in range(309, 309 + len(cases))]
+    classes = [bench.call_class(case["phrase"], case["call"], names) for case in cases]
+    for name in ("call", "mention", "plain"):
+        assert classes.count(name) >= 30, name
+    for case in cases:
+        if case["call"] == ["call"]:
+            assert bench.call_class(case["phrase"], ["other"], names) == "mention"
+    phrases = [case["phrase"] for case in cases]
+    assert any(case["phrase"] == "Вока." and case["call"] == ["call"] for case in cases)
+    assert any("VOCA" in phrase for phrase in phrases)
+    assert any("Voca" in phrase for phrase in phrases)
 
 
 def test_stream_cases_read_the_request() -> None:
@@ -157,6 +181,39 @@ def test_route_threshold_choice() -> None:
         0.7,
         True,
     )
+
+
+def test_end_corpus_classes() -> None:
+    cases = [
+        case for case in CORPUS["cases"] if case.get("note", "").startswith("VOCA-83")
+    ]
+    ends = [case for case in cases if case["route"] == ["end"]]
+    near = [case for case in cases if "end" not in case["route"]]
+    assert len(ends) >= 30
+    assert len(near) >= 30
+    assert len(ends) + len(near) == len(cases)
+    farewell = next(case for case in CORPUS["cases"] if case["id"] == "d200")
+    assert farewell["route"] == ["talk", "end"]
+
+
+def test_end_threshold_choice() -> None:
+    rows = [
+        route_row(["end"], "end", 0.95),
+        route_row(["end"], "end", 0.75),
+        route_row(["end"], "talk", 0.8),
+        route_row(["end"], None, 0.0),
+        route_row(["quick", "talk"], "end", 0.72),
+        route_row(["quick"], "quick", 0.9),
+        route_row(["work"], "end", 0.45),
+    ]
+    table = {row["threshold"]: row for row in bench.end_table(rows)}
+    assert list(table) == list(bench.THRESHOLDS)
+    assert table[0.4] == {"threshold": 0.4, "found": 0.5, "false": 2}
+    assert table[0.7] == {"threshold": 0.7, "found": 0.5, "false": 1}
+    assert table[0.75] == {"threshold": 0.75, "found": 0.5, "false": 0}
+    assert table[0.8] == {"threshold": 0.8, "found": 0.25, "false": 0}
+    assert bench.end_threshold(rows) == 0.75
+    assert bench.end_threshold([route_row(["talk"], "end", 0.99)]) is None
 
 
 def test_route_cases_from_labels() -> None:
@@ -209,6 +266,94 @@ def test_answer_cases_and_score() -> None:
     assert asked["allowed"] == ["ask"]
     scored = bench.score("answer", asked, {"answer": ("ask", 0.8)})
     assert scored["passed"] is True
+
+
+def test_call_cases_and_score() -> None:
+    corpus = {
+        "names": ["Вока", "Voca"],
+        "forms": {},
+        "requests": [],
+        "cases": [
+            {
+                "id": "a",
+                "agent_last": "",
+                "requests": [],
+                "phrase": "Вока, который час?",
+                "call": ["call"],
+            },
+            {
+                "id": "b",
+                "agent_last": "Привет.",
+                "phrase": "Разбери логи.",
+                "route": ["work"],
+            },
+        ],
+    }
+    [(item, state, questions)] = bench.calls("call", corpus)
+    assert item["allowed"] == ["call"]
+    assert state == {
+        "последняя фраза агента": "",
+        "фраза пользователя": "Вока, который час?",
+        "имя агента": "Вока, Voca",
+    }
+    assert list(questions) == ["kind", "route", "call"]
+    [(_, routed, _)] = bench.calls("route", corpus)
+    assert "имя агента" not in routed
+    answers = {"kind": ("reply", 0.9), "route": ("talk", 0.8), "call": ("call", 0.8)}
+    assert bench.score("call", item, answers)["passed"] is True
+    answers["call"] = ("other", 0.8)
+    assert bench.score("call", item, answers)["passed"] is False
+
+
+def test_call_class() -> None:
+    names = ["Вока", "Voca"]
+    assert bench.call_class("Вока, который час?", ["call"], names) == "call"
+    assert bench.call_class("Задачи проекта Вока в работе", ["other"], names) == (
+        "mention"
+    )
+    assert bench.call_class("VOCA это кто?", ["other"], names) == "mention"
+    assert bench.call_class("Какая погода завтра?", ["other"], names) == "plain"
+
+
+def call_row(phrase: str, expect: str, picked: str, confidence: float) -> dict:
+    return {
+        "phrase": phrase,
+        "expect": [expect],
+        "status": "PASS",
+        "picked": picked,
+        "confidence": confidence,
+    }
+
+
+def test_call_threshold_choice() -> None:
+    names = ["Вока", "Voca"]
+    rows = [
+        call_row("Вока, привет.", "call", "call", 0.95),
+        call_row("Который час, Вока?", "call", "call", 0.62),
+        call_row("Voca, поставь таймер.", "call", "other", 0.7),
+        call_row("Вока.", "call", "call", 0.8),
+        call_row("Задачи проекта Вока в работе.", "other", "call", 0.58),
+        call_row("Я вчера настраивал Voca.", "other", "other", 0.9),
+        call_row("Передай соль.", "other", "call", 0.52),
+        call_row("Какая погода завтра?", "other", "other", 0.9),
+    ]
+    table = {row["threshold"]: row for row in bench.call_table(rows, names)}
+    assert list(table) == list(bench.THRESHOLDS)
+    assert table[0.5] == {
+        "threshold": 0.5,
+        "found": 0.75,
+        "false_mention": 1,
+        "false_plain": 1,
+    }
+    assert table[0.6] == {
+        "threshold": 0.6,
+        "found": 0.75,
+        "false_mention": 0,
+        "false_plain": 0,
+    }
+    assert bench.call_threshold(rows, names) == 0.6
+    mention = [call_row("А Вока это кто?", "other", "call", 0.99)]
+    assert bench.call_threshold(mention, names) is None
 
 
 def answer_row(expect: list[str], picked: str, confidence: float) -> dict:
