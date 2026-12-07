@@ -431,6 +431,10 @@ class ActivationConfig(BaseModel):
         "хватит",
         "на сегодня всё",
         "всё хватит",
+        "хватит на сегодня",
+        "на сегодня хватит",
+        "мы закончили",
+        "закончили",
     ]
     idle_s: float = Field(default=30.0, gt=0)
     call_timeout_s: float = Field(default=1.5, gt=0)

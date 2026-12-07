@@ -355,7 +355,16 @@ COMMANDS: dict[str, Any] = {
 
 
 @pytest.mark.parametrize(
-    "text", ["Джарвис, всё, пока", "Жди обращения.", "Все.", "Отбой."]
+    "text",
+    [
+        "Джарвис, всё, пока",
+        "Жди обращения.",
+        "Все.",
+        "Отбой.",
+        "Все, ждать обращения.",
+        "Все, хватит на сегодня.",
+        "Мы закончили.",
+    ],
 )
 def test_stop_phrase_wins_over_talk_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
@@ -375,7 +384,7 @@ def test_stop_phrase_wins_over_talk_route(
     }
 
 
-@pytest.mark.parametrize("text", ["Все задачи готовы?", "Стоп."])
+@pytest.mark.parametrize("text", ["Все задачи готовы?", "Стоп.", "Все, а который час?"])
 def test_not_a_stop_phrase_talks(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:

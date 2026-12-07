@@ -243,9 +243,11 @@ a section) are no longer read.
   replies ends only by a stop phrase),
   `stop_phrases` (commands, applied before `end` with the decision model on or
   off: in the conversation a reply whose words without the name equal one of
-  them, ё as е and punctuation ignored, returns to waiting; default «отбой»,
-  «спасибо всё», «всё», «всё пока», «пока», «жди обращения», «ждать обращения»,
-  «хватит», «на сегодня всё», «всё хватит»; «стоп» and «стой» are not stop
+  them, ё as е, or whose every non-empty clause between punctuation marks
+  (`, . ; ! ? : …`, a dash) equals one of them, returns to waiting; default
+  «отбой», «спасибо всё», «всё», «всё пока», «пока», «жди обращения», «ждать
+  обращения», «хватит», «на сегодня всё», «всё хватит», «хватит на сегодня»,
+  «на сегодня хватит», «мы закончили», «закончили»; «стоп» and «стой» are not stop
   phrases, they stop the agent's speech; while the approval stream is open
   neither `end` nor a stop phrase applies: the reply goes to the stream, whose
   `exit` move closes it, and the mode stays; a reply with a word starting with
