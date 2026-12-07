@@ -1610,7 +1610,7 @@ class VocaAgent(Agent):
                 continue
             found = words(text)
             if self.mode == "talk":
-                if tuple(found) in self.stop_phrases:
+                if self.stream is None and tuple(found) in self.stop_phrases:
                     try:
                         self._say_code(self.session, WAIT_TEXT)
                     except RuntimeError:

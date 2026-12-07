@@ -249,6 +249,29 @@ def test_announcement_wakes(tmp_path: Path) -> None:
     assert [row["by"] for row in modes(stand.events)] == ["event"]
 
 
+def test_stop_phrase_left_to_open_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sorter = FakeSorter()
+    stand = Stand(tmp_path, sorter=sorter, agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    agent = stand.agent
+
+    async def main() -> list[stt.SpeechEvent | str]:
+        agent._set_mode("talk", "call")
+        agent.stream = cast(Any, object())
+        out = await stepped(agent, [final("Отбой")])
+        agent.stream = None
+        await agent.stop_delegation()
+        return out
+
+    out = asyncio.run(main())
+    assert texts(out) == ["Отбой"]
+    assert agent.mode == "talk"
+    assert session.calls == []
+    assert [row["by"] for row in modes(stand.events)] == ["call"]
+
+
 def test_sorter_row_without_text_in_wait(tmp_path: Path) -> None:
     text = "Вока, который час?"
     agent, events = active_agent(tmp_path, FakeSorter({text: CALLED}))
