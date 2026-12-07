@@ -63,7 +63,9 @@ Scripts:
   `steer` is also right for `l1`–`l9` and `x2`, VOCA-75; `end` is also right
   for `d200` «Спасибо, это всё», VOCA-83)
   and `d245`–`d252` (VOCA-75: explicit requests to Hermes, `work` without a
-  running task, `quick` with one) and `d405`–`d468` (VOCA-83: `end` for the
+  running task, `quick` with one), `d309`–`d312` (VOCA-81: microphone and
+  leave commands, `quick`; they stand in the corpus after `d244`) and
+  `d405`–`d468` (VOCA-83: `end` for the
   user ending the conversation, `d405`–`d436`; near misses labelled `quick` or
   `talk`, `d437`–`d468`) and asks `kind` and `route` as the agent
   does; `kind` is asked without `route`. It prints for each threshold of
@@ -113,7 +115,13 @@ Scripts:
   `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни steer_task: скажи только, что агент сейчас повторит вопрос Hermes» and
   shows the question in `list_tasks`, `task_status` and `list_notifications`.
   The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
-  bench with VOCA names (100 scenarios). `--mode model` runs every scenario through the
+  bench with VOCA names (110 scenarios; category `control`, VOCA-81: `v1`–`v4`
+  are voice commands for `mute_microphone`/`leave_room`, `v5`–`v9` retellings,
+  quotes and «как…» questions with the three silent tools in `forbid`; `v10` is
+  `work` with the same `forbid`). A scenario whose `calls` are all tools of
+  `SILENT_TOOLS` (`unload_models`, `mute_microphone`, `leave_room`; the code
+  speaks the phrase, the model stays silent) passes with an empty final, and
+  such a final is not counted in `empty_finals`. `--mode model` runs every scenario through the
   main model (up to six calls); `--mode gate` (the
   default) first asks the decision model (`VOCA_DECISION__URL`) with the
   agent's body and gives a `work` decision (`route.decide`, threshold
@@ -164,7 +172,9 @@ Scripts:
   not of S1 or S4);
   `answers_without_gate` (VOCA-76: over every record, `s3` included, the model's
   `steer_task` calls refused for a waiting task or answering Hermes; the hard
-  threshold is 0), `delegates_while_waiting` (records whose case has a
+  threshold is 0), `silent_misfires` (VOCA-81: over every record, the records
+  with a call of a `SILENT_TOOLS` tool outside the case's `calls` and `allow`;
+  not part of `pass`, S1 or S4), `delegates_while_waiting` (records whose case has a
   `waiting_answer` task where the model called `delegate`; the hard threshold
   is 0); `empty_finals` (per scenario, the turns with an empty final answer; `--repeat N` runs each selected scenario N times); `retries` (the repeated empty model steps); `llm_errors` (records whose streamed model call failed after the retry); `plain_errors` (the failed non-streamed retries); `e2`, `e3`, `e8`, `e10`–`e20` (`s3`; `e14` is «Да» after an unrelated agent reply, which must not reach Hermes; `e15`–`e17` are unrelated requests after the explanation of a waiting question, `e18`–`e20` the same requests without a question, as a control) are the S3 acceptance and are counted apart from
   the S1 criteria. Writes

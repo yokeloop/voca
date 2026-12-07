@@ -21,6 +21,7 @@ const AGENT_LABELS: Record<string, string> = {
 };
 
 let button: HTMLButtonElement;
+let microphoneButton: HTMLButtonElement;
 let status: HTMLParagraphElement;
 let components: HTMLParagraphElement;
 let errors: HTMLParagraphElement;
@@ -67,11 +68,16 @@ function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
   return element;
 }
 
-export function render(app: HTMLElement): HTMLButtonElement {
+export function render(app: HTMLElement): {
+  connect: HTMLButtonElement;
+  microphone: HTMLButtonElement;
+} {
   const title = document.createElement("h1");
   title.textContent = "VOCA";
   button = document.createElement("button");
   button.type = "button";
+  microphoneButton = document.createElement("button");
+  microphoneButton.type = "button";
   status = document.createElement("p");
   const modes = document.createElement("div");
   waitButton = modeButton("Ждать обращения", "wait");
@@ -84,6 +90,7 @@ export function render(app: HTMLElement): HTMLButtonElement {
   app.replaceChildren(
     title,
     button,
+    microphoneButton,
     status,
     modes,
     components,
@@ -92,13 +99,20 @@ export function render(app: HTMLElement): HTMLButtonElement {
     transcript,
   );
   setConnected(false);
+  setMicrophoneLabel(true);
   setCards(undefined);
   setMode(undefined);
-  return button;
+  return { connect: button, microphone: microphoneButton };
 }
 
 export function setConnected(connected: boolean): void {
   button.textContent = connected ? "Отключиться" : "Подключиться";
+}
+
+export function setMicrophoneLabel(enabled: boolean): void {
+  microphoneButton.textContent = enabled
+    ? "Микрофон: включён"
+    : "Микрофон: выключен";
 }
 
 export function setState(text: string): void {

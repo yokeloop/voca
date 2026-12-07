@@ -12,6 +12,7 @@ from livekit.agents import RunContext, StopResponse, llm
 from livekit.agents.voice import AgentSession
 from livekit.agents.voice.events import UserStateChangedEvent
 
+from voca.clientio.browser import Browser
 from voca.clientio.cards import CardState
 from voca.config import DecisionConfig
 from voca.conversation.agent import (
@@ -471,6 +472,7 @@ class Stand:
         summarizer: Summarizer | None = None,
         models: Models | None = None,
         agent_kwargs: dict[str, Any] | None = None,
+        browser: Browser | None = None,
     ) -> None:
         self.sorter = sorter
         directory = tmp_path / "instructions"
@@ -488,6 +490,7 @@ class Stand:
         self.summarizer = summarizer
         self.models = models
         self.agent_kwargs = agent_kwargs
+        self.browser = browser
         self.agent = self.make_agent()
         self.history = asyncio.Event()
 
@@ -508,6 +511,7 @@ class Stand:
             thresholds=self.thresholds,
             approval_reminder_s=self.approval_reminder_s,
             models=self.models,
+            browser=self.browser,
             load_words=frozenset({"загрузи"}),
             **(self.agent_kwargs or {}),
         )

@@ -7,6 +7,7 @@ import {
   disconnect,
   type Handlers,
   type Mode,
+  setTrackMuted,
 } from "./room";
 import {
   chime,
@@ -16,6 +17,7 @@ import {
   setCards,
   setConnected,
   setErrorLine,
+  setMicrophoneLabel,
   setMode,
   setModeAction,
   setState,
@@ -27,6 +29,7 @@ import {
 } from "./ui";
 
 const DELAYS = [1000, 2000, 4000, 8000, 15000];
+const LEAVE_DELAY_MS = 250;
 const FINAL_REASONS = new Set<DisconnectReason>([
   DisconnectReason.DUPLICATE_IDENTITY,
   DisconnectReason.PARTICIPANT_REMOVED,
@@ -34,7 +37,7 @@ const FINAL_REASONS = new Set<DisconnectReason>([
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app) {
-  const button = render(app);
+  const { connect: button, microphone: microphoneButton } = render(app);
   mountModels(app);
   let room: Room | undefined;
   setTaskActions(async ({ kind, card }) => {
@@ -59,6 +62,7 @@ if (app) {
   let agent: string | undefined;
   let mode: Mode | undefined;
   let wanted = false;
+  let microphone = true;
   let connecting = false;
   let generation = 0;
   let attempt = 0;
@@ -163,16 +167,64 @@ if (app) {
           scheduleReconnect();
         }
       },
+      microphone(enabled) {
+        if (!live()) {
+          return false;
+        }
+        setMicrophone(enabled);
+        return true;
+      },
+      leave() {
+        if (!live()) {
+          return false;
+        }
+        setTimeout(() => {
+          if (live()) {
+            leave().catch((error) => console.warn("leave", error));
+          }
+        }, LEAVE_DELAY_MS);
+        return true;
+      },
     };
   };
+  function setMicrophone(enabled: boolean): void {
+    microphone = enabled;
+    setMicrophoneLabel(enabled);
+    if (room !== undefined) {
+      setTrackMuted(room, enabled).catch((error) =>
+        console.warn("microphone", error),
+      );
+    }
+  }
+  async function leave(): Promise<void> {
+    const current = room;
+    room = undefined;
+    stop();
+    connection = ConnectionState.Disconnected;
+    agent = undefined;
+    mode = undefined;
+    setMode(undefined);
+    setCards(undefined);
+    update();
+    if (current !== undefined) {
+      await disconnect(current);
+    }
+  }
   async function open(): Promise<void> {
     generation += 1;
     const current = generation;
     connecting = true;
     try {
-      const opened = await connect(deviceName(), handlersFor(current));
+      const opened = await connect(
+        deviceName(),
+        handlersFor(current),
+        microphone,
+      );
       if (current === generation && wanted) {
         room = opened;
+        await setTrackMuted(opened, microphone).catch((error) =>
+          console.warn("microphone", error),
+        );
       } else {
         await disconnect(opened);
       }
@@ -191,18 +243,7 @@ if (app) {
         unlockChime();
         await open();
       } else {
-        const current = room;
-        room = undefined;
-        stop();
-        connection = ConnectionState.Disconnected;
-        agent = undefined;
-        mode = undefined;
-        setMode(undefined);
-        setCards(undefined);
-        update();
-        if (current !== undefined) {
-          await disconnect(current);
-        }
+        await leave();
       }
     } catch (error) {
       stop();
@@ -211,6 +252,9 @@ if (app) {
     } finally {
       button.disabled = false;
     }
+  });
+  microphoneButton.addEventListener("click", () => {
+    setMicrophone(!microphone);
   });
   update();
 }

@@ -14,6 +14,28 @@ const DEVICE_KEY = "voca-device";
 const AGENT_STATE = "lk.agent.state";
 const METRICS_TOPIC = "voca.metrics";
 const HISTORY_TOPIC = "voca.history";
+const BAD_REQUEST = JSON.stringify({ ok: false, error: "неверный запрос" });
+
+function answer(done: boolean): string {
+  return JSON.stringify(
+    done ? { ok: true } : { ok: false, error: "устаревшее подключение" },
+  );
+}
+
+function muteRequest(payload: string): boolean {
+  try {
+    const request: unknown = JSON.parse(payload);
+    return (
+      typeof request === "object" &&
+      request !== null &&
+      !Array.isArray(request) &&
+      Object.keys(request).length === 1 &&
+      (request as Record<string, unknown>).enabled === false
+    );
+  } catch {
+    return false;
+  }
+}
 
 export interface Transcript {
   segment: string;
@@ -85,6 +107,8 @@ export interface Handlers {
   agentState(state: string | undefined): void;
   connection(state: ConnectionState): void;
   disconnected(reason: DisconnectReason | undefined): void;
+  microphone(enabled: false): boolean;
+  leave(): boolean;
 }
 
 function randomDevice(): string {
@@ -139,6 +163,7 @@ async function requestToken(
 export async function connect(
   device: string,
   handlers: Handlers,
+  microphone: boolean,
 ): Promise<Room> {
   let timing: ClientTiming | null = null;
   const measure = (action: (t: ClientTiming) => void): void => {
@@ -225,6 +250,13 @@ export async function connect(
       console.warn("voca.history", error);
     }
   });
+  room.registerRpcMethod("voca.microphone", async (data) => {
+    if (!muteRequest(data.payload)) {
+      return BAD_REQUEST;
+    }
+    return answer(handlers.microphone(false));
+  });
+  room.registerRpcMethod("voca.leave", async () => answer(handlers.leave()));
   room.on(RoomEvent.TrackSubscribed, (track) => {
     if (track.kind === Track.Kind.Audio) {
       document.body.append(track.attach());
@@ -259,6 +291,9 @@ export async function connect(
       noiseSuppression: true,
       autoGainControl: true,
     });
+    if (!microphone) {
+      await track.mute();
+    }
     await room.localParticipant.publishTrack(track);
     measure((t) => t.start(track.mediaStreamTrack));
   } catch (error) {
@@ -271,6 +306,23 @@ export async function connect(
 
 export async function disconnect(room: Room): Promise<void> {
   await room.disconnect();
+}
+
+export async function setTrackMuted(
+  room: Room,
+  enabled: boolean,
+): Promise<void> {
+  const track = room.localParticipant.getTrackPublication(
+    Track.Source.Microphone,
+  )?.track;
+  if (track === undefined) {
+    return;
+  }
+  if (enabled) {
+    await track.unmute();
+  } else {
+    await track.mute();
+  }
 }
 
 export interface ActionResult {
