@@ -601,6 +601,7 @@ class VocaAgent(Agent):
         self.final_at = float("-inf")
         self.user_changed = asyncio.Event()
         self.activity = 0
+        self.active_at = float("-inf")
         self.agent_state: str = "initializing"
         self.replied = False
         self.stalled: list[str] = []
@@ -663,12 +664,16 @@ class VocaAgent(Agent):
         )
 
     async def _idle_watch(self) -> None:
+        since = self.clock()
         while self.mode == "talk":
-            mark = self.activity
-            await self.sleep(self.idle_s)
-            if self.mode != "talk":
-                return
-            if await self._paused() or self.activity != mark:
+            left = max(since, self.active_at) + self.idle_s - self.clock()
+            if left > 0:
+                await self.sleep(left)
+                continue
+            if await self._paused():
+                since = self.clock()
+                continue
+            if max(since, self.active_at) + self.idle_s - self.clock() > 0:
                 continue
             self._set_mode("wait", "idle")
             return
@@ -1446,6 +1451,7 @@ class VocaAgent(Agent):
 
     def on_agent_state(self, ev: AgentStateChangedEvent) -> None:
         self.activity += 1
+        self.active_at = self.clock()
         self.agent_state = ev.new_state
         if ev.new_state in BUSY:
             self.replied = True
@@ -1456,6 +1462,7 @@ class VocaAgent(Agent):
 
     def on_user_state(self, ev: UserStateChangedEvent) -> None:
         self.activity += 1
+        self.active_at = self.clock()
         if ev.new_state == "speaking":
             self.user_speaking = True
             self.spoke_at = ev.created_at
@@ -1471,6 +1478,7 @@ class VocaAgent(Agent):
             return
         self.activity += 1
         self.final_at = ev.created_at
+        self.active_at = self.clock()
         self.user_changed.set()
         self.user_changed = asyncio.Event()
 
@@ -1674,14 +1682,16 @@ class VocaAgent(Agent):
     ) -> tuple[str, dict[str, object]] | None:
         if self.mode != "talk" or self.stream is not None:
             return None
-        if isinstance(result, Sorted) and result.route is not None:
-            if result.route != "end" or result.route_confidence < self.end_threshold:
-                return None
-            return "end", {"confidence": result.route_confidence}
         rest = tuple(word for word in words(text) if not named(word, self.names))
-        if rest not in self.stop_phrases:
-            return None
-        return "phrase", {}
+        if rest in self.stop_phrases:
+            return "phrase", {}
+        if (
+            isinstance(result, Sorted)
+            and result.route == "end"
+            and result.route_confidence >= self.end_threshold
+        ):
+            return "end", {"confidence": result.route_confidence}
+        return None
 
     def _end_turn(self, text: str, result: Sorted | DecisionFailure | None) -> None:
         ending = self._ending(text, result)

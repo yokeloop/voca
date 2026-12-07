@@ -32,6 +32,7 @@ def sort(
     timeout_s: float = 0.3,
     ask: Ask = "plain",
     call: bool = False,
+    call_timeout_s: float = 1.5,
 ) -> Sorted | DecisionFailure:
     async def main() -> Sorted | DecisionFailure:
         client = DecisionClient(
@@ -39,6 +40,7 @@ def sort(
             model="d1-2B",
             sorter=SORTER,
             sorter_timeout_s=timeout_s,
+            call_timeout_s=call_timeout_s,
         )
         try:
             return await client.sort(STATE, ask, call=call)
@@ -150,6 +152,27 @@ def test_sort_deadline() -> None:
     assert isinstance(result, DecisionFailure)
     assert result.reason == "timeout"
     assert result.ms < 1000
+
+
+def test_sort_call_deadline() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(0.2)
+        return httpx.Response(200, json=data)
+
+    data = sort_answer("reply")
+    answers = data["answers"]
+    assert isinstance(answers, dict)
+    answers["call"] = {"choice": "call", "confidence": 0.8}
+    transport = httpx.MockTransport(handler)
+    waited = sort(transport, timeout_s=0.05, call=True, call_timeout_s=1.0)
+    assert isinstance(waited, Sorted)
+    assert waited.call == "call"
+    talked = sort(transport, timeout_s=0.05, call=False, call_timeout_s=1.0)
+    assert isinstance(talked, DecisionFailure)
+    assert talked.reason == "timeout"
+    late = sort(transport, timeout_s=1.0, call=True, call_timeout_s=0.05)
+    assert isinstance(late, DecisionFailure)
+    assert late.reason == "timeout"
 
 
 def test_sort_disabled() -> None:

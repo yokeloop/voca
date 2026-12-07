@@ -241,14 +241,19 @@ a section) are no longer read.
   ends the conversation — that returns to waiting with «Жду обращения.»; such a
   reply over the agent's speech is not dropped as noise; a turn made of several
   replies ends only by a stop phrase),
-  `stop_phrases` (the fallback when the decision model is off or failed for the
-  reply: a reply whose words without the name equal one of them returns to
-  waiting; default «отбой», «спасибо всё»; the interruption anchors «стоп»,
-  «хватит», «стой» are not stop phrases; while the approval stream is open
+  `stop_phrases` (commands, applied before `end` with the decision model on or
+  off: in the conversation a reply whose words without the name equal one of
+  them, ё as е and punctuation ignored, returns to waiting; default «отбой»,
+  «спасибо всё», «всё», «всё пока», «пока», «жди обращения», «ждать обращения»,
+  «хватит», «на сегодня всё», «всё хватит»; «стоп» and «стой» are not stop
+  phrases, they stop the agent's speech; while the approval stream is open
   neither `end` nor a stop phrase applies: the reply goes to the stream, whose
-  `exit` move closes it, and the mode stays), `idle_s` (30: silence on both sides that returns to waiting; paused
-  while the approval stream is open and while Hermes waits for an answer or an
-  approval).
+  `exit` move closes it, and the mode stays), `idle_s` (30: seconds since the
+  last activity on either side — a speech state change or a final transcript —
+  that return to waiting when nothing pauses it then; paused while the approval
+  stream is open and while Hermes waits for an answer or an approval), `call_timeout_s` (1.5, above 0: the decision model's deadline for a
+  reply heard while waiting, the `wait` branch; other replies keep
+  `[decision].sorter_timeout_s`).
 - `[tools]` — the main model's own tools (README 1.1 «Own tools»): without the
   section only `get_time` is on; the section turns on `get_weather` with
   `weather_city` (the default city; empty — the agent asks); `firecrawl_key_file`

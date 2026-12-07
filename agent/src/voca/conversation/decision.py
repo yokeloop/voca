@@ -23,11 +23,13 @@ class DecisionClient:
         model: str,
         sorter: SorterPrompt | None = None,
         sorter_timeout_s: float = 0.3,
+        call_timeout_s: float = 1.5,
     ) -> None:
         self.client = client
         self.model = model
         self.sorter = sorter
         self.sorter_timeout_s = sorter_timeout_s
+        self.call_timeout_s = call_timeout_s
 
     async def sort(
         self, state: dict[str, str], ask: Ask = "plain", *, call: bool = False
@@ -37,12 +39,13 @@ class DecisionClient:
         started = time.monotonic()
         reason: str | None = None
         data: object = None
+        timeout_s = self.call_timeout_s if call else self.sorter_timeout_s
         try:
-            async with asyncio.timeout(self.sorter_timeout_s):
+            async with asyncio.timeout(timeout_s):
                 response = await self.client.post(
                     PATH,
                     json=sorter_body(self.sorter, state, self.model, ask, call=call),
-                    timeout=self.sorter_timeout_s,
+                    timeout=timeout_s,
                 )
                 response.raise_for_status()
                 data = response.json()
