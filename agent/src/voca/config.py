@@ -422,6 +422,7 @@ class ActivationConfig(BaseModel):
     call_threshold: float = Field(default=0.7, ge=0, le=1)
     stop_phrases: list[str] = ["отбой", "спасибо всё"]
     idle_s: float = Field(default=30.0, gt=0)
+    call_timeout_s: float = Field(default=1.5, gt=0)
     end_threshold: float = Field(default=0.85, gt=0, le=1)
 
     @model_validator(mode="after")

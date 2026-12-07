@@ -125,6 +125,9 @@ stop_phrases = ["отбой", "спасибо всё"]
 # Seconds of silence on both sides after which the agent waits again; paused while the approval stream is open
 # and while Hermes waits for an answer or an approval.
 idle_s = 30
+# Seconds to wait for the decision model on a reply heard while waiting (question call); [decision].sorter_timeout_s
+# is too short while the GPU is shared with the main model and TTS. A failure still switches to the conversation.
+call_timeout_s = 1.5
 # The decision model's route confidence of an end answer (the user ends the conversation) at or above this returns
 # the agent to waiting with «Жду обращения.» (bench/report_decision.md, VOCA-83); the stop phrases above are used only when the model is off or failed.
 end_threshold = 0.85

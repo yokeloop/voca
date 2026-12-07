@@ -248,7 +248,9 @@ a section) are no longer read.
   neither `end` nor a stop phrase applies: the reply goes to the stream, whose
   `exit` move closes it, and the mode stays), `idle_s` (30: silence on both sides that returns to waiting; paused
   while the approval stream is open and while Hermes waits for an answer or an
-  approval).
+  approval), `call_timeout_s` (1.5, above 0: the decision model's deadline for a
+  reply heard while waiting, the `wait` branch; other replies keep
+  `[decision].sorter_timeout_s`).
 - `[tools]` — the main model's own tools (README 1.1 «Own tools»): without the
   section only `get_time` is on; the section turns on `get_weather` with
   `weather_city` (the default city; empty — the agent asks); `firecrawl_key_file`

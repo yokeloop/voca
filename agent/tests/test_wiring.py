@@ -376,6 +376,7 @@ def test_make_decider_sorter() -> None:
         try:
             assert decider.sorter == Settings().decision.sorter_prompt()
             assert decider.sorter_timeout_s == 0.3
+            assert decider.call_timeout_s == 1.5
             assert decider.client is not None
             assert decider.client.timeout.read == 1.5
         finally:

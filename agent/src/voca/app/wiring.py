@@ -282,6 +282,7 @@ def make_decider(settings: Settings) -> DecisionClient:
             model=decision.model,
             sorter=decision.sorter_prompt(),
             sorter_timeout_s=decision.sorter_timeout_s,
+            call_timeout_s=settings.activation.call_timeout_s,
         )
     return DecisionClient(
         httpx.AsyncClient(
@@ -290,6 +291,7 @@ def make_decider(settings: Settings) -> DecisionClient:
         model=decision.model,
         sorter=decision.sorter_prompt(),
         sorter_timeout_s=decision.sorter_timeout_s,
+        call_timeout_s=settings.activation.call_timeout_s,
     )
 
 

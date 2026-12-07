@@ -511,6 +511,7 @@ def test_activation_defaults() -> None:
     assert activation.words() == frozenset({"джарвис", "jarvis"})
     assert activation.stop_words() == frozenset({("отбой",), ("спасибо", "все")})
     assert activation.idle_s == 30.0
+    assert activation.call_timeout_s == 1.5
     assert activation.call_threshold == 0.7
     assert activation.end_threshold == 0.85
 
@@ -530,6 +531,7 @@ def test_activation_words_lowercase(
         '[activation]\nstop_phrases = [" , "]\n',
         "[activation]\ncall_threshold = 1.5\n",
         "[activation]\nidle_s = 0\n",
+        "[activation]\ncall_timeout_s = 0\n",
         "[activation]\nend_threshold = 0\n",
         '[activation]\nextra = "x"\n',
     ],
