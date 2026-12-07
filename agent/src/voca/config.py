@@ -420,7 +420,18 @@ class ActivationConfig(BaseModel):
     enabled: bool = False
     names: list[str] = ["джарвис", "jarvis"]
     call_threshold: float = Field(default=0.7, ge=0, le=1)
-    stop_phrases: list[str] = ["отбой", "спасибо всё"]
+    stop_phrases: list[str] = [
+        "отбой",
+        "спасибо всё",
+        "всё",
+        "всё пока",
+        "пока",
+        "жди обращения",
+        "ждать обращения",
+        "хватит",
+        "на сегодня всё",
+        "всё хватит",
+    ]
     idle_s: float = Field(default=30.0, gt=0)
     call_timeout_s: float = Field(default=1.5, gt=0)
     end_threshold: float = Field(default=0.85, gt=0, le=1)

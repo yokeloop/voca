@@ -29,6 +29,7 @@ from tests.test_agent_turn import (
     screened_source,
     texts,
 )
+from voca.config import ActivationConfig
 from voca.conversation.agent import WAIT_TEXT, VocaAgent
 from voca.conversation.approval_stream import EXIT_TEXT
 from voca.conversation.verdict import Sorted
@@ -307,16 +308,67 @@ def test_end_route_ignored_when_off(
     assert modes(stand.events) == []
 
 
-def test_stop_phrase_wins_only_over_failed_sort(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+TALK = Sorted("reply", 0.9, 40, route="talk", route_confidence=0.9)
+COMMANDS: dict[str, Any] = {
+    **ACTIVE,
+    "names": frozenset({"джарвис"}),
+    "stop_phrases": ActivationConfig().stop_words(),
+}
+
+
+@pytest.mark.parametrize(
+    "text", ["Джарвис, всё, пока", "Жди обращения.", "Все.", "Отбой."]
+)
+def test_stop_phrase_wins_over_talk_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
-    talk = Sorted("reply", 0.9, 40, route="talk", route_confidence=0.9)
-    stand = Stand(tmp_path, sorter=FakeSorter({"Отбой.": talk}), agent_kwargs=ACTIVE)
+    stand = Stand(tmp_path, sorter=FakeSorter({text: TALK}), agent_kwargs=COMMANDS)
     session = attach(monkeypatch, stand)
-    stopped, _ = ended(stand, "Отбой.")
+    stopped, _ = ended(stand, text)
+    assert stopped
+    assert [call[0] for call in session.calls] == [WAIT_TEXT]
+    assert session.replies == []
+    assert stand.agent.mode == "wait"
+    assert modes(stand.events)[-1] == {
+        "kind": "mode",
+        "from": "talk",
+        "to": "wait",
+        "by": "phrase",
+    }
+
+
+@pytest.mark.parametrize("text", ["Все задачи готовы?", "Стоп."])
+def test_not_a_stop_phrase_talks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    stand = Stand(tmp_path, sorter=FakeSorter({text: TALK}), agent_kwargs=COMMANDS)
+    session = attach(monkeypatch, stand)
+    stopped, _ = ended(stand, text)
     assert not stopped
     assert session.calls == []
     assert stand.agent.mode == "talk"
+
+
+def test_command_kept_while_speaking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    noise = Sorted("noise", 0.9, 40, route="talk", route_confidence=0.9)
+    sorter = FakeSorter({"Все.": noise, "Угу.": noise})
+    stand = Stand(tmp_path, sorter=sorter, agent_kwargs=COMMANDS)
+    session = attach(monkeypatch, stand)
+    agent = stand.agent
+
+    async def main() -> list[stt.SpeechEvent | str]:
+        agent._set_mode("talk", "call")
+        out = await through(agent, [final("Все."), final("Угу.")], True)
+        await stopped(stand, "Все.")
+        await agent.stop_delegation()
+        return out
+
+    out = asyncio.run(main())
+    assert texts(out) == ["Все."]
+    assert [call[0] for call in session.calls] == [WAIT_TEXT]
+    assert modes(stand.events)[-1]["by"] == "phrase"
 
 
 @pytest.mark.parametrize("text", ["Вока, отбой.", "Спасибо, всё."])
@@ -493,6 +545,7 @@ def test_end_left_to_open_stream(
         agent.stream = cast(Any, object())
         agent._end_turn("Пока.", END)
         agent._end_turn("Отбой", None)
+        agent._end_turn("Отбой", Sorted("reply", 0.9, 40, route="talk"))
         agent.stream = None
         await agent.stop_delegation()
 

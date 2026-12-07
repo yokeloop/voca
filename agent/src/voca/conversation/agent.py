@@ -1667,14 +1667,16 @@ class VocaAgent(Agent):
     ) -> tuple[str, dict[str, object]] | None:
         if self.mode != "talk" or self.stream is not None:
             return None
-        if isinstance(result, Sorted) and result.route is not None:
-            if result.route != "end" or result.route_confidence < self.end_threshold:
-                return None
-            return "end", {"confidence": result.route_confidence}
         rest = tuple(word for word in words(text) if not named(word, self.names))
-        if rest not in self.stop_phrases:
-            return None
-        return "phrase", {}
+        if rest in self.stop_phrases:
+            return "phrase", {}
+        if (
+            isinstance(result, Sorted)
+            and result.route == "end"
+            and result.route_confidence >= self.end_threshold
+        ):
+            return "end", {"confidence": result.route_confidence}
+        return None
 
     def _end_turn(self, text: str, result: Sorted | DecisionFailure | None) -> None:
         ending = self._ending(text, result)
