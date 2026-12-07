@@ -3265,7 +3265,8 @@
       "requests": [],
       "phrase": "Отключись",
       "route": [
-        "quick"
+        "quick",
+        "end"
       ],
       "note": "VOCA-81: agent_ru v3"
     },
@@ -3275,7 +3276,8 @@
       "requests": [],
       "phrase": "Всё, отключайся, на сегодня хватит",
       "route": [
-        "quick"
+        "quick",
+        "end"
       ],
       "note": "VOCA-81: agent_ru v4"
     },

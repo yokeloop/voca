@@ -64,7 +64,7 @@ Scripts:
   for `d200` «Спасибо, это всё», VOCA-83)
   and `d245`–`d252` (VOCA-75: explicit requests to Hermes, `work` without a
   running task, `quick` with one), `d469`–`d472` (VOCA-81: microphone and
-  leave commands, `quick`; they stand in the corpus after `d244`) and
+  leave commands, `quick`, the leave commands `d471`, `d472` also `end`; they stand in the corpus after `d244`) and
   `d405`–`d468` (VOCA-83: `end` for the
   user ending the conversation, `d405`–`d436`; near misses labelled `quick` or
   `talk`, `d437`–`d468`) and asks `kind` and `route` as the agent
