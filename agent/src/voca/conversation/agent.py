@@ -14,7 +14,7 @@ from collections.abc import (
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
 from livekit import rtc
 from livekit.agents import (
@@ -637,6 +637,7 @@ class VocaAgent(Agent):
             return
         self.log.write("mode", **{"from": self.mode, "to": to, "by": by, **extra})
         self.mode = to
+        self.cards.set_mode(to)
         if self.idle_task is not None and self.idle_task is not asyncio.current_task():
             self.idle_task.cancel()
         self.idle_task = None
@@ -1220,6 +1221,12 @@ class VocaAgent(Agent):
             return {"ok": False, "error": TASK_CLOSED}
         self.in_tool.add(key)
         self._spawn(self._cancel_by_button(key))
+        return {"ok": True}
+
+    async def activation_from_page(
+        self, mode: Literal["off", "wait"]
+    ) -> dict[str, Any]:
+        self._set_mode(mode, "button")
         return {"ok": True}
 
     async def _cancel_by_button(self, key: str) -> None:
