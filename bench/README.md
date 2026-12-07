@@ -62,12 +62,17 @@ Scripts:
   `x1`, `talk` for `chat`, `work` or `quick` for `e9`, `quick` for the rest;
   `steer` is also right for `l1`–`l9` and `x2`, VOCA-75)
   and `d245`–`d252` (VOCA-75: explicit requests to Hermes, `work` without a
-  running task, `quick` with one) and asks `kind` and `route` as the agent
+  running task, `quick` with one) and `d405`–`d468` (VOCA-83: `end` for the
+  user ending the conversation, `d405`–`d436`; near misses labelled `quick` or
+  `talk`, `d437`–`d468`) and asks `kind` and `route` as the agent
   does; `kind` is asked without `route`. It prints for each threshold of
   `THRESHOLDS` the share of `work` cases answered `work` at or above it and the
   share of the others (false), the chosen threshold — the lowest with at most
   5 % false (`route_threshold`, then written to `[decision].route_threshold`)
-  — and the p95 of the same cases with and without `route`, sent in turn
+  —, for each threshold the share of `end` cases answered `end` at or above it
+  and the count of the others answered so (false), the chosen `end` threshold —
+  the lowest with no false (`end_threshold`, then written to
+  `[activation].end_threshold`) — and the p95 of the same cases with and without `route`, sent in turn
   (`p95_with`, `p95_without`, `delta_p95`). Form `answer` (VOCA-75, VOCA-76)
   takes the cases with `answer` (`d253`–`d281`: replies to a Hermes question,
   labelled `answer`, `ask` or `other`; the case's question and its `choices`

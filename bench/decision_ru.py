@@ -451,6 +451,34 @@ def route_threshold(rows: list[dict[str, Any]]) -> float | None:
     return None
 
 
+def ended(row: dict[str, Any], threshold: float) -> bool:
+    return row.get("picked") == "end" and row.get("confidence", 0.0) >= threshold
+
+
+def end_table(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    ends = [row for row in rows if row["expect"] == ["end"]]
+    other = [row for row in rows if "end" not in row["expect"]]
+    table: list[dict[str, Any]] = []
+    for threshold in THRESHOLDS:
+        found = sum(ended(row, threshold) for row in ends)
+        table.append(
+            {
+                "threshold": threshold,
+                "found": found / len(ends) if ends else 0.0,
+                "false": sum(ended(row, threshold) for row in other),
+            }
+        )
+    return table
+
+
+def end_threshold(rows: list[dict[str, Any]]) -> float | None:
+    for row in end_table(rows):
+        if row["false"] == 0:
+            threshold: float = row["threshold"]
+            return threshold
+    return None
+
+
 def answered(row: dict[str, Any], threshold: float) -> bool:
     return row.get("picked") == "answer" and row.get("confidence", 0.0) >= threshold
 
@@ -555,6 +583,13 @@ def print_route(form: dict[str, Any]) -> None:
             flush=True,
         )
     print(f"route threshold chosen {form['threshold']}", flush=True)
+    for row in form["end_table"]:
+        print(
+            f"end threshold {row['threshold']}: found {row['found']:.3f} "
+            f"false {row['false']}",
+            flush=True,
+        )
+    print(f"end threshold chosen {form['end_threshold']}", flush=True)
     latency = form["latency"]
     print(
         f"route p95 with {latency['p95_with']} ms without {latency['p95_without']} ms "
@@ -763,6 +798,8 @@ async def run(args: argparse.Namespace) -> int:
                 route = forms["route"]
                 route["table"] = route_table(route["cases"])
                 route["threshold"] = route_threshold(route["cases"])
+                route["end_table"] = end_table(route["cases"])
+                route["end_threshold"] = end_threshold(route["cases"])
                 route["latency"] = await route_latency(
                     client, args.model, corpus, args.rounds
                 )
