@@ -110,6 +110,20 @@ answer_timeout_s = 300
 # While llm is unloaded, a reply with one of these words loads every model back.
 load_words = ["загрузи", "загрузить", "загрузись", "проснись"]
 
+[activation]
+# Wait mode (VOCA-83): true starts the agent waiting to be addressed by name; replies without a name are dropped
+# before the turn, a reply with a name goes to the decision model (question call). false: the agent hears everything.
+enabled = false
+# Single words; the agent is addressed by one of them (lowercase, ё as е); an empty list is refused.
+names = ["вока"]
+# The decision model's call confidence at or above this wakes the agent (bench/report_decision.md, VOCA-82).
+call_threshold = 0.8
+# A whole reply equal to one of these (same words) returns the agent to waiting with «Жду обращения.».
+stop_phrases = ["отбой", "спасибо всё"]
+# Seconds of silence on both sides after which the agent waits again; paused while the approval stream is open
+# and while Hermes waits for an answer or an approval.
+idle_s = 30
+
 [decision]
 # The decision model sorts every user reply into noise or a reply (VOCA-46), asks whether the user wants
 # the waiting Hermes approval requests read, and sorts the answers in the notification stream (VOCA-61):

@@ -14,7 +14,7 @@ from collections.abc import (
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, NoReturn
+from typing import Any, Literal, NoReturn
 
 from livekit import rtc
 from livekit.agents import (
@@ -98,6 +98,7 @@ from voca.conversation.verdict import (
     SorterPrompt,
     drop,
     sorter_state,
+    words,
 )
 from voca.delegation.danger import Danger
 from voca.delegation.events import (
@@ -189,6 +190,8 @@ EVENT_SILENCE_S = 1.5
 ASK_TIMEOUT_S = 20.0
 CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
+Mode = Literal["off", "wait", "talk"]
+WAIT_TEXT = "Жду обращения."
 
 
 def asleep_text(word: str) -> str:
@@ -513,6 +516,12 @@ class VocaAgent(Agent):
         answer_check_low: float | None = None,
         tools: list[llm.Tool] | None = None,
         complete: Complete | None = None,
+        activation: bool = False,
+        names: frozenset[str] = frozenset(),
+        call_threshold: float = 1.0,
+        stop_phrases: frozenset[tuple[str, ...]] = frozenset(),
+        idle_s: float = 30.0,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -598,6 +607,14 @@ class VocaAgent(Agent):
         self.answer_check_low = answer_check_low
         self.on_archive: OnArchive | None = None
         self.route_said: str | None = None
+        self.names = names
+        self.call_threshold = call_threshold
+        self.stop_phrases = stop_phrases
+        self.idle_s = idle_s
+        self.sleep = sleep
+        self.mode: Mode = "wait" if activation else "off"
+        self.idle_task: asyncio.Task[None] | None = None
+        self.waited: stt.SpeechEvent | None = None
 
     def set_present(self, present: bool) -> None:
         if present:
@@ -612,6 +629,39 @@ class VocaAgent(Agent):
         task = asyncio.create_task(coro)
         self.background.add(task)
         task.add_done_callback(self._finished)
+
+    def _set_mode(self, to: Mode, by: str, **extra: object) -> None:
+        if to == self.mode:
+            return
+        self.log.write("mode", **{"from": self.mode, "to": to, "by": by, **extra})
+        self.mode = to
+        if self.idle_task is not None and self.idle_task is not asyncio.current_task():
+            self.idle_task.cancel()
+        self.idle_task = None
+        if to == "talk" and not self.stopped:
+            self.idle_task = asyncio.create_task(self._idle_watch())
+            self.background.add(self.idle_task)
+            self.idle_task.add_done_callback(self._finished)
+
+    async def _paused(self) -> bool:
+        return (
+            self.stream is not None
+            or self.user_speaking
+            or self.agent_state in BUSY
+            or await self._answering()
+            or bool(await self._requests())
+        )
+
+    async def _idle_watch(self) -> None:
+        while self.mode == "talk":
+            mark = self.activity
+            await self.sleep(self.idle_s)
+            if self.mode != "talk":
+                return
+            if await self._paused() or self.activity != mark:
+                continue
+            self._set_mode("wait", "idle")
+            return
 
     def _finished(self, task: asyncio.Task[Any]) -> None:
         self.background.discard(task)
@@ -887,6 +937,8 @@ class VocaAgent(Agent):
             asked.sort(key=lambda item: (item[1].created_at, item[1].id or 0))
             if not (tasks or notice or pressed or asked):
                 return True
+            if self.mode == "wait":
+                self._set_mode("talk", "event")
             keys = [task.tool_call_id for task in tasks]
             if pressed:
                 try:
@@ -1445,9 +1497,14 @@ class VocaAgent(Agent):
         speaking: bool,
         ask: Ask,
         agent_last: str,
+        call: bool = False,
     ) -> tuple[bool, Sorted | DecisionFailure]:
         assert self.sorter is not None and self.sorter_prompt is not None
-        result = await self.sorter.sort(sorter_state(agent_last, text), ask=ask)
+        result = await self.sorter.sort(
+            sorter_state(agent_last, text, sorted(self.names) if call else ()),
+            ask=ask,
+            call=call,
+        )
         dropped = drop(text, result, self.sorter_prompt, speaking=speaking)
         if isinstance(result, Sorted):
             answers: dict[str, object] = {}
@@ -1463,10 +1520,13 @@ class VocaAgent(Agent):
             if result.answer is not None:
                 answers["answer"] = result.answer
                 answers["answer_confidence"] = result.answer_confidence
+            if result.call is not None:
+                answers["call"] = result.call
+                answers["call_confidence"] = result.call_confidence
             self.log.write(
                 "sorter",
                 branch=branch,
-                text=text,
+                **({} if branch == "wait" else {"text": text}),
                 speaking=speaking,
                 dropped=dropped,
                 ms=result.ms,
@@ -1479,7 +1539,7 @@ class VocaAgent(Agent):
             self.log.write(
                 "sorter",
                 branch=branch,
-                text=text,
+                **({} if branch == "wait" else {"text": text}),
                 speaking=speaking,
                 dropped=dropped,
                 ms=result.ms,
@@ -1511,6 +1571,10 @@ class VocaAgent(Agent):
                 yield event
                 continue
             text = event.alternatives[0].text.strip()
+            if event is self.waited:
+                self.waited = None
+                yield event
+                continue
             if not text or not speaking() or self.stream is not None:
                 yield event
                 continue
@@ -1519,18 +1583,85 @@ class VocaAgent(Agent):
                 text, "stt", speaking=True, ask=ask, agent_last=self._agent_last()
             )
             if dropped and not await self._answering():
-                self.final_at = self.clock()
-                self.user_changed.set()
-                self.user_changed = asyncio.Event()
+                self._drop_final()
                 continue
             self.passed.append((text, result, ask))
+            yield event
+
+    def _drop_final(self) -> None:
+        self.final_at = self.clock()
+        self.user_changed.set()
+        self.user_changed = asyncio.Event()
+
+    async def _wait_step(
+        self, events: AsyncIterable[stt.SpeechEvent | str]
+    ) -> AsyncGenerator[stt.SpeechEvent | str]:
+        async for event in events:
+            if (
+                not isinstance(event, stt.SpeechEvent)
+                or event.type != stt.SpeechEventType.FINAL_TRANSCRIPT
+                or not event.alternatives
+            ):
+                yield event
+                continue
+            text = event.alternatives[0].text.strip()
+            if not text or self.mode == "off":
+                yield event
+                continue
+            found = words(text)
+            if self.mode == "talk":
+                if self.stream is None and tuple(found) in self.stop_phrases:
+                    try:
+                        self._say_code(self.session, WAIT_TEXT)
+                    except RuntimeError:
+                        pass
+                    self._set_mode("wait", "phrase")
+                    self._drop_final()
+                    continue
+                yield event
+                continue
+            if not self.names.intersection(found):
+                self.log.write("wait_drop", stage="name")
+                self._drop_final()
+                continue
+            if self.sorter is None:
+                self._set_mode("talk", "call", fallback="disabled")
+                passed = None
+            else:
+                ask: Ask = "read" if await self._requests() else "plain"
+                _, result = await self._sort(
+                    text,
+                    "wait",
+                    speaking=False,
+                    ask=ask,
+                    agent_last=self._agent_last(),
+                    call=True,
+                )
+                if isinstance(result, DecisionFailure):
+                    self._set_mode("talk", "call", fallback=result.reason)
+                elif (
+                    result.call == "call"
+                    and result.call_confidence >= self.call_threshold
+                ):
+                    self._set_mode("talk", "call", confidence=result.call_confidence)
+                else:
+                    self.log.write("wait_drop", stage="model", ms=result.ms)
+                    self._drop_final()
+                    continue
+                passed = (text, result, ask)
+            if not set(found) - self.names:
+                self._drop_final()
+                continue
+            if passed is not None:
+                self.passed.append(passed)
+                self.waited = event
             yield event
 
     async def stt_node(
         self, audio: AsyncIterable[rtc.AudioFrame], model_settings: ModelSettings
     ) -> AsyncGenerator[stt.SpeechEvent | str]:
         async for event in self._screen(
-            Agent.default.stt_node(self, audio, model_settings),
+            self._wait_step(Agent.default.stt_node(self, audio, model_settings)),
             lambda: talking(self.session, self.voiced),
         ):
             yield event

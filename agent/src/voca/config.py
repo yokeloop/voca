@@ -27,6 +27,7 @@ from voca.conversation.verdict import (
     READS,
     ROUTES,
     SorterPrompt,
+    words,
 )
 
 WORD = re.compile(r"^\w+$")
@@ -408,6 +409,34 @@ class ModelsConfig(BaseModel):
         return frozenset(word.lower().replace("ё", "е") for word in self.load_words)
 
 
+class ActivationConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    names: list[str] = ["вока"]
+    call_threshold: float = Field(default=0.8, ge=0, le=1)
+    stop_phrases: list[str] = ["отбой", "спасибо всё"]
+    idle_s: float = Field(default=30.0, gt=0)
+
+    @model_validator(mode="after")
+    def check(self) -> Self:
+        if not self.names:
+            raise ValueError("activation.names: нужно хотя бы одно имя")
+        for name in self.names:
+            if not WORD.match(name):
+                raise ValueError(f"activation.names: одно слово: {name!r}")
+        for phrase in self.stop_phrases:
+            if not words(phrase):
+                raise ValueError(f"activation.stop_phrases: пустая фраза: {phrase!r}")
+        return self
+
+    def words(self) -> frozenset[str]:
+        return frozenset(name.lower().replace("ё", "е") for name in self.names)
+
+    def stop_words(self) -> frozenset[tuple[str, ...]]:
+        return frozenset(tuple(words(phrase)) for phrase in self.stop_phrases)
+
+
 class ToolsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -477,6 +506,7 @@ class Settings(BaseSettings):
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
     models: ModelsConfig = Field(default_factory=ModelsConfig)
+    activation: ActivationConfig = Field(default_factory=ActivationConfig)
     tools: ToolsConfig | None = None
 
     @field_validator("instructions_dir")

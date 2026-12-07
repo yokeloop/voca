@@ -62,7 +62,7 @@ class Sorted:
 
 class Sorter(Protocol):
     async def sort(
-        self, state: dict[str, str], ask: Ask = "plain"
+        self, state: dict[str, str], ask: Ask = "plain", *, call: bool = False
     ) -> Sorted | DecisionFailure: ...
 
 
