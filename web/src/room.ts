@@ -22,6 +22,8 @@ export interface Transcript {
   final: boolean;
 }
 
+export type Mode = "off" | "wait" | "talk";
+
 export interface CardsState {
   instructions_sha256: string;
   instructions_source: "fresh" | "last_valid";
@@ -31,6 +33,7 @@ export interface CardsState {
     llm: "ok" | "down";
     tts: "ok" | "down";
   };
+  mode: Mode;
 }
 
 export interface HistoryItem {
@@ -277,7 +280,7 @@ export interface ActionResult {
 
 export async function act(
   room: Room,
-  method: "voca.approve" | "voca.cancel_task",
+  method: "voca.approve" | "voca.cancel_task" | "voca.activation",
   payload: Record<string, string>,
 ): Promise<ActionResult> {
   const agent = [...room.remoteParticipants.values()].find(
