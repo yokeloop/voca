@@ -1610,6 +1610,7 @@ class VocaAgent(Agent):
             if (
                 dropped
                 and self._ending(text, result) is None
+                and not self._leaving(text)
                 and not await self._answering()
             ):
                 self._drop_final()
@@ -1681,12 +1682,9 @@ class VocaAgent(Agent):
     def _ending(
         self, text: str, result: Sorted | DecisionFailure | None
     ) -> tuple[str, dict[str, object]] | None:
-        if self.mode != "talk" or self.stream is not None:
+        if self.mode != "talk" or self.stream is not None or self._leaving(text):
             return None
-        found = words(text)
-        if any(word.startswith(LEAVE_STEM) for word in found):
-            return None
-        rest = tuple(word for word in found if not named(word, self.names))
+        rest = tuple(word for word in words(text) if not named(word, self.names))
         if rest in self.stop_phrases:
             return "phrase", {}
         if (
@@ -1696,6 +1694,13 @@ class VocaAgent(Agent):
         ):
             return "end", {"confidence": result.route_confidence}
         return None
+
+    def _leaving(self, text: str) -> bool:
+        return (
+            self.mode == "talk"
+            and self.stream is None
+            and any(word.startswith(LEAVE_STEM) for word in words(text))
+        )
 
     def _end_turn(self, text: str, result: Sorted | DecisionFailure | None) -> None:
         ending = self._ending(text, result)

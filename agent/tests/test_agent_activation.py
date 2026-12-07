@@ -486,6 +486,28 @@ def test_noise_end_kept_while_speaking(
     assert modes(stand.events)[-1]["by"] == "end"
 
 
+def test_noise_leave_kept_while_speaking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Всё, отключайся."
+    noise = Sorted("noise", 0.9, 40, route="quick", route_confidence=0.9)
+    sorter = FakeSorter({text: noise, "Угу.": noise})
+    stand = Stand(tmp_path, sorter=sorter, agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    agent = stand.agent
+
+    async def main() -> list[stt.SpeechEvent | str]:
+        agent._set_mode("talk", "call")
+        out = await through(agent, [final(text), final("Угу.")], True)
+        await agent.stop_delegation()
+        return out
+
+    out = asyncio.run(main())
+    assert texts(out) == [text]
+    assert session.calls == []
+    assert agent.mode == "talk"
+
+
 def test_glued_reply_ends_by_its_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
