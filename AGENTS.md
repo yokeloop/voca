@@ -235,7 +235,8 @@ a section) are no longer read.
   (single words, default `["вока", "voca"]`, lowercase with ё as е; a word one
   letter away from a name of four letters or more also counts; an empty list is
   refused), `call_threshold` (the decision model's `call` confidence that wakes
-  the agent; default 0.8 from `bench/report_decision.md`, VOCA-82),
+  the agent; default 0.7: the live stand on 2026-12-07 found 0.8 too strict,
+  `bench/report_decision.md`, VOCA-82),
   `stop_phrases` (whole replies that return to waiting, default «отбой»,
   «спасибо всё»; the interruption anchors «стоп», «хватит», «стой» are not stop
   phrases; while the approval stream is open a stop phrase goes to the stream,

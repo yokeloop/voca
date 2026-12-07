@@ -502,7 +502,7 @@ def test_activation_defaults() -> None:
     assert activation.words() == frozenset({"вока", "voca"})
     assert activation.stop_words() == frozenset({("отбой",), ("спасибо", "все")})
     assert activation.idle_s == 30.0
-    assert activation.call_threshold == 0.8
+    assert activation.call_threshold == 0.7
 
 
 def test_activation_words_lowercase(
