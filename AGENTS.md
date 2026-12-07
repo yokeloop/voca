@@ -472,7 +472,12 @@ classes come from `livekit-api` in the `agent/` environment.
 - The agent sends a JSON `state` message on the text stream topic
   `voca.cards`: `{"type": "state", "instructions_sha256",
   "instructions_source": "fresh"|"last_valid", "instructions_error":
-  string|null, "components": {"stt", "llm", "tts": "ok"|"down"}}`.
+  string|null, "components": {"stt", "llm", "tts": "ok"|"down"}, "mode":
+  "off"|"wait"|"talk"}`. `mode` is the wait mode of the agent (README 1.1
+  «Wait mode»): `[activation].enabled` at job start, then the voice (the
+  name), the idle timeout, an `end` answer of the decision model or a stop
+  phrase, a Hermes announcement or the page's buttons; the message goes out on
+  every change of `mode`.
 - The message goes out at the start of the session, when a participant
   connects and on every change.
 - A component is `down` after an unrecoverable error and `ok` after the first
@@ -506,6 +511,16 @@ classes come from `livekit-api` in the `agent/` environment.
   (only with a `request_id`); every open card has «Отменить задачу». A
   `waiting_answer` card shows «ждёт ответа», «Hermes спрашивает: <question>»
   and the choices; it has no answer buttons, the answer is spoken.
+- The status line shows «Жду обращения» in `wait`, «Разговор · <agent
+  state>» in `talk` («Разговор» alone without a known agent state), the agent
+  state as before in `off`; connection states («отключено», «подключение…»)
+  go first. Under it the buttons «Ждать обращения» (enabled in `off` and
+  `talk`) and «Слушать всё» (enabled in `wait` and `talk`) call
+  `voca.activation` with `wait` and `off`; both are disabled without a
+  connection or a known mode and while the call runs; an error shows
+  «ошибка: …». On a change from `wait` to `talk` the page plays one Web Audio
+  tone (880 Hz, 150 ms); the audio context is unlocked by «Подключиться» and
+  the mode buttons; the first `state` after a (re)connect plays nothing.
 - The page calls RPC methods of the agent participant (the one with
   `lk.agent.state`): `voca.approve` with `{"tool_call_id", "request_id",
   "choice": "once"|"deny"}` and `voca.cancel_task` with `{"tool_call_id"}`,
@@ -515,6 +530,14 @@ classes come from `livekit-api` in the `agent/` environment.
   request only when `request_id` matches the waiting one, puts a fact into the model's
   context, and the agent says the fixed phrase «Разрешил.» or «Отклонил.» in the
   event speech.
+- `voca.activation` with `{"mode": "off"|"wait"}`: registered always, with or
+  without Hermes; it answers `{"ok": true}` right after the switch (the same
+  mode is a no-op), the new mode arrives as a `state` message; any other
+  payload, `"talk"` included, gives «неверный запрос». The choice lasts until
+  the agent restarts; then the mode comes from `[activation].enabled` again.
+  The switch always acts, also while the approval stream is open or Hermes
+  waits for an answer or an approval: while waiting, a spoken answer to an
+  open request needs the name; the card buttons keep working.
 - The agent sends a JSON `history` message on the text stream topic
   `voca.history` to one participant (`destination_identities`):
   `{"type": "history", "session_id", "items": [{"id", "at", "who":
