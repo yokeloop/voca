@@ -522,6 +522,7 @@ class VocaAgent(Agent):
         call_threshold: float = 1.0,
         stop_phrases: frozenset[tuple[str, ...]] = frozenset(),
         idle_s: float = 30.0,
+        end_threshold: float = 1.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
@@ -612,6 +613,7 @@ class VocaAgent(Agent):
         self.call_threshold = call_threshold
         self.stop_phrases = stop_phrases
         self.idle_s = idle_s
+        self.end_threshold = end_threshold
         self.sleep = sleep
         self.mode: Mode = "wait" if activation else "off"
         self.idle_task: asyncio.Task[None] | None = None
@@ -1611,14 +1613,6 @@ class VocaAgent(Agent):
                 continue
             found = words(text)
             if self.mode == "talk":
-                if self.stream is None and tuple(found) in self.stop_phrases:
-                    try:
-                        self._say_code(self.session, WAIT_TEXT)
-                    except RuntimeError:
-                        pass
-                    self._set_mode("wait", "phrase")
-                    self._drop_final()
-                    continue
                 yield event
                 continue
             if not any(named(word, self.names) for word in found):
@@ -1657,6 +1651,27 @@ class VocaAgent(Agent):
                 self.passed.append(passed)
                 self.waited = event
             yield event
+
+    def _end_turn(self, text: str, result: Sorted | DecisionFailure | None) -> None:
+        if self.mode != "talk" or self.stream is not None:
+            return
+        extra: dict[str, object] = {}
+        if isinstance(result, Sorted) and result.route is not None:
+            if result.route != "end" or result.route_confidence < self.end_threshold:
+                return
+            by = "end"
+            extra["confidence"] = result.route_confidence
+        else:
+            rest = tuple(word for word in words(text) if not named(word, self.names))
+            if rest not in self.stop_phrases:
+                return
+            by = "phrase"
+        try:
+            self._say_code(self.session, WAIT_TEXT)
+        except RuntimeError:
+            pass
+        self._set_mode("wait", by, **extra)
+        raise StopResponse()
 
     async def stt_node(
         self, audio: AsyncIterable[rtc.AudioFrame], model_settings: ModelSettings
@@ -1699,6 +1714,7 @@ class VocaAgent(Agent):
             cached = next((p for p in passed if p[0] == text and p[2] == ask), None)
             if glued is None and cached is not None and self.sorter_prompt is not None:
                 noise = drop(text, cached[1], self.sorter_prompt, speaking=True)
+            dropped = False
             if (
                 glued is None
                 and cached is None
@@ -1711,10 +1727,11 @@ class VocaAgent(Agent):
                     ask=ask,
                     agent_last=self._agent_last(),
                 )
-                if dropped and not await self._answering():
-                    raise StopResponse()
-                noise = dropped
                 cached = (text, result, ask)
+            self._end_turn(text, cached[1] if glued is None and cached else None)
+            if dropped and not await self._answering():
+                raise StopResponse()
+            noise = noise or dropped
             if (
                 cached is not None
                 and isinstance(cached[1], Sorted)
@@ -1727,6 +1744,8 @@ class VocaAgent(Agent):
             ):
                 await self._open_stream(pairs)
                 raise StopResponse()
+        elif not streamed:
+            self._end_turn(new_message.text_content or "", None)
         changed = False
         if glued is not None:
             ctx = self.chat_ctx.copy()

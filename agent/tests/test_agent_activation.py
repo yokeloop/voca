@@ -3,7 +3,7 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from livekit.agents import llm, stt
+from livekit.agents import StopResponse, llm, stt
 
 from tests.test_agent_approval import (
     FakeSession,
@@ -33,8 +33,10 @@ ACTIVE: dict[str, Any] = {
     "call_threshold": 0.5,
     "stop_phrases": frozenset({("отбой",), ("спасибо", "все")}),
     "idle_s": 30.0,
+    "end_threshold": 0.6,
 }
 CALLED = Sorted("reply", 0.9, 40, call="call", call_confidence=0.8)
+END = Sorted("reply", 0.9, 40, route="end", route_confidence=0.9)
 
 
 class Gate:
@@ -225,31 +227,130 @@ def test_name_only_switches(tmp_path: Path) -> None:
     assert agent.waited is None
 
 
-def test_stop_phrase_returns_to_wait(
+def ended(
+    stand: Stand, text: str, *, talk: bool = True
+) -> tuple[bool, list[stt.SpeechEvent | str]]:
+    async def main() -> tuple[bool, list[stt.SpeechEvent | str]]:
+        if talk:
+            stand.agent._set_mode("talk", "call")
+        out = await stepped(stand.agent, [final(text)])
+        try:
+            await turn(stand, text)
+        except StopResponse:
+            stopped = True
+        else:
+            stopped = False
+        await stand.agent.stop_delegation()
+        return stopped, out
+
+    return asyncio.run(main())
+
+
+def test_end_route_returns_to_wait(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    sorter = FakeSorter()
-    stand = Stand(tmp_path, sorter=sorter, agent_kwargs=ACTIVE)
+    text = "Ну всё, пока."
+    stand = Stand(tmp_path, sorter=FakeSorter({text: END}), agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    stopped, out = ended(stand, text)
+    assert texts(out) == [text]
+    assert stopped
+    assert [call[0] for call in session.calls] == [WAIT_TEXT]
+    assert session.replies == []
+    assert stand.agent.mode == "wait"
+    assert modes(stand.events)[-1] == {
+        "kind": "mode",
+        "from": "talk",
+        "to": "wait",
+        "by": "end",
+        "confidence": 0.9,
+    }
+
+
+def test_end_route_below_threshold_talks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Ну всё, пока."
+    low = Sorted("reply", 0.9, 40, route="end", route_confidence=0.5)
+    stand = Stand(tmp_path, sorter=FakeSorter({text: low}), agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    stopped, _ = ended(stand, text)
+    assert not stopped
+    assert session.calls == []
+    assert stand.agent.mode == "talk"
+
+
+def test_end_route_ignored_when_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Ну всё, пока."
+    stand = Stand(tmp_path, sorter=FakeSorter({text: END}))
+    session = attach(monkeypatch, stand)
+    stopped, _ = ended(stand, text, talk=False)
+    assert not stopped
+    assert session.calls == []
+    assert stand.agent.mode == "off"
+    assert modes(stand.events) == []
+
+
+def test_stop_phrase_wins_only_over_failed_sort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    talk = Sorted("reply", 0.9, 40, route="talk", route_confidence=0.9)
+    stand = Stand(tmp_path, sorter=FakeSorter({"Отбой.": talk}), agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    stopped, _ = ended(stand, "Отбой.")
+    assert not stopped
+    assert session.calls == []
+    assert stand.agent.mode == "talk"
+
+
+@pytest.mark.parametrize("text", ["Вока, отбой.", "Спасибо, всё."])
+def test_stop_phrase_on_failed_sort(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    stand = Stand(tmp_path, sorter=FakeSorter(), agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    stopped, _ = ended(stand, text)
+    assert stopped
+    assert [call[0] for call in session.calls] == [WAIT_TEXT]
+    assert [row["by"] for row in modes(stand.events)] == ["call", "phrase"]
+    assert "fallback" not in modes(stand.events)[-1]
+
+
+def test_stop_phrase_without_sorter(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand = Stand(tmp_path, agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    stopped, _ = ended(stand, "Отбой")
+    assert stopped
+    assert [call[0] for call in session.calls] == [WAIT_TEXT]
+    assert stand.agent.mode == "wait"
+    stopped, _ = ended(stand, "Отбой, а ещё вопрос")
+    assert not stopped
+    assert stand.agent.mode == "talk"
+
+
+def test_end_left_to_open_stream(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stand = Stand(tmp_path, sorter=FakeSorter(), agent_kwargs=ACTIVE)
     session = attach(monkeypatch, stand)
     agent = stand.agent
 
-    async def main() -> tuple[list[stt.SpeechEvent | str], list[stt.SpeechEvent | str]]:
+    async def main() -> None:
         agent._set_mode("talk", "call")
-        stopped = await stepped(agent, [final("Спасибо, всё.")])
-        assert agent.mode == "wait"
-        agent._set_mode("talk", "call")
-        kept = await stepped(agent, [final("Отбой, а ещё вопрос")])
+        agent.stream = cast(Any, object())
+        agent._end_turn("Пока.", END)
+        agent._end_turn("Отбой", None)
+        agent.stream = None
         await agent.stop_delegation()
-        return stopped, kept
 
-    stopped, kept = asyncio.run(main())
-    assert stopped == []
-    assert [call[0] for call in session.calls] == [WAIT_TEXT]
-    assert [row["by"] for row in modes(stand.events)] == ["call", "phrase", "call"]
-    assert texts(kept) == ["Отбой, а ещё вопрос"]
+    asyncio.run(main())
     assert agent.mode == "talk"
-    assert sorter.seen == []
-    assert session.replies == []
+    assert session.calls == []
+    assert [row["by"] for row in modes(stand.events)] == ["call"]
 
 
 def test_announcement_wakes(tmp_path: Path) -> None:
@@ -266,29 +367,6 @@ def test_announcement_wakes(tmp_path: Path) -> None:
 
     asyncio.run(main())
     assert [row["by"] for row in modes(stand.events)] == ["event"]
-
-
-def test_stop_phrase_left_to_open_stream(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    sorter = FakeSorter()
-    stand = Stand(tmp_path, sorter=sorter, agent_kwargs=ACTIVE)
-    session = attach(monkeypatch, stand)
-    agent = stand.agent
-
-    async def main() -> list[stt.SpeechEvent | str]:
-        agent._set_mode("talk", "call")
-        agent.stream = cast(Any, object())
-        out = await stepped(agent, [final("Отбой")])
-        agent.stream = None
-        await agent.stop_delegation()
-        return out
-
-    out = asyncio.run(main())
-    assert texts(out) == ["Отбой"]
-    assert agent.mode == "talk"
-    assert session.calls == []
-    assert [row["by"] for row in modes(stand.events)] == ["call"]
 
 
 def test_sorter_row_without_text_in_wait(tmp_path: Path) -> None:
