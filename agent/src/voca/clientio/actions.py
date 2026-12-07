@@ -1,6 +1,6 @@
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any
+from typing import Any, Literal
 
 from livekit import rtc
 
@@ -10,9 +10,13 @@ APPROVE = "voca.approve"
 CANCEL = "voca.cancel_task"
 BAD_REQUEST = "неверный запрос"
 CHOICES: tuple[Choice, ...] = ("once", "deny")
+ACTIVATION = "voca.activation"
+Target = Literal["off", "wait"]
+MODES: tuple[Target, ...] = ("off", "wait")
 
 Approve = Callable[[str, str, Choice], Awaitable[dict[str, Any]]]
 Cancel = Callable[[str], Awaitable[dict[str, Any]]]
+Activate = Callable[[Target], Awaitable[dict[str, Any]]]
 
 
 async def dispatch(method: str, payload: str, approve: Approve, cancel: Cancel) -> str:
@@ -37,6 +41,20 @@ async def dispatch(method: str, payload: str, approve: Approve, cancel: Cancel) 
     return bad
 
 
+async def dispatch_activation(payload: str, activate: Activate) -> str:
+    bad = json.dumps({"ok": False, "error": BAD_REQUEST}, ensure_ascii=False)
+    try:
+        request = json.loads(payload)
+    except ValueError:
+        return bad
+    if not isinstance(request, dict):
+        return bad
+    mode = request.get("mode")
+    if mode not in MODES:
+        return bad
+    return json.dumps(await activate(mode), ensure_ascii=False)
+
+
 def bind_actions(room: rtc.Room, approve: Approve, cancel: Cancel) -> None:
     for name in (APPROVE, CANCEL):
 
@@ -44,3 +62,10 @@ def bind_actions(room: rtc.Room, approve: Approve, cancel: Cancel) -> None:
             return await dispatch(name, data.payload, approve, cancel)
 
         room.local_participant.register_rpc_method(name, handler)
+
+
+def bind_activation(room: rtc.Room, activate: Activate) -> None:
+    async def handler(data: rtc.RpcInvocationData) -> str:
+        return await dispatch_activation(data.payload, activate)
+
+    room.local_participant.register_rpc_method(ACTIVATION, handler)
