@@ -194,11 +194,12 @@ exit = "просит закончить с запросами и вернуть�
 other = "говорит о другом и не отвечает на запрос"
 
 [decision.sorter_route_criteria]
-# Exactly these four; work gives the reply to Hermes, quick, talk and steer go to the main model.
+# Exactly these five; work gives the reply to Hermes, quick, talk, steer and end go to the main model.
 work = "поручить Hermes или агенту новую долгую работу (код, репозитории, PR, зависимости, переводы, проверки на серверах), запустить агента"
 quick = "быстрое действие самому или вопрос об уже запущенном поручении"
 talk = "просто ответить словами"
 steer = "поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»"
+end = "пользователь заканчивает разговор, прощается или отпускает ассистента и больше ничего не просит: «отбой», «спасибо, всё», «пока», «можешь отдыхать», «больше ничего не надо», «на сегодня всё»; не конец: благодарность и сразу новая просьба («спасибо, а теперь погода»), «отбой тревоги», «всё понятно, а теперь…»"
 
 [decision.sorter_answer_criteria]
 # Exactly these three; only answer sends the reply to Hermes.

@@ -45,6 +45,7 @@ ROUTE = {
         "quick": "путь quick",
         "talk": "путь talk",
         "steer": "путь steer",
+        "end": "путь end",
     },
 }
 NOISE = Sorted("noise", 0.9, 30)
@@ -291,6 +292,14 @@ def test_read_sort_route_required_for_route_ask() -> None:
     )
     bad = {"answers": {"route": choice("later")}}
     assert read_sort(bad, 40, ask="route") == DecisionFailure("bad_answer", 40)
+
+
+def test_read_sort_route_end() -> None:
+    data = sort_answer("reply", 0.9)
+    data["answers"]["route"] = choice("end", 0.85)
+    assert read_sort(data, 40) == Sorted(
+        "reply", 0.9, 40, route="end", route_confidence=0.85
+    )
 
 
 def test_read_sort_answer() -> None:

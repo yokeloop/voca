@@ -42,6 +42,12 @@ def test_decide_failure_none() -> None:
     assert decide(None, 0.6) is None
 
 
+def test_decide_end_is_none() -> None:
+    end = Sorted("reply", 0.9, 30, route="end", route_confidence=0.99)
+    assert decide(end, 0.4) is None
+    assert decide(end, 0.4, answering=True) is None
+
+
 def test_decide_steer_is_none() -> None:
     steer = Sorted("reply", 0.9, 30, route="steer", route_confidence=0.9)
     assert decide(steer, 0.6) is None
