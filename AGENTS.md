@@ -237,7 +237,8 @@ a section) are no longer read.
   the agent; default 0.8 from `bench/report_decision.md`, VOCA-82),
   `stop_phrases` (whole replies that return to waiting, default «отбой»,
   «спасибо всё»; the interruption anchors «стоп», «хватит», «стой» are not stop
-  phrases), `idle_s` (30: silence on both sides that returns to waiting; paused
+  phrases; while the approval stream is open a stop phrase goes to the stream,
+  whose `exit` move closes it, and the mode stays), `idle_s` (30: silence on both sides that returns to waiting; paused
   while the approval stream is open and while Hermes waits for an answer or an
   approval).
 - `[tools]` — the main model's own tools (README 1.1 «Own tools»): without the
