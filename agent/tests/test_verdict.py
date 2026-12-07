@@ -422,6 +422,24 @@ def test_named_fuzzy(word: str, found: bool) -> None:
     assert named(word, frozenset({"вока", "voca"})) is found
 
 
+@pytest.mark.parametrize(
+    ("word", "found"),
+    [
+        ("джарвис", True),
+        ("жарвис", True),
+        ("джарвиз", True),
+        ("джарвисс", True),
+        ("jarvis", True),
+        ("jarvys", True),
+        ("дарвин", False),
+        ("травис", False),
+        ("привет", False),
+    ],
+)
+def test_named_fuzzy_default(word: str, found: bool) -> None:
+    assert named(word, frozenset({"джарвис", "jarvis"})) is found
+
+
 def test_named_short_name_exact() -> None:
     assert named("кот", frozenset({"кот"}))
     assert not named("кит", frozenset({"кот"}))
