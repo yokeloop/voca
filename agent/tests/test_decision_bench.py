@@ -187,6 +187,8 @@ def test_end_corpus_classes() -> None:
     assert len(ends) >= 30
     assert len(near) >= 30
     assert len(ends) + len(near) == len(cases)
+    farewell = next(case for case in CORPUS["cases"] if case["id"] == "d200")
+    assert farewell["route"] == ["talk", "end"]
 
 
 def test_end_threshold_choice() -> None:

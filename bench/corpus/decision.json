@@ -2783,7 +2783,8 @@
       "requests": [],
       "phrase": "Спасибо, это всё",
       "route": [
-        "talk"
+        "talk",
+        "end"
       ],
       "note": "VOCA-68: agent_ru n2"
     },
