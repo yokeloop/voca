@@ -126,8 +126,8 @@ stop_phrases = ["отбой", "спасибо всё"]
 # and while Hermes waits for an answer or an approval.
 idle_s = 30
 # The decision model's route confidence of an end answer (the user ends the conversation) at or above this returns
-# the agent to waiting with «Жду обращения.»; the stop phrases above are used only when the model is off or failed.
-end_threshold = 0.8
+# the agent to waiting with «Жду обращения.» (bench/report_decision.md, VOCA-83); the stop phrases above are used only when the model is off or failed.
+end_threshold = 0.85
 
 [decision]
 # The decision model sorts every user reply into noise or a reply (VOCA-46), asks whether the user wants

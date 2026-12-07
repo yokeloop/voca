@@ -237,7 +237,7 @@ a section) are no longer read.
   refused), `call_threshold` (the decision model's `call` confidence that wakes
   the agent; default 0.7: the live stand on 2026-12-07 found 0.8 too strict,
   `bench/report_decision.md`, VOCA-82),
-  `end_threshold` (0.8: the `route` confidence of an `end` answer — the user
+  `end_threshold` (0.85, `bench/report_decision.md`, VOCA-83: the `route` confidence of an `end` answer — the user
   ends the conversation — that returns to waiting with «Жду обращения.»; such a
   reply over the agent's speech is not dropped as noise; a turn made of several
   replies ends only by a stop phrase),
