@@ -198,6 +198,7 @@ CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
 WAIT_TEXT = "Жду обращения."
 LEAVE_STEM = "отключ"
+CLAUSE_BREAK = re.compile(r"[,.;!?:…—–]|\s-\s")
 
 
 def asleep_text(word: str) -> str:
@@ -1684,8 +1685,7 @@ class VocaAgent(Agent):
     ) -> tuple[str, dict[str, object]] | None:
         if self.mode != "talk" or self.stream is not None or self._leaving(text):
             return None
-        rest = tuple(word for word in words(text) if not named(word, self.names))
-        if rest in self.stop_phrases:
+        if self._stop_phrase(text):
             return "phrase", {}
         if (
             isinstance(result, Sorted)
@@ -1694,6 +1694,19 @@ class VocaAgent(Agent):
         ):
             return "end", {"confidence": result.route_confidence}
         return None
+
+    def _stop_phrase(self, text: str) -> bool:
+        if self._unnamed(text) in self.stop_phrases:
+            return True
+        clauses = [
+            clause
+            for clause in (self._unnamed(part) for part in CLAUSE_BREAK.split(text))
+            if clause
+        ]
+        return bool(clauses) and all(clause in self.stop_phrases for clause in clauses)
+
+    def _unnamed(self, text: str) -> tuple[str, ...]:
+        return tuple(word for word in words(text) if not named(word, self.names))
 
     def _leaving(self, text: str) -> bool:
         return (

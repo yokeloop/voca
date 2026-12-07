@@ -119,10 +119,10 @@ enabled = false
 names = ["джарвис", "jarvis"]
 # The decision model's call confidence at or above this wakes the agent (bench/report_decision.md, VOCA-82).
 call_threshold = 0.7
-# Commands: in the conversation a reply whose words without the name equal one of these (ё as е, punctuation ignored)
-# returns the agent to waiting with «Жду обращения.», with the decision model on or off. «стоп» is not one: it stops
-# the agent's speech.
-stop_phrases = ["отбой", "спасибо всё", "всё", "всё пока", "пока", "жди обращения", "ждать обращения", "хватит", "на сегодня всё", "всё хватит"]
+# Commands: in the conversation a reply whose words without the name equal one of these, or whose every clause
+# between punctuation marks (`, . ; ! ? : …`, a dash) does (ё as е), returns the agent to waiting with «Жду обращения.»,
+# with the decision model on or off. «стоп» is not one: it stops the agent's speech.
+stop_phrases = ["отбой", "спасибо всё", "всё", "всё пока", "пока", "жди обращения", "ждать обращения", "хватит", "на сегодня всё", "всё хватит", "хватит на сегодня", "на сегодня хватит", "мы закончили", "закончили"]
 # Seconds since the last activity on either side (a speech state change or a final transcript) after which the agent
 # waits again, unless something pauses it at that moment (the approval stream is open, Hermes waits for an answer
 # or an approval).
