@@ -46,7 +46,7 @@ if (app) {
   let generation = 0;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const update = () => setState(stateLabel(connection, agent));
+  const update = () => setState(stateLabel(connection, agent, undefined));
   const stop = () => {
     wanted = false;
     connecting = false;

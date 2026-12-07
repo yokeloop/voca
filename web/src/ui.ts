@@ -3,6 +3,7 @@ import type {
   ActionResult,
   CardsState,
   HistoryItem,
+  Mode,
   TaskCard,
   Transcript,
 } from "./room";
@@ -28,11 +29,42 @@ let transcript: HTMLOListElement;
 const rows = new Map<string, HTMLLIElement>();
 const taskRows = new Map<string, HTMLLIElement>();
 let onTaskAction: ((action: TaskAction) => Promise<ActionResult>) | undefined;
+let waitButton: HTMLButtonElement;
+let allButton: HTMLButtonElement;
+let currentMode: Mode | undefined;
+let onMode: ((mode: "off" | "wait") => Promise<ActionResult>) | undefined;
+let audio: AudioContext | undefined;
 
 export function setTaskActions(
   handler: (action: TaskAction) => Promise<ActionResult>,
 ): void {
   onTaskAction = handler;
+}
+
+export function setModeAction(
+  handler: (mode: "off" | "wait") => Promise<ActionResult>,
+): void {
+  onMode = handler;
+}
+
+function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.textContent = label;
+  element.addEventListener("click", async () => {
+    unlockChime();
+    waitButton.disabled = true;
+    allButton.disabled = true;
+    const result =
+      onMode === undefined
+        ? { ok: false, error: "нет подключения" }
+        : await onMode(target);
+    if (!result.ok) {
+      setErrorLine(`ошибка: ${result.error}`);
+    }
+    applyModeButtons();
+  });
+  return element;
 }
 
 export function render(app: HTMLElement): HTMLButtonElement {
@@ -41,6 +73,10 @@ export function render(app: HTMLElement): HTMLButtonElement {
   button = document.createElement("button");
   button.type = "button";
   status = document.createElement("p");
+  const modes = document.createElement("div");
+  waitButton = modeButton("Ждать обращения", "wait");
+  allButton = modeButton("Слушать всё", "off");
+  modes.append(waitButton, allButton);
   components = document.createElement("p");
   errors = document.createElement("p");
   tasks = document.createElement("ol");
@@ -49,6 +85,7 @@ export function render(app: HTMLElement): HTMLButtonElement {
     title,
     button,
     status,
+    modes,
     components,
     errors,
     tasks,
@@ -56,6 +93,7 @@ export function render(app: HTMLElement): HTMLButtonElement {
   );
   setConnected(false);
   setCards(undefined);
+  setMode(undefined);
   return button;
 }
 
@@ -67,15 +105,58 @@ export function setState(text: string): void {
   status.textContent = text;
 }
 
+function applyModeButtons(): void {
+  waitButton.disabled = currentMode !== "off" && currentMode !== "talk";
+  allButton.disabled = currentMode !== "wait" && currentMode !== "talk";
+}
+
+export function setMode(mode: Mode | undefined): void {
+  currentMode = mode;
+  applyModeButtons();
+}
+
+export function unlockChime(): void {
+  if (audio === undefined) {
+    audio = new AudioContext();
+  }
+  void audio.resume();
+}
+
+export function chime(): void {
+  if (audio === undefined || audio.state !== "running") {
+    return;
+  }
+  const t = audio.currentTime;
+  const oscillator = audio.createOscillator();
+  oscillator.type = "sine";
+  oscillator.frequency.value = 880;
+  const gain = audio.createGain();
+  gain.gain.setValueAtTime(0.0001, t);
+  gain.gain.exponentialRampToValueAtTime(0.2, t + 0.01);
+  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
+  oscillator.connect(gain);
+  gain.connect(audio.destination);
+  oscillator.start(t);
+  oscillator.stop(t + 0.15);
+}
+
 export function stateLabel(
   connection: ConnectionState,
   agent: string | undefined,
+  mode: Mode | undefined,
 ): string {
   if (connection === ConnectionState.Disconnected) {
     return "отключено";
   }
   if (connection !== ConnectionState.Connected) {
     return "подключение…";
+  }
+  if (mode === "wait") {
+    return "Жду обращения";
+  }
+  if (mode === "talk") {
+    const label = agent !== undefined ? AGENT_LABELS[agent] : undefined;
+    return label ? `Разговор · ${label}` : "Разговор";
   }
   return (agent !== undefined && AGENT_LABELS[agent]) || "ждём агента";
 }
