@@ -97,6 +97,7 @@ from voca.conversation.verdict import (
     Sorter,
     SorterPrompt,
     drop,
+    named,
     sorter_state,
     words,
 )
@@ -1620,7 +1621,7 @@ class VocaAgent(Agent):
                     continue
                 yield event
                 continue
-            if not self.names.intersection(found):
+            if not any(named(word, self.names) for word in found):
                 self.log.write("wait_drop", stage="name")
                 self._drop_final()
                 continue
@@ -1649,7 +1650,7 @@ class VocaAgent(Agent):
                     self._drop_final()
                     continue
                 passed = (text, result, ask)
-            if not set(found) - self.names:
+            if all(named(word, self.names) for word in found):
                 self._drop_final()
                 continue
             if passed is not None:

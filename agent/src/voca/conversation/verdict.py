@@ -1,5 +1,5 @@
 import re
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Literal, Protocol, cast
 
@@ -198,6 +198,19 @@ def read_sort(
 
 def words(text: str) -> list[str]:
     return re.findall(r"\w+(?:-\w+)*", text.lower().replace("ё", "е"))
+
+
+def _near(word: str, name: str) -> bool:
+    if len(word) == len(name):
+        return sum(a != b for a, b in zip(word, name, strict=True)) <= 1
+    short, long = sorted((word, name), key=len)
+    if len(long) - len(short) != 1:
+        return False
+    return any(long[:i] + long[i + 1 :] == short for i in range(len(long)))
+
+
+def named(word: str, names: Collection[str]) -> bool:
+    return any(word == name or (len(name) >= 4 and _near(word, name)) for name in names)
 
 
 def drop(

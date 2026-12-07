@@ -114,8 +114,9 @@ load_words = ["загрузи", "загрузить", "загрузись", "п�
 # Wait mode (VOCA-83): true starts the agent waiting to be addressed by name; replies without a name are dropped
 # before the turn, a reply with a name goes to the decision model (question call). false: the agent hears everything.
 enabled = false
-# Single words; the agent is addressed by one of them (lowercase, ё as е); an empty list is refused.
-names = ["вока"]
+# Single words; the agent is addressed by one of them (lowercase, ё as е); a word one letter away from a name
+# of four letters or more counts too; an empty list is refused.
+names = ["вока", "voca"]
 # The decision model's call confidence at or above this wakes the agent (bench/report_decision.md, VOCA-82).
 call_threshold = 0.8
 # A whole reply equal to one of these (same words) returns the agent to waiting with «Жду обращения.».

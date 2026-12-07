@@ -14,6 +14,7 @@ from voca.conversation.verdict import (
     Sorted,
     SorterPrompt,
     drop,
+    named,
     read_sort,
     sorter_body,
     sorter_state,
@@ -391,3 +392,28 @@ def test_drop_failure_length_only_while_speaking() -> None:
     assert not drop("Угу.", FAILED, SORTER, speaking=False)
     assert not drop("Нет.", FAILED, SORTER, speaking=True)
     assert not drop("Расскажи подробнее", FAILED, SORTER, speaking=True)
+
+
+@pytest.mark.parametrize(
+    ("word", "found"),
+    [
+        ("вока", True),
+        ("бока", True),
+        ("вокa", True),
+        ("вокал", True),
+        ("ока", True),
+        ("voca", True),
+        ("woca", True),
+        ("вокалист", False),
+        ("бокал", False),
+        ("привет", False),
+    ],
+)
+def test_named_fuzzy(word: str, found: bool) -> None:
+    assert named(word, frozenset({"вока", "voca"})) is found
+
+
+def test_named_short_name_exact() -> None:
+    assert named("кот", frozenset({"кот"}))
+    assert not named("кит", frozenset({"кот"}))
+    assert not named("кото", frozenset({"кот"}))

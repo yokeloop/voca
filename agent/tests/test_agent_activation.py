@@ -195,6 +195,25 @@ def test_wait_disabled_activates(tmp_path: Path) -> None:
     assert agent.passed == []
 
 
+def test_wait_near_name_activates(tmp_path: Path) -> None:
+    text = "Бока, который час?"
+    sorter = FakeSorter({text: CALLED})
+    agent, _ = active_agent(tmp_path, sorter)
+    out = asyncio.run(stepped(agent, [final(text)]))
+    assert texts(out) == [text]
+    assert agent.mode == "talk"
+    assert sorter.calls == [True]
+
+
+def test_near_name_only_switches(tmp_path: Path) -> None:
+    sorter = FakeSorter({"Бока.": CALLED})
+    agent, _ = active_agent(tmp_path, sorter)
+    out = asyncio.run(stepped(agent, [final("Бока.")]))
+    assert out == []
+    assert agent.mode == "talk"
+    assert agent.passed == []
+
+
 def test_name_only_switches(tmp_path: Path) -> None:
     sorter = FakeSorter({"Вока.": CALLED})
     agent, events = active_agent(tmp_path, sorter)

@@ -232,7 +232,8 @@ a section) are no longer read.
   empty list is refused).
 - `[activation]` — wait mode (README 1.1 «Wait mode»): `enabled` (default
   `false`: the agent hears everything; `true` starts every job waiting), `names`
-  (single words, default `["вока"]`, lowercase with ё as е; an empty list is
+  (single words, default `["вока", "voca"]`, lowercase with ё as е; a word one
+  letter away from a name of four letters or more also counts; an empty list is
   refused), `call_threshold` (the decision model's `call` confidence that wakes
   the agent; default 0.8 from `bench/report_decision.md`, VOCA-82),
   `stop_phrases` (whole replies that return to waiting, default «отбой»,
