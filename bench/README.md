@@ -63,7 +63,7 @@ Scripts:
   `steer` is also right for `l1`–`l9` and `x2`, VOCA-75; `end` is also right
   for `d200` «Спасибо, это всё», VOCA-83)
   and `d245`–`d252` (VOCA-75: explicit requests to Hermes, `work` without a
-  running task, `quick` with one), `d309`–`d312` (VOCA-81: microphone and
+  running task, `quick` with one), `d469`–`d472` (VOCA-81: microphone and
   leave commands, `quick`; they stand in the corpus after `d244`) and
   `d405`–`d468` (VOCA-83: `end` for the
   user ending the conversation, `d405`–`d436`; near misses labelled `quick` or

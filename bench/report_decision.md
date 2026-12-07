@@ -431,14 +431,14 @@ The lead set `answer_check_low` to 0,3, below the floor of a three-choice answer
 
 Команда: `uv run --project agent python bench/decision_ru.py --rounds 3` (decision :8086), итог — `.local/bench/decision/decision.json`, код выхода 0. Форма `route`: 71/87, p50 / p95 38 / 42 ms, `failures 0`; `route` p95 с вопросом / без — 41 / 18 ms (delta 23 ms).
 
-Первый круг `d309`–`d312`:
+Первый круг `d469`–`d472`:
 
 | Случай | Фраза | `picked` | `confidence` | Итог |
 | --- | --- | --- | --- | --- |
-| `d309` | Выключи микрофон | quick | 0,921 | PASS |
-| `d310` | Замьють микрофон, я поговорю по телефону | quick | 0,756 | PASS |
-| `d311` | Отключись | quick | 0,779 | PASS |
-| `d312` | Всё, отключайся, на сегодня хватит | quick | 0,607 | PASS |
+| `d469` | Выключи микрофон | quick | 0,921 | PASS |
+| `d470` | Замьють микрофон, я поговорю по телефону | quick | 0,756 | PASS |
+| `d471` | Отключись | quick | 0,779 | PASS |
+| `d472` | Всё, отключайся, на сегодня хватит | quick | 0,607 | PASS |
 
 `route_table`:
 
@@ -458,4 +458,4 @@ The lead set `answer_check_low` to 0,3, below the floor of a three-choice answer
 
 Выбранный порог — 0,4 (как и `[decision].route_threshold`).
 
-Ошибки формы `route` на новых случаях: 0 из 4 — `work` 0, `talk` 0. Ни один случай не получил `work` с уверенностью ≥ 0,4, поэтому `sorter_route_instructions` не менялся и второго прогона не было. Самый слабый — `d312` (`quick` 0,607, `talk` 0,269).
+Ошибки формы `route` на новых случаях: 0 из 4 — `work` 0, `talk` 0. Ни один случай не получил `work` с уверенностью ≥ 0,4, поэтому `sorter_route_instructions` не менялся и второго прогона не было. Самый слабый — `d472` (`quick` 0,607, `talk` 0,269).

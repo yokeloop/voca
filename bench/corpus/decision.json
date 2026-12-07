@@ -3240,7 +3240,7 @@
       "note": "VOCA-68: agent_ru q12"
     },
     {
-      "id": "d309",
+      "id": "d469",
       "agent_last": "",
       "requests": [],
       "phrase": "Выключи микрофон",
@@ -3250,7 +3250,7 @@
       "note": "VOCA-81: agent_ru v1"
     },
     {
-      "id": "d310",
+      "id": "d470",
       "agent_last": "",
       "requests": [],
       "phrase": "Замьють микрофон, я поговорю по телефону",
@@ -3260,7 +3260,7 @@
       "note": "VOCA-81: agent_ru v2"
     },
     {
-      "id": "d311",
+      "id": "d471",
       "agent_last": "",
       "requests": [],
       "phrase": "Отключись",
@@ -3270,7 +3270,7 @@
       "note": "VOCA-81: agent_ru v3"
     },
     {
-      "id": "d312",
+      "id": "d472",
       "agent_last": "",
       "requests": [],
       "phrase": "Всё, отключайся, на сегодня хватит",

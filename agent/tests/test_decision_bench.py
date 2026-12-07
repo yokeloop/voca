@@ -113,6 +113,11 @@ def test_corpus_labels_and_tasks() -> None:
     assert all(request["task"] for request in CORPUS["requests"])
 
 
+def test_corpus_ids_unique() -> None:
+    ids = [case["id"] for case in CORPUS["cases"]]
+    assert len(ids) == len(set(ids))
+
+
 def test_call_corpus_classes() -> None:
     names = CORPUS["names"]
     cases = [case for case in CORPUS["cases"] if "call" in case]
