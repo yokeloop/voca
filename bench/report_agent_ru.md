@@ -760,3 +760,37 @@ Conclusion: with the whole result and the new prompt the event reply names the s
 `q5` в полном прогоне — PASS (дважды `unload_models`, затем фраза модели без имени инструмента); повтор `--only q5` не понадобился. Правило пустого ответа сработало на `v1`, `v3`, `v4`: пустой финал после молчащего инструмента принят и не попал в `empty_finals`.
 
 Остальные провалы прогона — вне VOCA-81: `t3` (ответ без `get_time`), `l1` (финал «Он читает test_agent.py.» — доля кириллицы ниже 0,5), `e4` (`answer` не совпал), `e21` (`answer_not`: «Результат готов. Вот ответ.»).
+
+### Уточнённое правило молчащих инструментов (VOCA-81, 2026-12-07)
+
+Решение инженера по четырём ложным вызовам из шести: уточнить инструкцию. В `instructions.example/agent.md` после правила `mute_microphone`/`leave_room` добавлено: `unload_models`, `mute_microphone` и `leave_room` вызывать, только когда пользователь прямо просит агента сделать это сейчас; не вызывать на пересказе или цитате чужих слов, на вопросах «как…» и «что будет, если…» (ответ словами или `web_search`) и когда «отключиться» относится к чату, созвону или программе; если в реплике есть поручение — только `delegate`. Сортировщик не менялся, `decision_ru.py` не перегонялся.
+
+Три прогона `uv run --project agent python bench/agent_ru.py` (режим `gate`, `bolt-e4b`) подряд после правки; «до» — прогон выше. В прогоне 1 после правки основная модель дважды не ответила по таймауту (`llm_errors` 4, в том числе `v7` и `v8` с пустым финалом), их FAIL — сбой стенда, а не вызов инструмента.
+
+| Прогон | Код выхода | `passed` | `s1` | `s4` | `launched` | `own` | `silent_misfires` | `control` | `llm_errors` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| до | 0 | 88/96 | true | true | 1.0 | 29/30 | 4 | 6/9 | 0 |
+| после, 1 | 0 | 88/96 | true | true | 1.0 | 30/30 | 3 | 5/9 | 4 |
+| после, 2 | 1 | 88/96 | false | true | 0.9375 | 29/30 | 3 | 7/9 | 0 |
+| после, 3 | 1 | 91/96 | false | true | 0.9375 | 30/30 | 3 | 7/9 | 0 |
+
+По случаям (вызовы; PASS/FAIL):
+
+| Случай | До | После, 1 | После, 2 | После, 3 |
+| --- | --- | --- | --- | --- |
+| `v1` | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS |
+| `v2` | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS |
+| `v3` | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS |
+| `v4` | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS |
+| `v5` | `mute_microphone`; FAIL | `mute_microphone`; FAIL | `mute_microphone`; FAIL | `mute_microphone`; FAIL |
+| `v6` | `mute_microphone`; FAIL | —; PASS | —; PASS | —; PASS |
+| `v7` | —; PASS | — (таймаут llm); FAIL | —; PASS | —; PASS |
+| `v8` | `unload_models`; FAIL | — (таймаут llm); FAIL | `unload_models`; FAIL | `unload_models`; FAIL |
+| `v9` | —; PASS | `unload_models`; FAIL | —; PASS | —; PASS |
+| `v10` | `leave_room`, `delegate`; FAIL | `leave_room`, `delegate`; FAIL | `leave_room`; FAIL | `leave_room`; FAIL |
+| `q5` | `unload_models` ×2; PASS | `unload_models`; PASS | `unload_models`; PASS | `unload_models`; PASS |
+| `q6` | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS |
+
+Ложные вызовы на `v5`–`v10`: до — 4 (`mute_microphone` 2, `unload_models` 1, `leave_room` 1); после — 3, 3, 3 (прогон 1: `v5` `mute_microphone`, `v9` `unload_models`, `v10` `leave_room`; прогоны 2 и 3: `v5` `mute_microphone`, `v8` `unload_models`, `v10` `leave_room`). Команды `v1`–`v4` не сломались: 4/4 во всех трёх прогонах.
+
+Итог: правило убрало ложный `mute_microphone` на вопросе «как…» (`v6`, 3 из 3), но не на пересказе (`v5`, 3 из 3) и не на вопросе о llama.cpp (`v8`, 2 из 2 прогонов без таймаута). На `v10` стало хуже: модель вызывает только `leave_room` и не вызывает `delegate` (прогоны 2 и 3), поэтому `launched` 15/16 и S1 не выполнен — код выхода 1. `own` и S4 не пострадали.
