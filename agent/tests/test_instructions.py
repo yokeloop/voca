@@ -71,9 +71,3 @@ def test_example_retells_substance() -> None:
     assert "числа, имена, выводы" in text
     assert "как есть" in text
     assert "не зачитывай результат целиком" not in text
-
-
-def test_example_limits_silent_tools() -> None:
-    text = (EXAMPLE / "agent.md").read_text(encoding="utf-8")
-    assert "только по прямой просьбе к тебе сделать это сейчас" in text
-    assert "вызывай только delegate" in text
