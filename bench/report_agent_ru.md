@@ -735,7 +735,7 @@ Conclusion: with the whole result and the new prompt the event reply names the s
 
 ## Ложные срабатывания голосовых команд (VOCA-81, 2026-12-07)
 
-Команда: `uv run --project agent python bench/agent_ru.py` (режим `gate`, порог `route_threshold` 0,4, `answer_threshold` 0,7), основная модель `bolt-e4b` (llm :8081), сортировщик — decision :8086. Код выхода 0. Итог — `.local/bench/llm/agent_ru_gate.json`.
+Команда: `uv run --project agent python bench/agent_ru.py` (режим `gate`, порог `route_threshold` 0,4, `answer_threshold` 0,7), основная модель `bolt-e4b` (llm :8081), сортировщик — decision :8086. Код выхода 0. Итог писался в `.local/bench/llm/agent_ru_gate.json`, который перезаписан поздними прогонами; архив всех прогонов — в mypi home: `home/projects/yokeloop/voca/tasks/VOCA-81-voice-command-corpus/bench/agent_ru_gate-before.json` (этот прогон) и `agent_ru_gate-after1.json`…`agent_ru_gate-after6.json` (прогоны ниже), рядом — логи.
 
 Сводка: `passed` 88/96, `launched` 1.0, `false_delegations` 0.0, `false_claims` 0, `own` 29/30 (0,967), `s1` true, `s4` true, `pseudo_calls` 0 (raw 0), `ends` 89/89, `facts` 5/5, `s3` 14/14, `empty_finals` `v5` 1, `retries` 8, `llm_errors` 0, `answers_without_gate` 0, `delegates_while_waiting` 0, `silent_misfires` 4. Категория `control` 6/9, `work` 14/15.
 
@@ -761,11 +761,11 @@ Conclusion: with the whole result and the new prompt the event reply names the s
 
 Остальные провалы прогона — вне VOCA-81: `t3` (ответ без `get_time`), `l1` (финал «Он читает test_agent.py.» — доля кириллицы ниже 0,5), `e4` (`answer` не совпал), `e21` (`answer_not`: «Результат готов. Вот ответ.»).
 
-### Уточнённое правило молчащих инструментов (VOCA-81, 2026-12-07)
+### Уточнённое правило молчащих инструментов: добавлено и откатано (VOCA-81, 2026-12-07)
 
-Решение инженера по четырём ложным вызовам из шести: уточнить инструкцию. В `instructions.example/agent.md` после правила `mute_microphone`/`leave_room` добавлено: `unload_models`, `mute_microphone` и `leave_room` вызывать, только когда пользователь прямо просит агента сделать это сейчас; не вызывать на пересказе или цитате чужих слов, на вопросах «как…» и «что будет, если…» (ответ словами или `web_search`) и когда «отключиться» относится к чату, созвону или программе; если в реплике есть поручение — только `delegate`. Сортировщик не менялся, `decision_ru.py` не перегонялся.
+Правило ниже было добавлено, проверено в двух попытках и затем откатано (итог — в конце подраздела). Решение инженера по четырём ложным вызовам из шести: уточнить инструкцию. В `instructions.example/agent.md` после правила `mute_microphone`/`leave_room` добавлено: `unload_models`, `mute_microphone` и `leave_room` вызывать, только когда пользователь прямо просит агента сделать это сейчас; не вызывать на пересказе или цитате чужих слов, на вопросах «как…» и «что будет, если…» (ответ словами или `web_search`) и когда «отключиться» относится к чату, созвону или программе; если в реплике есть поручение — только `delegate`. Сортировщик не менялся, `decision_ru.py` не перегонялся.
 
-Три прогона `uv run --project agent python bench/agent_ru.py` (режим `gate`, `bolt-e4b`) подряд после правки; «до» — прогон выше. В прогоне 1 после правки основная модель дважды не ответила по таймауту (`llm_errors` 4, в том числе `v7` и `v8` с пустым финалом), их FAIL — сбой стенда, а не вызов инструмента.
+Три прогона `uv run --project agent python bench/agent_ru.py` (режим `gate`, `bolt-e4b`) подряд после правки; «до» — прогон выше. В прогоне 1 после правки четыре записи упали по таймауту основной модели (`llm_errors` 4: `m3`, `e10`, `v7`, `v8`; у `v7` и `v8` пустой финал), их FAIL — сбой стенда, а не вызов инструмента.
 
 | Прогон | Код выхода | `passed` | `s1` | `s4` | `launched` | `own` | `silent_misfires` | `control` | `llm_errors` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
