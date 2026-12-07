@@ -630,3 +630,77 @@ def test_same_mode_is_noop(tmp_path: Path) -> None:
     assert modes(events) == []
     assert agent.idle_task is None
     assert gate.seen == []
+
+
+def test_button_switches_mode(tmp_path: Path) -> None:
+    agent, _, events, cards = make_agent(tmp_path)
+
+    async def main() -> None:
+        assert await agent.activation_from_page("wait") == {"ok": True}
+        assert agent.mode == "wait"
+        assert cards.mode == "wait"
+        assert await agent.activation_from_page("off") == {"ok": True}
+        assert agent.mode == "off"
+        assert cards.mode == "off"
+        assert await agent.activation_from_page("off") == {"ok": True}
+
+    asyncio.run(main())
+    assert modes(events) == [
+        {"kind": "mode", "from": "off", "to": "wait", "by": "button"},
+        {"kind": "mode", "from": "wait", "to": "off", "by": "button"},
+    ]
+
+
+def test_button_leaves_talk(tmp_path: Path) -> None:
+    gate = Gate()
+    agent, _, events, cards = make_agent(tmp_path, **ACTIVE, sleep=gate.sleep)
+
+    async def main() -> None:
+        agent._set_mode("talk", "call")
+        assert agent.idle_task is not None
+        await agent.activation_from_page("wait")
+
+    asyncio.run(main())
+    assert agent.mode == "wait"
+    assert agent.idle_task is None
+    assert cards.mode == "wait"
+    assert modes(events)[-1] == {
+        "kind": "mode",
+        "from": "talk",
+        "to": "wait",
+        "by": "button",
+    }
+
+
+def test_button_waits_with_stream_open(tmp_path: Path) -> None:
+    gate = Gate()
+    agent, _, events, cards = make_agent(tmp_path, **ACTIVE, sleep=gate.sleep)
+
+    async def main() -> None:
+        agent._set_mode("talk", "call")
+        agent.stream = cast(Any, object())
+        assert await agent.activation_from_page("wait") == {"ok": True}
+        agent.stream = None
+
+    asyncio.run(main())
+    assert agent.mode == "wait"
+    assert cards.mode == "wait"
+    assert modes(events)[-1]["by"] == "button"
+
+
+def test_mode_change_updates_cards(tmp_path: Path) -> None:
+    gate = Gate()
+    agent, _, events, cards = make_agent(tmp_path, **ACTIVE, sleep=gate.sleep)
+
+    async def main() -> None:
+        agent._set_mode("talk", "call")
+        assert cards.mode == "talk"
+        agent._set_mode("wait", "end", confidence=0.9)
+        assert cards.mode == "wait"
+        agent._set_mode("talk", "call")
+        assert cards.mode == "talk"
+        agent._set_mode("wait", "idle")
+        assert cards.mode == "wait"
+
+    asyncio.run(main())
+    assert [row["by"] for row in modes(events)] == ["call", "end", "call", "idle"]

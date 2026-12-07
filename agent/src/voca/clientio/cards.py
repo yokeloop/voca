@@ -2,7 +2,7 @@ import asyncio
 import json
 import logging
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Literal
 
 from livekit import rtc
 from livekit.agents.metrics import LLMMetrics, STTMetrics, TTSMetrics
@@ -14,6 +14,7 @@ from voca.delegation.ports import TaskRepository
 
 TOPIC = "voca.cards"
 COMPONENTS = ("stt", "llm", "tts")
+Mode = Literal["off", "wait", "talk"]
 
 
 def component_of(error: object) -> str | None:
@@ -63,9 +64,10 @@ def tasks_message(tasks: Sequence[Task]) -> str:
 
 
 class CardState:
-    def __init__(self, instructions: InstructionSet) -> None:
+    def __init__(self, instructions: InstructionSet, mode: Mode = "off") -> None:
         self.components = {"stt": "ok", "llm": "ok", "tts": "ok"}
         self.instructions = instructions
+        self.mode: Mode = mode
         self.room: rtc.Room | None = None
         self.repo: TaskRepository | None = None
         self.sending: asyncio.Task[None] | None = None
@@ -78,6 +80,7 @@ class CardState:
                 "instructions_source": self.instructions.source,
                 "instructions_error": self.instructions.error,
                 "components": {name: self.components[name] for name in COMPONENTS},
+                "mode": self.mode,
             },
             ensure_ascii=False,
         )
@@ -95,6 +98,11 @@ class CardState:
     def set_component(self, component: str, value: str) -> None:
         if self.components[component] != value:
             self.components[component] = value
+            self.publish()
+
+    def set_mode(self, mode: Mode) -> None:
+        if self.mode != mode:
+            self.mode = mode
             self.publish()
 
     def on_error(self, ev: ErrorEvent) -> str | None:

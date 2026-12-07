@@ -116,7 +116,9 @@ def test_message_schema() -> None:
         "instructions_source": "fresh",
         "instructions_error": None,
         "components": {"stt": "ok", "llm": "ok", "tts": "ok"},
+        "mode": "off",
     }
+    assert json.loads(CardState(INSTRUCTIONS, mode="wait").message())["mode"] == "wait"
 
 
 def test_component_of() -> None:
@@ -157,6 +159,28 @@ def test_publish_to_room() -> None:
     assert all(topic == "voca.cards" for _, topic, _ in sent)
     assert json.loads(sent[0][0])["components"]["llm"] == "down"
     assert json.loads(sent[1][0])["components"]["llm"] == "down"
+
+
+def test_set_mode_publishes_on_change() -> None:
+    async def main() -> tuple[CardState, Sent]:
+        room = FakeRoom()
+        cards = CardState(INSTRUCTIONS)
+        cards.bind(room)  # type: ignore[arg-type]
+        cards.set_mode("wait")
+        sending = cards.sending
+        assert sending is not None
+        await sending
+        cards.set_mode("wait")
+        assert cards.sending is sending
+        return cards, room.local_participant.sent
+
+    cards, sent = asyncio.run(main())
+    assert len(sent) == 1
+    text, topic, _ = sent[0]
+    assert topic == "voca.cards"
+    assert json.loads(text)["type"] == "state"
+    assert json.loads(text)["mode"] == "wait"
+    assert cards.mode == "wait"
 
 
 def test_task_item_schema() -> None:

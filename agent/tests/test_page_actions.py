@@ -1,8 +1,17 @@
 import asyncio
 import json
+from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
-from voca.clientio.actions import APPROVE, CANCEL, dispatch
+from voca.clientio.actions import (
+    ACTIVATION,
+    APPROVE,
+    CANCEL,
+    bind_activation,
+    dispatch,
+    dispatch_activation,
+)
 from voca.delegation.model import Choice
 
 
@@ -64,3 +73,60 @@ def test_dispatch_bad_payload() -> None:
         }, payload
     assert handlers.approved == []
     assert handlers.cancelled == []
+
+
+class Activations:
+    def __init__(self) -> None:
+        self.modes: list[str] = []
+
+    async def activate(self, mode: str) -> dict[str, Any]:
+        self.modes.append(mode)
+        return {"ok": True}
+
+
+class FakeLocal:
+    def __init__(self) -> None:
+        self.methods: dict[str, Callable[..., Any]] = {}
+
+    def register_rpc_method(self, name: str, handler: Callable[..., Any]) -> None:
+        self.methods[name] = handler
+
+
+class FakeRoom:
+    def __init__(self) -> None:
+        self.local_participant = FakeLocal()
+
+
+def test_activation_switches() -> None:
+    activations = Activations()
+    for payload in ('{"mode":"wait"}', '{"mode":"off"}'):
+        text = asyncio.run(dispatch_activation(payload, activations.activate))
+        assert json.loads(text) == {"ok": True}
+    assert activations.modes == ["wait", "off"]
+
+
+def test_activation_bad_payload() -> None:
+    activations = Activations()
+    for payload in (
+        "не json",
+        "[]",
+        "{}",
+        '{"mode":"talk"}',
+        '{"mode":1}',
+        '{"mode":"WAIT"}',
+    ):
+        text = asyncio.run(dispatch_activation(payload, activations.activate))
+        assert json.loads(text) == {"ok": False, "error": "неверный запрос"}, payload
+        assert "\\u" not in text
+    assert activations.modes == []
+
+
+def test_bind_activation() -> None:
+    activations = Activations()
+    room = FakeRoom()
+    bind_activation(room, activations.activate)  # type: ignore[arg-type]
+    assert list(room.local_participant.methods) == [ACTIVATION]
+    handler = room.local_participant.methods[ACTIVATION]
+    text = asyncio.run(handler(SimpleNamespace(payload='{"mode":"wait"}')))
+    assert json.loads(text) == {"ok": True}
+    assert activations.modes == ["wait"]

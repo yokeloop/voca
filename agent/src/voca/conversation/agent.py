@@ -36,7 +36,7 @@ from livekit.agents.voice.events import (
     UserStateChangedEvent,
 )
 
-from voca.clientio.cards import CardState
+from voca.clientio.cards import CardState, Mode
 from voca.conversation.approval_stream import (
     APPROVED_TEXT,
     ASK_AGAIN,
@@ -191,7 +191,6 @@ EVENT_SILENCE_S = 1.5
 ASK_TIMEOUT_S = 20.0
 CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
-Mode = Literal["off", "wait", "talk"]
 WAIT_TEXT = "Жду обращения."
 
 
@@ -638,6 +637,7 @@ class VocaAgent(Agent):
             return
         self.log.write("mode", **{"from": self.mode, "to": to, "by": by, **extra})
         self.mode = to
+        self.cards.set_mode(to)
         if self.idle_task is not None and self.idle_task is not asyncio.current_task():
             self.idle_task.cancel()
         self.idle_task = None
@@ -1221,6 +1221,12 @@ class VocaAgent(Agent):
             return {"ok": False, "error": TASK_CLOSED}
         self.in_tool.add(key)
         self._spawn(self._cancel_by_button(key))
+        return {"ok": True}
+
+    async def activation_from_page(
+        self, mode: Literal["off", "wait"]
+    ) -> dict[str, Any]:
+        self._set_mode(mode, "button")
         return {"ok": True}
 
     async def _cancel_by_button(self, key: str) -> None:
