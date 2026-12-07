@@ -248,7 +248,9 @@ a section) are no longer read.
   «хватит», «на сегодня всё», «всё хватит»; «стоп» and «стой» are not stop
   phrases, they stop the agent's speech; while the approval stream is open
   neither `end` nor a stop phrase applies: the reply goes to the stream, whose
-  `exit` move closes it, and the mode stays), `idle_s` (30: seconds since the
+  `exit` move closes it, and the mode stays; a reply with a word starting with
+  «отключ» is never ended by either, it goes on as a turn so the main model
+  calls `leave_room`), `idle_s` (30: seconds since the
   last activity on either side — a speech state change or a final transcript —
   that return to waiting when nothing pauses it then; paused while the approval
   stream is open and while Hermes waits for an answer or an approval), `call_timeout_s` (1.5, above 0: the decision model's deadline for a

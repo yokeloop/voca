@@ -308,6 +308,44 @@ def test_end_route_ignored_when_off(
     assert modes(stand.events) == []
 
 
+@pytest.mark.parametrize("text", ["Отключись", "Всё, отключайся, на сегодня хватит"])
+def test_leave_command_not_ended_by_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    end = Sorted("reply", 0.9, 40, route="end", route_confidence=0.95)
+    stand = Stand(tmp_path, sorter=FakeSorter({text: end}), agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    stopped, out = ended(stand, text)
+    assert texts(out) == [text]
+    assert not stopped
+    assert session.calls == []
+    assert stand.agent.mode == "talk"
+
+
+def test_leave_command_not_ended_by_stop_phrase(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kwargs = {**ACTIVE, "stop_phrases": frozenset({("отключись",)})}
+    stand = Stand(tmp_path, agent_kwargs=kwargs)
+    session = attach(monkeypatch, stand)
+    stopped, _ = ended(stand, "Отключись")
+    assert not stopped
+    assert session.calls == []
+    assert stand.agent.mode == "talk"
+
+
+def test_farewell_still_ends_by_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Всё, пока"
+    stand = Stand(tmp_path, sorter=FakeSorter({text: END}), agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    stopped, _ = ended(stand, text)
+    assert stopped
+    assert [call[0] for call in session.calls] == [WAIT_TEXT]
+    assert stand.agent.mode == "wait"
+
+
 TALK = Sorted("reply", 0.9, 40, route="talk", route_confidence=0.9)
 COMMANDS: dict[str, Any] = {
     **ACTIVE,

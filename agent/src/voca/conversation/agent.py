@@ -197,6 +197,7 @@ ASK_TIMEOUT_S = 20.0
 CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
 WAIT_TEXT = "Жду обращения."
+LEAVE_STEM = "отключ"
 
 
 def asleep_text(word: str) -> str:
@@ -1682,7 +1683,10 @@ class VocaAgent(Agent):
     ) -> tuple[str, dict[str, object]] | None:
         if self.mode != "talk" or self.stream is not None:
             return None
-        rest = tuple(word for word in words(text) if not named(word, self.names))
+        found = words(text)
+        if any(word.startswith(LEAVE_STEM) for word in found):
+            return None
+        rest = tuple(word for word in found if not named(word, self.names))
         if rest in self.stop_phrases:
             return "phrase", {}
         if (
