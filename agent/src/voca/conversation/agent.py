@@ -14,7 +14,7 @@ from collections.abc import (
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any, Literal, NoReturn
+from typing import Any, NoReturn
 
 from livekit import rtc
 from livekit.agents import (
@@ -36,7 +36,7 @@ from livekit.agents.voice.events import (
     UserStateChangedEvent,
 )
 
-from voca.clientio.cards import CardState
+from voca.clientio.cards import CardState, Mode
 from voca.conversation.approval_stream import (
     APPROVED_TEXT,
     ASK_AGAIN,
@@ -191,7 +191,6 @@ EVENT_SILENCE_S = 1.5
 ASK_TIMEOUT_S = 20.0
 CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
-Mode = Literal["off", "wait", "talk"]
 WAIT_TEXT = "Жду обращения."
 
 
