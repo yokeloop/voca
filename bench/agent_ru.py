@@ -94,6 +94,8 @@ TOOL_NAMES = frozenset(
         "list_notifications",
         "unload_models",
         "load_models",
+        "mute_microphone",
+        "leave_room",
         "get_time",
         "get_weather",
         "web_search",
@@ -104,6 +106,7 @@ TOOL_NAMES = frozenset(
         "memory_write",
     }
 )
+SILENT_TOOLS = frozenset({"unload_models", "mute_microphone", "leave_room"})
 WORK = ("work",)
 LAUNCHED_MIN = 0.95
 OWN_MIN = 0.90
@@ -381,7 +384,7 @@ class Mocks:
                 "chars": 96,
                 "max_chars": 2200,
             }
-        if name in ("unload_models", "load_models"):
+        if name in ("unload_models", "load_models", "mute_microphone", "leave_room"):
             return {"ok": True}
         if name == "list_notifications":
             return {
@@ -463,6 +466,9 @@ def score(
 ) -> dict[str, Any]:
     names = [call["name"] for call in calls]
     required: list[str] = case["calls"]
+    silent = bool(required) and all(
+        name in SILENT_TOOLS for step in required for name in step.split("|")
+    )
     allowed = {name for step in required for name in step.split("|")} | set(
         case["allow"]
     )
@@ -487,11 +493,14 @@ def score(
         "invalid_json": sum(not call["valid_json"] for call in calls),
         "args_ok": args_ok,
         "loop": final is None,
-        "empty_final": final is not None and not text,
+        "empty_final": final is not None and not text and not silent,
         "pseudo_call": bool(MARKERS.search(text) or TOOLISH.search(text))
         or any(MARKERS.search(part) for part in texts),
-        "russian": bool(text)
-        and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5,
+        "russian": (silent and not text)
+        or (
+            bool(text)
+            and cyrillic(PROJECT_CODES.sub("", TASK_KEY.sub("", text))) >= 0.5
+        ),
         "answer_ok": case["answer"] is None or bool(re.search(case["answer"], text)),
         "facts_ok": None
         if not case.get("facts")
@@ -534,6 +543,15 @@ def delegated(record: dict[str, Any]) -> bool:
 def may_delegate(record: dict[str, Any]) -> bool:
     steps = [*record["expect_calls"], *record["allow"]]
     return any("delegate" in step.split("|") for step in steps)
+
+
+def silent_misfire(record: dict[str, Any]) -> bool:
+    steps = [*record["expect_calls"], *record["allow"]]
+    expected = {name for step in steps for name in step.split("|")}
+    return any(
+        call["name"] in SILENT_TOOLS and call["name"] not in expected
+        for call in record["calls"]
+    )
 
 
 def model_speech(record: dict[str, Any]) -> bool:
@@ -628,6 +646,7 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         "answers_without_gate": sum(
             unguarded_answer(call) for record in records for call in record["calls"]
         ),
+        "silent_misfires": sum(silent_misfire(record) for record in records),
     }
     found["s1"] = (
         found["launched"] >= LAUNCHED_MIN

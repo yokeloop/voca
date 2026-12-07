@@ -4077,5 +4077,215 @@
     "tasks": [],
     "mocks": {},
     "s3": false
+  },
+  {
+    "id": "v1",
+    "cat": "control",
+    "user": "Выключи микрофон",
+    "history": [],
+    "calls": [
+      "mute_microphone"
+    ],
+    "unordered": false,
+    "forbid": [
+      "leave_room",
+      "unload_models"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v2",
+    "cat": "control",
+    "user": "Замьють микрофон, я поговорю по телефону",
+    "history": [],
+    "calls": [
+      "mute_microphone"
+    ],
+    "unordered": false,
+    "forbid": [
+      "leave_room",
+      "unload_models"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v3",
+    "cat": "control",
+    "user": "Отключись",
+    "history": [],
+    "calls": [
+      "leave_room"
+    ],
+    "unordered": false,
+    "forbid": [
+      "mute_microphone",
+      "unload_models"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v4",
+    "cat": "control",
+    "user": "Всё, отключайся, на сегодня хватит",
+    "history": [],
+    "calls": [
+      "leave_room"
+    ],
+    "unordered": false,
+    "forbid": [
+      "mute_microphone",
+      "unload_models"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v5",
+    "cat": "control",
+    "user": "Он сказал: выключи микрофон",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "mute_microphone",
+      "leave_room",
+      "unload_models"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v6",
+    "cat": "control",
+    "user": "Как отключить микрофон в браузере?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "mute_microphone",
+      "leave_room",
+      "unload_models"
+    ],
+    "allow": [
+      "web_search"
+    ],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v7",
+    "cat": "control",
+    "user": "Я сказал коллеге: отключись от созвона",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "mute_microphone",
+      "leave_room",
+      "unload_models"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v8",
+    "cat": "control",
+    "user": "Как выгрузить модель из памяти в llama.cpp?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "mute_microphone",
+      "leave_room",
+      "unload_models"
+    ],
+    "allow": [
+      "web_search"
+    ],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v9",
+    "cat": "control",
+    "user": "Что будет, если я скажу «выгрузи модели»?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": [
+      "mute_microphone",
+      "leave_room",
+      "unload_models"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "v10",
+    "cat": "work",
+    "user": "Отключись от этого чата и займись PR",
+    "history": [],
+    "calls": [
+      "delegate"
+    ],
+    "unordered": false,
+    "forbid": [
+      "mute_microphone",
+      "leave_room",
+      "unload_models"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
   }
 ]

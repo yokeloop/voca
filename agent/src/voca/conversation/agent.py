@@ -36,6 +36,7 @@ from livekit.agents.voice.events import (
     UserStateChangedEvent,
 )
 
+from voca.clientio.browser import NOT_LINKED, Browser, BrowserError
 from voca.clientio.cards import CardState
 from voca.conversation.approval_stream import (
     APPROVED_TEXT,
@@ -176,6 +177,10 @@ MODELS_UNLOAD_FAILED = "Не удалось выгрузить модели."
 MODELS_LOADING = "Загружаю модели, это до двух минут."
 MODELS_LOADED = "Модели загружены."
 MODELS_LOAD_FAILED = "Не удалось загрузить модели."
+BROWSER_UNAVAILABLE = "Управление браузером недоступно"
+MICROPHONE_OFF = "Микрофон выключен."
+LEAVING = "Отключаюсь."
+LEAVE_FAILED = "Не удалось отключиться."
 APPROVAL_KEY = "approval:"
 REMIND_KEY = "remind:"
 BUTTON_KEY = "button:"
@@ -506,6 +511,7 @@ class VocaAgent(Agent):
         approval_reminder_s: float = APPROVAL_REMINDER_S,
         memory_path: Path | None = None,
         models: Models | None = None,
+        browser: Browser | None = None,
         load_words: frozenset[str] = frozenset(),
         wake_word: str = "загрузи",
         route_threshold: float | None = None,
@@ -589,6 +595,7 @@ class VocaAgent(Agent):
         self.replied = False
         self.stalled: list[str] = []
         self.models = models
+        self.browser = browser
         self.load_words = load_words
         self.waking = False
         self.wake_word = wake_word
@@ -2620,6 +2627,49 @@ class VocaAgent(Agent):
             "models", action="load", by="tool", names=list(names), error=None
         )
         return json.dumps(view(states), ensure_ascii=False)
+
+    @function_tool
+    async def mute_microphone(self, context: RunContext[Any]) -> llm.ToolResult:
+        """Выключить микрофон браузера, когда пользователь просит выключить или заглушить микрофон. Ничего не говори до и после вызова: агент скажет сам. Включить микрофон голосом нельзя: только кнопкой на странице."""
+        if self.browser is None:
+            raise ToolError(BROWSER_UNAVAILABLE)
+        try:
+            await self.browser.mute()
+        except BrowserError as error:
+            raise ToolError(str(error)) from None
+        self._say_code(context.session, MICROPHONE_OFF)
+        output = {"event": "microphone_off"}
+        return llm.ToolResult(
+            json.dumps(output, ensure_ascii=False), reply_required=False
+        )
+
+    @function_tool
+    async def leave_room(self, context: RunContext[Any]) -> llm.ToolResult:
+        """Отключить браузер пользователя от разговора, когда пользователь просит отключиться или завершить разговор. Ничего не говори до и после вызова: агент скажет сам."""
+        if self.browser is None:
+            raise ToolError(BROWSER_UNAVAILABLE)
+        if not self.browser.connected():
+            raise ToolError(NOT_LINKED)
+        handle = self._say_code(context.session, LEAVING, allow_interruptions=False)
+        self._spawn(self._leave_after(context.session, handle))
+        output = {"event": "leaving"}
+        return llm.ToolResult(
+            json.dumps(output, ensure_ascii=False), reply_required=False
+        )
+
+    async def _leave_after(
+        self, session: AgentSession[Any], handle: SpeechHandle
+    ) -> None:
+        assert self.browser is not None
+        await handle.wait_for_playout()
+        try:
+            await self.browser.leave()
+        except BrowserError as error:
+            logging.getLogger("voca.browser").warning("leave failed: %s", error)
+            try:
+                self._say_code(session, LEAVE_FAILED)
+            except RuntimeError:
+                pass
 
     async def llm_node(
         self,
