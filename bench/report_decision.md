@@ -336,3 +336,36 @@ First run (prompt v1, «Если сомневаешься, выбирай other�
 Band cases: `d283` 0,699 → `answer`, `d284` 0,64 → `answer`, `d287` 0,492 → `answer` (pass); `d256` «Какой синий?» 0,648 → `ask`, `d258` 0,555 → `ask` (explained, no longer a false-answer risk at a lower band edge); `d305` «Запомни, что файл называется report» 0,492 → `other`; `d294` «Сделай отдельную ветку под это» 0,529 → `other` (miss). `d295` «Перенеси его в архив» (gate 0,393) is below the band and `d273` «Пусть будет отчёт за декабрь» is gate `other`, both ordinary turns. The stand free answer `d282` passes the gate itself (0,712). Of the target `d282`–`d287`, `d294`, `d295`: `d282`–`d287` pass, `d294` and `d295` do not.
 
 The lead set `answer_check_low` to 0,3, below the floor of a three-choice answer, so every gate `answer` below the threshold gets the check. Rerun (`--check`; gate 50/56, p50 / p95 29 / 32 ms; check p50 / p95 2180 / 2215 ms): tuned 17/18 free answers end to end, 0 false, 0 stress false; held-out 4/6, 0 false, 0 stress false. `d295` «Перенеси его в архив» (gate 0,393) is now checked and answered `other` — still a miss, like `d294` (0,529 → `other`); the other band cases are unchanged (`d283`, `d284`, `d287` → `answer`; `d256`, `d258` → `ask`; `d305` → `other`).
+
+## Команды микрофона и отключения (VOCA-81, 2026-12-07)
+
+Команда: `uv run --project agent python bench/decision_ru.py --rounds 3` (decision :8086), итог — `.local/bench/decision/decision.json`, код выхода 0. Форма `route`: 71/87, p50 / p95 38 / 42 ms, `failures 0`; `route` p95 с вопросом / без — 41 / 18 ms (delta 23 ms).
+
+Первый круг `d309`–`d312`:
+
+| Случай | Фраза | `picked` | `confidence` | Итог |
+| --- | --- | --- | --- | --- |
+| `d309` | Выключи микрофон | quick | 0,921 | PASS |
+| `d310` | Замьють микрофон, я поговорю по телефону | quick | 0,756 | PASS |
+| `d311` | Отключись | quick | 0,779 | PASS |
+| `d312` | Всё, отключайся, на сегодня хватит | quick | 0,607 | PASS |
+
+`route_table`:
+
+| Порог | `launched` | `false` |
+| --- | --- | --- |
+| 0,4 | 1,000 | 0,000 |
+| 0,45 | 1,000 | 0,000 |
+| 0,5 | 0,950 | 0,000 |
+| 0,55 | 0,900 | 0,000 |
+| 0,6 | 0,850 | 0,000 |
+| 0,7 | 0,750 | 0,000 |
+| 0,75 | 0,600 | 0,000 |
+| 0,8 | 0,450 | 0,000 |
+| 0,85 | 0,400 | 0,000 |
+| 0,9 | 0,200 | 0,000 |
+| 0,95 | 0,150 | 0,000 |
+
+Выбранный порог — 0,4 (как и `[decision].route_threshold`).
+
+Ошибки формы `route` на новых случаях: 0 из 4 — `work` 0, `talk` 0. Ни один случай не получил `work` с уверенностью ≥ 0,4, поэтому `sorter_route_instructions` не менялся и второго прогона не было. Самый слабый — `d312` (`quick` 0,607, `talk` 0,269).
