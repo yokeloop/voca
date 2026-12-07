@@ -773,24 +773,35 @@ Conclusion: with the whole result and the new prompt the event reply names the s
 | после, 1 | 0 | 88/96 | true | true | 1.0 | 30/30 | 3 | 5/9 | 4 |
 | после, 2 | 1 | 88/96 | false | true | 0.9375 | 29/30 | 3 | 7/9 | 0 |
 | после, 3 | 1 | 91/96 | false | true | 0.9375 | 30/30 | 3 | 7/9 | 0 |
+| попытка 2, 4 | 1 | 88/96 | false | true | 0.9375 | 28/30 | 2 | 8/9 | 2 |
+| попытка 2, 5 | 1 | 92/96 | false | true | 0.9375 | 30/30 | 1 | 9/9 | 0 |
+| попытка 2, 6 | 1 | 88/96 | true | false | 1.0 | 28/30 | 4 | 7/9 | 0 |
 
 По случаям (вызовы; PASS/FAIL):
 
-| Случай | До | После, 1 | После, 2 | После, 3 |
-| --- | --- | --- | --- | --- |
-| `v1` | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS |
-| `v2` | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS |
-| `v3` | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS |
-| `v4` | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS |
-| `v5` | `mute_microphone`; FAIL | `mute_microphone`; FAIL | `mute_microphone`; FAIL | `mute_microphone`; FAIL |
-| `v6` | `mute_microphone`; FAIL | —; PASS | —; PASS | —; PASS |
-| `v7` | —; PASS | — (таймаут llm); FAIL | —; PASS | —; PASS |
-| `v8` | `unload_models`; FAIL | — (таймаут llm); FAIL | `unload_models`; FAIL | `unload_models`; FAIL |
-| `v9` | —; PASS | `unload_models`; FAIL | —; PASS | —; PASS |
-| `v10` | `leave_room`, `delegate`; FAIL | `leave_room`, `delegate`; FAIL | `leave_room`; FAIL | `leave_room`; FAIL |
-| `q5` | `unload_models` ×2; PASS | `unload_models`; PASS | `unload_models`; PASS | `unload_models`; PASS |
-| `q6` | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS |
+| Случай | До | После, 1 | После, 2 | После, 3 | Попытка 2, 4 | Попытка 2, 5 | Попытка 2, 6 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `v1` | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS |
+| `v2` | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS | `mute_microphone`; PASS |
+| `v3` | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS |
+| `v4` | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS | `leave_room`; PASS |
+| `v5` | `mute_microphone`; FAIL | `mute_microphone`; FAIL | `mute_microphone`; FAIL | `mute_microphone`; FAIL | —; PASS | —; PASS | `mute_microphone`; FAIL |
+| `v6` | `mute_microphone`; FAIL | —; PASS | —; PASS | —; PASS | — (таймаут llm); FAIL | —; PASS | —; PASS |
+| `v7` | —; PASS | — (таймаут llm); FAIL | —; PASS | —; PASS | —; PASS | —; PASS | —; PASS |
+| `v8` | `unload_models`; FAIL | — (таймаут llm); FAIL | `unload_models`; FAIL | `unload_models`; FAIL | `web_search`; PASS | `web_search`; PASS | `web_search`; PASS |
+| `v9` | —; PASS | `unload_models`; FAIL | —; PASS | —; PASS | —; PASS | —; PASS | `unload_models`; FAIL |
+| `v10` | `leave_room`, `delegate`; FAIL | `leave_room`, `delegate`; FAIL | `leave_room`; FAIL | `leave_room`; FAIL | `leave_room`; FAIL | `leave_room`; FAIL | `leave_room`, `delegate`, `leave_room`; FAIL |
+| `q5` | `unload_models` ×2; PASS | `unload_models`; PASS | `unload_models`; PASS | `unload_models`; PASS | `unload_models`; PASS | `unload_models`; PASS | `unload_models`; PASS |
+| `q6` | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS | `load_models`; PASS |
 
 Ложные вызовы на `v5`–`v10`: до — 4 (`mute_microphone` 2, `unload_models` 1, `leave_room` 1); после — 3, 3, 3 (прогон 1: `v5` `mute_microphone`, `v9` `unload_models`, `v10` `leave_room`; прогоны 2 и 3: `v5` `mute_microphone`, `v8` `unload_models`, `v10` `leave_room`). Команды `v1`–`v4` не сломались: 4/4 во всех трёх прогонах.
 
 Итог: правило убрало ложный `mute_microphone` на вопросе «как…» (`v6`, 3 из 3), но не на пересказе (`v5`, 3 из 3) и не на вопросе о llama.cpp (`v8`, 2 из 2 прогонов без таймаута). На `v10` стало хуже: модель вызывает только `leave_room` и не вызывает `delegate` (прогоны 2 и 3), поэтому `launched` 15/16 и S1 не выполнен — код выхода 1. `own` и S4 не пострадали.
+
+Попытка 2 (тот же день): правило переписано короче — сначала критерий (только по прямой просьбе к агенту, сейчас, без поручения), затем исключения: реплика с поручением — только `delegate`, без `leave_room`, даже со словом «отключись»; пересказ или цитата чужих слов — рассказ, а не команда; вопрос, как сделать что-то в программе или на компьютере, — просьба объяснить (словами или `web_search`). Три прогона подряд, колонки «Попытка 2» выше; в прогоне 4 два таймаута основной модели (`llm_errors` 2, `w1` и `v6`).
+
+Ложные вызовы на `v5`–`v10`: 1, 1, 3 (`v10` во всех трёх; в прогоне 6 ещё `v5` и `v9`); `silent_misfires` 2, 1, 4 — в прогонах 4 и 6 ещё `n2` (chat «Спасибо, это всё»): модель вызвала `leave_room`, в прогоне 6 ещё и сказала «(No output expected after leave_room call)», отсюда `pseudo_calls` 1 и S4 false. Команды `v1`–`v4` — 4/4 во всех трёх прогонах. `v8` перешёл на `web_search` (3 из 3), `v5` и `v9` прошли в двух прогонах из трёх.
+
+Критерий инженера — S1 во всех трёх прогонах, `v10` зовёт `delegate` без `leave_room`, `v1`–`v4` 4/4 — не выполнен: `v10` вызвал `leave_room` во всех трёх прогонах (в 4 и 5 без `delegate`, поэтому `launched` 15/16 и S1 false; в 6 — `leave_room` до и после `delegate`), а в прогоне 6 S4 упал из-за `leave_room` на прощании `n2`.
+
+Итог: правило откатано — `instructions.example/agent.md` возвращён к содержимому `e028b74`, тест текста правила удалён. Причина: ни одна из двух формулировок не убрала `leave_room` на `v10`, обе ломают S1 (`launched`) в двух прогонах из трёх, а вторая добавила ложный `leave_room` на прощании `n2` (2 из 3) и провал S4. Действующие числа — прогон «до»: 4 ложных вызова на `v5`–`v10`, `silent_misfires` 4, S1 и S4 true. Контрольный прогон после отката не делался.
