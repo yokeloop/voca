@@ -11,7 +11,15 @@ from voca.models.control import ModelControl
 from voca.models.model import ModelError, Models, UnknownModel, resolve, view
 
 DEVICE_RE = re.compile(r"^[a-z0-9-]{1,32}$")
-ROOT_FILES = ("lab.html",)
+ROOT_FILES = (
+    "lab.html",
+    "manifest.webmanifest",
+    "sw.js",
+    "icon-192.png",
+    "icon-512.png",
+    "icon-maskable-512.png",
+    "apple-touch-icon.png",
+)
 
 
 def default_dist_dir() -> Path:

@@ -60,6 +60,30 @@ def test_root_file(tmp_path: Path) -> None:
     run(Settings(), dist, scenario)
 
 
+def test_pwa_files(tmp_path: Path) -> None:
+    dist = make_dist(tmp_path)
+    png = b"\x89PNG\r\n\x1a\n"
+    files = {
+        "manifest.webmanifest": (b'{"name": "VOCA"}', "application/manifest+json"),
+        "sw.js": (b'self.addEventListener("install", () => {});', "text/javascript"),
+        "icon-192.png": (png, "image/png"),
+        "icon-512.png": (png, "image/png"),
+        "icon-maskable-512.png": (png, "image/png"),
+        "apple-touch-icon.png": (png, "image/png"),
+    }
+    for name, (body, _) in files.items():
+        (dist / name).write_bytes(body)
+
+    async def scenario(client: TestClient[object, object]) -> None:
+        for name, (body, content_type) in files.items():
+            response = await client.get(f"/{name}")
+            assert response.status == 200
+            assert response.content_type == content_type
+            assert await response.read() == body
+
+    run(Settings(), dist, scenario)
+
+
 def test_root_file_outside_whitelist(tmp_path: Path) -> None:
     dist = make_dist(tmp_path)
     (dist / "lab.html").write_text("<!doctype html><title>VOCA · глаз</title>")

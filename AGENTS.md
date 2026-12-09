@@ -7,7 +7,7 @@ Hermes. This file is the working contract for agents and contributors.
 ## Layout
 
 - `agent/` — the Python package `voca` (uv project, Python 3.13). `voca web`
-  serves the page, `/lab.html` (the root files of `web/dist` listed in `ROOT_FILES` of `app/web.py`), `GET /healthz`, `POST /api/token` (a token that dispatches the agent `voca`) and `/api/models`
+  serves the page, `/lab.html`, `/manifest.webmanifest`, `/sw.js` and the icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`) — the root files of `web/dist` listed in `ROOT_FILES` of `app/web.py` —, `GET /healthz`, `POST /api/token` (a token that dispatches the agent `voca`) and `/api/models`
   («Model memory», README 1.4); `voca models` is the model unload and load CLI.
   `voca agent {dev|start|console}` runs the LiveKit worker: `app/worker.py`
   (prewarm, entrypoint, `WorkerOptions` with `agent_name` `voca`, run as an
@@ -72,6 +72,9 @@ Hermes. This file is the working contract for agents and contributors.
   `livekit-client`; `web/src/level.ts` is the level 0..1 of an audio track
   (`levelDb` of `timing.ts`) — the agent's track for the eye and the
   microphone for its button.
+  `web/public/` holds the web app manifest, `sw.js` (minimal, caches nothing;
+  registered in `web/src/main.ts`) and the icons of the waiting eye; Vite
+  copies them to the root of `web/dist/`.
 - `bench/` — stand scripts and their reports; they run in the `agent/`
   environment (`bench/README.md`).
 - `scripts/` — the stand: `up.sh`, `down.sh`, `run.sh` (the table of
