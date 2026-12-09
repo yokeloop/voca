@@ -63,14 +63,15 @@ Hermes. This file is the working contract for agents and contributors.
   `~/.voca/config.toml` (`VOCA_CONFIG`), outside the repository.
 - `web/` — the page (Vite + TypeScript, `livekit-client`); `pnpm --dir web build`
   writes `web/dist/`, which `voca web` serves. The model block is
-  `web/src/models.ts`.
+  `web/src/models.ts`; `web/src/main.ts` derives the eye state and the ring
+  marks from the room, the cards and the models.
   `web/lab.html` with `web/src/lab.ts` is the eye lab, the second Vite entry
   (`web/vite.config.ts`), served at `/lab.html`; `web/src/eye/` is the eye
-  module — `mountEye(canvas, variant)` with the variants `fairy`, `flat`
-  (Canvas 2D) and `shader` (WebGL), the state table and palette (`look.ts`),
+  module — `mountEye(canvas)`, the fairy eye (Canvas 2D), the state table and palette (`look.ts`),
   the frame loop (`frames.ts`) and the ring (`ring.ts`); it does not import
   `livekit-client`; `web/src/level.ts` is the level 0..1 of an audio track
-  (`levelDb` of `timing.ts`).
+  (`levelDb` of `timing.ts`) — the agent's track for the eye and the
+  microphone for its button.
 - `bench/` — stand scripts and their reports; they run in the `agent/`
   environment (`bench/README.md`).
 - `scripts/` — the stand: `up.sh`, `down.sh`, `run.sh` (the table of
