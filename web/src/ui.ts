@@ -7,6 +7,7 @@ import type {
   TaskCard,
   Transcript,
 } from "./room";
+import { unlockSignals } from "./signals.ts";
 
 export type TaskAction = {
   kind: "approve" | "deny" | "cancel";
@@ -48,7 +49,6 @@ let waitButton: HTMLButtonElement;
 let allButton: HTMLButtonElement;
 let currentMode: Mode | undefined;
 let onMode: ((mode: "off" | "wait") => Promise<ActionResult>) | undefined;
-let audio: AudioContext | undefined;
 
 export function setTaskActions(
   handler: (action: TaskAction) => Promise<ActionResult>,
@@ -67,7 +67,7 @@ function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
   element.type = "button";
   element.textContent = label;
   element.addEventListener("click", async () => {
-    unlockChime();
+    unlockSignals();
     waitButton.disabled = true;
     allButton.disabled = true;
     const result =
@@ -279,35 +279,6 @@ function applyModeButtons(): void {
 export function setMode(mode: Mode | undefined): void {
   currentMode = mode;
   applyModeButtons();
-}
-
-export function audioContext(): AudioContext | undefined {
-  return audio;
-}
-
-export function unlockChime(): void {
-  if (audio === undefined) {
-    audio = new AudioContext();
-  }
-  void audio.resume();
-}
-
-export function chime(): void {
-  if (audio === undefined || audio.state !== "running") {
-    return;
-  }
-  const t = audio.currentTime;
-  const oscillator = audio.createOscillator();
-  oscillator.type = "sine";
-  oscillator.frequency.value = 880;
-  const gain = audio.createGain();
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(0.2, t + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-  oscillator.connect(gain);
-  gain.connect(audio.destination);
-  oscillator.start(t);
-  oscillator.stop(t + 0.15);
 }
 
 export function stateLabel(state: EyeState): string {
