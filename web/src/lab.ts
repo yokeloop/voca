@@ -1,5 +1,11 @@
 import { type Eye, type EyeState, mountEye, type Ring } from "./eye/index.ts";
 import { type Level, level } from "./level.ts";
+import {
+  audioContext,
+  playSignal,
+  type Signal,
+  unlockSignals,
+} from "./signals.ts";
 
 type View = "one" | "all";
 type Source = "mic" | "synthetic" | "zero";
@@ -23,6 +29,15 @@ const SOURCES: [Source, string][] = [
   ["mic", "микрофон"],
   ["synthetic", "синтетика"],
   ["zero", "ноль"],
+];
+
+const SIGNAL_BUTTONS: [Signal, string][] = [
+  ["listen", "слушаю"],
+  ["end", "конец разговора"],
+  ["micOn", "микрофон вкл"],
+  ["micOff", "микрофон выкл"],
+  ["event", "запрос/событие"],
+  ["error", "ошибка/связь"],
 ];
 
 interface Mounted {
@@ -321,6 +336,17 @@ if (root) {
     ),
     row("Подпись", lineLabel),
     row("Уровень", ...sourceButtons.values(), status),
+    row(
+      "Сигналы",
+      ...SIGNAL_BUTTONS.map(([name, text]) =>
+        button(text, () => {
+          unlockSignals();
+          void audioContext()
+            ?.resume()
+            .then(() => playSignal(name));
+        }),
+      ),
+    ),
     row(
       "Веко",
       checkbox("ручное веко", (checked) => {
