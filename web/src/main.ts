@@ -102,14 +102,16 @@ if (app) {
     }
     const mine = active === current.room.localParticipant.identity;
     if (mine && !published) {
+      let track: LocalAudioTrack | undefined;
       try {
-        const track = pending ?? (await captureMicrophone());
+        track = pending ?? (await captureMicrophone());
         pending = undefined;
         await current.publishMicrophone(track, microphone);
         published = true;
         setMicrophoneLabel(microphone);
         setErrorLine("");
       } catch (error) {
+        track?.stop();
         console.warn("microphone", error);
         setMicrophoneLabel(false);
         setErrorLine("микрофон выключен — нажмите «Активировать»");
