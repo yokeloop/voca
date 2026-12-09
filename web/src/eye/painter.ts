@@ -7,6 +7,7 @@ export interface Scene {
   glitch: number;
   width: number;
   height: number;
+  tilt: number;
 }
 
 export interface Painter {

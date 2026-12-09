@@ -64,6 +64,31 @@ function checkbox(
   return label;
 }
 
+function slider(
+  text: string,
+  min: number,
+  max: number,
+  step: number,
+  value: number,
+  onInput: (value: number) => void,
+): HTMLLabelElement {
+  const label = document.createElement("label");
+  const input = document.createElement("input");
+  input.type = "range";
+  input.min = String(min);
+  input.max = String(max);
+  input.step = String(step);
+  input.value = String(value);
+  const output = document.createElement("output");
+  output.textContent = String(value);
+  input.addEventListener("input", () => {
+    output.textContent = input.value;
+    onInput(Number(input.value));
+  });
+  label.append(text, input, output);
+  return label;
+}
+
 function row(title: string, ...items: HTMLElement[]): HTMLDivElement {
   const element = document.createElement("div");
   element.className = "row";
@@ -85,6 +110,7 @@ if (root) {
   let view: View = "one";
   let state: EyeState = "waiting";
   const ring: Ring = { hermes: false, pending: 0, micOff: false };
+  const lid = { manual: false, close: 0, tilt: 0 };
   let source: Source = "synthetic";
   let read: () => number = synthetic;
   let mic: {
@@ -108,6 +134,9 @@ if (root) {
   const apply = () => {
     for (const item of mounted) {
       item.eye?.set(item.state ?? state, ring);
+      item.eye?.tuneLid(
+        lid.manual ? { close: lid.close, tilt: lid.tilt } : null,
+      );
     }
   };
 
@@ -280,6 +309,21 @@ if (root) {
       }),
     ),
     row("Уровень", ...sourceButtons.values(), status),
+    row(
+      "Веко",
+      checkbox("ручное веко", (checked) => {
+        lid.manual = checked;
+        apply();
+      }),
+      slider("Закрытие века", 0, 1, 0.01, lid.close, (value) => {
+        lid.close = value;
+        apply();
+      }),
+      slider("Наклон века, °", -30, 30, 1, lid.tilt, (value) => {
+        lid.tilt = value;
+        apply();
+      }),
+    ),
   );
   root.append(controls, scene);
 

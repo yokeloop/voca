@@ -15,6 +15,7 @@ export type { EyeState, Ring } from "./look.ts";
 export interface Eye {
   set(state: EyeState, ring: Ring): void;
   level(read: (() => number) | null): void;
+  tuneLid(lid: { close: number; tilt: number } | null): void;
   stop(): void;
 }
 
@@ -45,6 +46,7 @@ export function mountEye(
   let height = 0;
   let last: number | null = null;
   let settleUntil = 0;
+  let manual: { close: number; tilt: number } | null = null;
   const start = performance.now();
 
   const target = (): Look => (calm ? reduced(LOOKS[state]) : LOOKS[state]);
@@ -71,7 +73,15 @@ export function mountEye(
     if (glitchFrames > 0) {
       glitchFrames--;
     }
-    painter.draw({ t, look: current, level, glitch, width, height });
+    painter.draw({
+      t,
+      look: manual ? { ...current, lid: 1 - manual.close } : current,
+      level,
+      glitch,
+      width,
+      height,
+      tilt: manual ? (manual.tilt * Math.PI) / 180 : 0,
+    });
     if (state !== "offline" && state !== "inactive") {
       drawRing(ringCtx, ring, t, width, height);
     }
@@ -116,6 +126,9 @@ export function mountEye(
     },
     level(next) {
       read = next;
+    },
+    tuneLid(lid) {
+      manual = lid ? { ...lid } : null;
     },
     stop() {
       loop.stop();

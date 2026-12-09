@@ -122,12 +122,19 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
 
       const bowl = 0.65 * r;
       const open = look.lid;
+      b.fillStyle = shade(PALETTE.disc, k, look.gray);
+      b.beginPath();
+      b.arc(cx, cy, bowl, 0, 2 * Math.PI);
+      b.fill();
       b.save();
       b.beginPath();
       b.arc(cx, cy, bowl, 0, 2 * Math.PI);
       b.clip();
+      b.translate(cx, cy);
+      b.rotate(scene.tilt);
       b.beginPath();
-      b.rect(cx - r, cy + bowl - open * 1.3 * r, 2 * r, 2 * r);
+      b.rect(-r, bowl - open * 1.3 * r, 2 * r, 2 * r);
+      b.setTransform(1, 0, 0, 1, 0, 0);
       b.clip();
 
       b.fillStyle = shade(PALETTE.sclera, k, look.gray);
