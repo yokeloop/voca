@@ -101,6 +101,7 @@ if (root) {
     context: AudioContext;
   } | null = null;
   let mounted: Mounted[] = [];
+  let request = 0;
 
   const scene = document.createElement("div");
   scene.className = "scene";
@@ -178,25 +179,42 @@ if (root) {
     feed();
   };
 
+  const drop = (stream: MediaStream | null, context: AudioContext | null) => {
+    for (const track of stream?.getTracks() ?? []) {
+      track.stop();
+    }
+    context?.close().catch((error) => console.warn("voca.lab", error));
+  };
+
   const choose = async (next: Source) => {
+    const token = ++request;
     if (next === "mic") {
+      let stream: MediaStream | null = null;
+      let context: AudioContext | null = null;
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
+        stream = await navigator.mediaDevices.getUserMedia({
           audio: true,
         });
         const track = stream.getAudioTracks()[0];
         if (!track) {
           throw new Error("нет звуковой дорожки");
         }
-        const context = new AudioContext();
+        context = new AudioContext();
         await context.resume();
+        if (token !== request) {
+          drop(stream, context);
+          return;
+        }
         const probe = level(context, track);
         releaseMic();
         mic = { probe, track, context };
         read = () => probe.read();
         status.textContent = "микрофон включён";
       } catch (error) {
-        status.textContent = `микрофон недоступен: ${error instanceof Error ? error.name : String(error)}`;
+        drop(stream, context);
+        if (token === request) {
+          status.textContent = `микрофон недоступен: ${error instanceof Error ? error.name : String(error)}`;
+        }
         return;
       }
     } else {
