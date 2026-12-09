@@ -1,6 +1,21 @@
 import { DISC, PALETTE } from "./look.ts";
 import type { Painter, Scene } from "./painter.ts";
 
+const LID_SCALE = 1.5;
+const TEETH: [number, number, number, number, number, number][] = [
+  [0.0, 0.13, 0.24, 0.12, 0.7, 0.0],
+  [1.1, 0.08, 0.16, 0.1, 0.5, 1.3],
+  [2.15, 0.12, 0.26, 0.11, 0.9, 2.1],
+  [3.3, 0.07, 0.14, 0.09, 0.6, 0.4],
+  [4.2, 0.11, 0.22, 0.1, 0.8, 2.8],
+  [5.25, 0.08, 0.15, 0.1, 0.4, 1.9],
+];
+
+const TEETH_GLSL = TEETH.map(
+  ([center, height, left, right, speed, phase]) =>
+    `  radius += tooth(theta, ${center.toFixed(2)}, ${height.toFixed(2)}, ${left.toFixed(2)}, ${right.toFixed(2)}, ${speed.toFixed(2)}, ${phase.toFixed(2)});`,
+).join("\n");
+
 const VERTEX = `
 attribute vec2 a_position;
 void main() {
@@ -47,6 +62,18 @@ float inside(float d) {
   return 1.0 - smoothstep(-1.0, 1.0, d);
 }
 
+float tooth(float theta, float center, float height, float left, float right, float speed, float phase) {
+  float d = mod(theta - center + 3.14159265, 6.2831853) - 3.14159265;
+  float k = max(0.0, 1.0 - abs(d) / (d < 0.0 ? left : right));
+  return height * (0.7 + 0.3 * u_amp * sin(speed * u_breath + phase)) * pow(k, 1.6);
+}
+
+float shellRadius(float theta) {
+  float radius = 0.8 + u_amp * 0.015 * sin(3.0 * theta + 0.4 * u_breath);
+${TEETH_GLSL}
+  return radius;
+}
+
 vec3 eye(vec3 color) {
   return mix(color, u_scleraGray, u_gray) * u_bright;
 }
@@ -77,28 +104,25 @@ void main() {
   color = mix(color, u_rimColor * u_bright, rimAlpha * inside(abs(d - r) - 0.5 * rimWidth));
 
   float theta = atan(p.y, p.x) - u_spin;
-  float lobes = 0.06 * sin(5.0 * theta + 0.7 * u_breath)
-    + 0.035 * sin(6.0 * theta - 0.5 * u_breath + 1.3)
-    + 0.02 * sin(3.0 * theta + 0.9 * u_breath + 0.7);
-  float shell = r * (0.84 + u_amp * lobes);
+  float shell = r * shellRadius(theta);
   color = mix(color, u_shell * u_bright, inside(d - shell));
 
-  vec2 bowl = vec2(-0.03 * r + 0.01 * r * sin(u_spin), 0.18 * r);
+  vec2 bowl = vec2(-0.02 * r + 0.01 * r * sin(u_spin), 0.02 * r);
   vec2 q = p - bowl;
-  float cup = 0.5 * r;
+  float cup = 0.6 * r;
   float lidY = cup - u_lid * 2.0 * cup;
   float tilt = radians(6.0);
   float below = q.x * sin(tilt) + (q.y - lidY) * cos(tilt);
   float open = inside(length(q) - cup) * (1.0 - inside(below));
   color = mix(color, eye(u_sclera), open);
 
-  vec2 c = q - vec2(-0.05 * r, 0.08 * r);
+  vec2 c = q - vec2(-0.04 * r, 0.0);
   float pulse = 1.0 + 0.06 * u_iris * sin(6.2831853 * 2.0 * u_time);
   float ci = length(c);
-  color = mix(color, eye(u_irisLight), open * inside(ci - 0.32 * r * pulse));
-  color = mix(color, eye(u_irisColor), open * inside(ci - 0.24 * r * pulse));
-  color = mix(color, eye(u_pupil), open * inside(ci - 0.14 * r * pulse));
-  color = mix(color, eye(u_glint), open * inside(length(c - vec2(0.1 * r, 0.08 * r)) - 0.06 * r));
+  color = mix(color, eye(u_irisLight), open * inside(ci - 0.44 * r * pulse));
+  color = mix(color, eye(u_irisColor), open * inside(ci - 0.32 * r * pulse));
+  color = mix(color, eye(u_pupil), open * inside(ci - 0.19 * r * pulse));
+  color = mix(color, eye(u_glint), open * inside(length(c - vec2(0.2 * r, 0.17 * r)) - 0.08 * r));
 
   color += (hash(frag + fract(u_time) * 97.0) - 0.5) * 0.06;
   color *= 0.94 + 0.06 * step(2.0, mod(frag.y, 4.0));
@@ -270,7 +294,7 @@ export function shader(canvas: HTMLCanvasElement): Painter {
       set("u_spin", spinAngle);
       set("u_breath", tau);
       set("u_amp", Math.min(1, look.breath));
-      set("u_lid", look.lid + 0.25 * pulse);
+      set("u_lid", LID_SCALE * look.lid + 0.25 * pulse);
       set("u_iris", look.irisPulse);
       set("u_gray", look.gray);
       set("u_level", pulse);
