@@ -95,6 +95,17 @@ export function openPanel(kind: "tasks" | "history" | undefined): void {
   tasks.hidden = panelKind !== "tasks";
   transcript.hidden = panelKind !== "history";
   syncEmpty();
+  if (panelKind === "history") {
+    scrollToBottom();
+  }
+}
+
+function atBottom(): boolean {
+  return panel.scrollHeight - panel.scrollTop - panel.clientHeight < 8;
+}
+
+function scrollToBottom(): void {
+  panel.scrollTop = panel.scrollHeight;
 }
 
 export function render(app: HTMLElement): {
@@ -351,23 +362,32 @@ export function replaceHistory(items: HistoryItem[]): void {
   transcript.replaceChildren(
     ...items.map(({ who, text }) => {
       const row = document.createElement("li");
+      row.className = "history-row";
       row.textContent =
         who === "сжатие" ? "— контекст сжат —" : `${who}: ${text}`;
       row.style.opacity = "1";
       return row;
     }),
   );
+  if (panelKind === "history") {
+    scrollToBottom();
+  }
 }
 
 export function upsertSegment({ segment, who, text, final }: Transcript): void {
+  const follow = panelKind === "history" && atBottom();
   let row = rows.get(segment);
   if (row === undefined) {
     row = document.createElement("li");
+    row.className = "history-row";
     rows.set(segment, row);
     transcript.append(row);
   }
   row.textContent = `${who}: ${text}`;
   row.style.opacity = final ? "1" : "0.6";
+  if (follow) {
+    scrollToBottom();
+  }
 }
 
 const TASK_LABELS: Record<TaskCard["status"], string> = {
