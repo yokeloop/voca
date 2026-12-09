@@ -133,7 +133,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       b.translate(cx, cy);
       b.rotate(scene.tilt);
       b.beginPath();
-      b.rect(-r, bowl - open * 1.3 * r, 2 * r, 2 * r);
+      b.rect(-r, bowl - open * 1.3 * r, 2 * r, open > 0.01 ? 2 * r : 0);
       b.setTransform(1, 0, 0, 1, 0, 0);
       b.clip();
 
