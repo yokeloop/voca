@@ -134,7 +134,7 @@ export const LOOKS: Record<EyeState, Look> = {
     irisPulse: 0,
     gray: 0,
     glitch: 1,
-    fps: 10,
+    fps: 30,
     levelGain: 0,
     gaze: 0.08,
   },
