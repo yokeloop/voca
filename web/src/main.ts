@@ -353,6 +353,21 @@ if (app) {
       },
       agentState(state) {
         if (live()) {
+          if (state === "speaking" && endWait === "window") {
+            clearTimeout(endTimer);
+            endTimer = undefined;
+            endWait = "speech";
+          }
+          if (
+            agent === "speaking" &&
+            state !== "speaking" &&
+            endWait === "speech"
+          ) {
+            endWait = "none";
+            if (isMine()) {
+              playSignal("end");
+            }
+          }
           if (agent === "speaking" && state !== "speaking") {
             clearTimeout(subtitleTimer);
             clearSubtitle();
