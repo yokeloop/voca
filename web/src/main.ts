@@ -10,6 +10,7 @@ import {
   connect,
   deviceName,
   disconnect,
+  type CardsState,
   type Handlers,
   type Link,
   type Mode,
@@ -17,6 +18,7 @@ import {
 } from "./room";
 import {
   chime,
+  errorLine,
   render,
   replaceHistory,
   replaceTasks,
@@ -83,6 +85,7 @@ if (app) {
   let active: string | null | undefined;
   let pending: LocalAudioTrack | undefined;
   let published = false;
+  let cardsState: CardsState | undefined;
   let micChain: Promise<void> = Promise.resolve();
   const update = () =>
     setState(
@@ -117,7 +120,7 @@ if (app) {
         }
         published = true;
         setMicrophoneLabel(microphone);
-        setErrorLine("");
+        setErrorLine(errorLine(cardsState));
       } catch (error) {
         track?.stop();
         console.warn("microphone", error);
@@ -188,6 +191,7 @@ if (app) {
           if (previous === "wait" && mode === "talk") {
             chime();
           }
+          cardsState = state;
           setCards(state);
           setMode(mode);
           active = state.active;
@@ -229,6 +233,7 @@ if (app) {
           active = undefined;
           published = false;
           setActive(undefined);
+          cardsState = undefined;
           setCards(undefined);
         }
         setConnected(wanted);
@@ -289,6 +294,7 @@ if (app) {
     pending = undefined;
     setMode(undefined);
     setActive(undefined);
+    cardsState = undefined;
     setCards(undefined);
     update();
     if (current !== undefined) {
