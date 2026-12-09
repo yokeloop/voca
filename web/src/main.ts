@@ -220,6 +220,7 @@ if (app) {
           update();
         }
       },
+      agentTrack() {},
       connection(state) {
         if (!live()) {
           return;

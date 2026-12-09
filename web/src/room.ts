@@ -107,6 +107,7 @@ export interface Handlers {
   tasks(cards: TaskCard[]): void;
   task(card: TaskCard): void;
   agentState(state: string | undefined): void;
+  agentTrack(track: MediaStreamTrack | undefined): void;
   connection(state: ConnectionState): void;
   disconnected(reason: DisconnectReason | undefined): void;
   microphone(enabled: false): boolean;
@@ -283,9 +284,13 @@ export async function connect(
     if (track.kind === Track.Kind.Audio && isAgent(participant)) {
       document.body.append(track.attach());
       measure((t) => t.addAgent(track.mediaStreamTrack));
+      handlers.agentTrack(track.mediaStreamTrack);
     }
   });
-  room.on(RoomEvent.TrackUnsubscribed, (track) => {
+  room.on(RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
+    if (track.kind === Track.Kind.Audio && isAgent(participant)) {
+      handlers.agentTrack(undefined);
+    }
     for (const element of track.detach()) {
       element.remove();
     }
@@ -295,6 +300,12 @@ export async function connect(
   });
   room.on(RoomEvent.ParticipantConnected, (participant) => {
     reportAgent(participant, handlers, onState);
+  });
+  room.on(RoomEvent.ParticipantDisconnected, (participant) => {
+    if (isAgent(participant)) {
+      handlers.agentState(undefined);
+      handlers.agentTrack(undefined);
+    }
   });
   room.on(RoomEvent.ConnectionStateChanged, (state) => {
     handlers.connection(state);
