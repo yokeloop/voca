@@ -111,7 +111,12 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       for (let i = 0; i < 4; i++) {
         b.translate(cx, cy);
         b.rotate(Math.PI / 4 + (i * Math.PI) / 2 + spinAngle);
-        b.fillRect(0.74 * r, -0.07 * r, 0.1 * r, 0.14 * r);
+        b.beginPath();
+        b.moveTo(0.93 * r, 0);
+        b.lineTo(0.76 * r, -0.17 * r);
+        b.lineTo(0.76 * r, 0.17 * r);
+        b.closePath();
+        b.fill();
         b.setTransform(1, 0, 0, 1, 0, 0);
       }
 
