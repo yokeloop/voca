@@ -539,13 +539,20 @@ classes come from `livekit-api` in the `agent/` environment.
   no `tasks` message.
 - The page replaces its task block with every `tasks` message; a `task`
   message updates one card by `tool_call_id`, and a new one goes on top.
+  The page keeps every card, while the requests list shows only
+  `waiting_approval` and `waiting_answer` cards; a card that leaves these
+  statuses leaves the list. The badge of the «Запросы» button is
+  `ringMarks().pending`, the same count as the ticks on the ring, and 0 in
+  `offline` and `inactive`.
 - The task block is separate from the transcript: neither `history` nor a
-  disconnect clears it. A card shows the status, the text, the full result,
-  the error and «озвучено» once `delivered_at` is set. A `waiting_approval`
-  card also shows `description`, `command` and the buttons «Подтвердить» and «Отклонить»
-  (only with a `request_id`); every open card has «Отменить задачу». A
-  `waiting_answer` card shows «ждёт ответа», «Hermes спрашивает: <question>»
-  and the choices; it has no answer buttons, the answer is spoken.
+  disconnect clears it. A card in the list shows the status and the text in
+  two lines, without the result, the error and «озвучено». A
+  `waiting_approval` card also shows «Hermes просит: <description>», the
+  `command` cut to 120 characters and the buttons «Подтвердить» and
+  «Отклонить» (only with a `request_id`); every card in the list has
+  «Отменить». A `waiting_answer` card shows «ждёт ответа», «Hermes
+  спрашивает: <question>», the choices and «ответьте голосом»; it has no
+  answer buttons, the answer is spoken.
 - The label under the eye is the eye state («нет связи», «отключено»,
   «спит», «жду обращения», «слушает», «думает», «говорит»), with
   «переподключение через N с» written over it until the next update. The
