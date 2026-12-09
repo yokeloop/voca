@@ -1,17 +1,13 @@
 import { type Eye, type EyeState, mountEye, type Ring } from "./eye/index.ts";
 import { type Level, level } from "./level.ts";
 
-type Variant = "fairy" | "flat" | "shader";
-type Mode = Variant | "all";
+type View = "one" | "all";
 type Source = "mic" | "synthetic" | "zero";
 
-const VARIANTS: [Variant, string][] = [
-  ["fairy", "A fairy"],
-  ["flat", "B flat"],
-  ["shader", "C shader"],
+const VIEWS: [View, string][] = [
+  ["one", "Один"],
+  ["all", "Все семь состояний"],
 ];
-
-const MODES: [Mode, string][] = [...VARIANTS, ["all", "Все рядом"]];
 
 const STATES: [EyeState, string][] = [
   ["offline", "нет связи"],
@@ -34,6 +30,7 @@ interface Mounted {
   caption: HTMLElement;
   label: string;
   frames: number;
+  state?: EyeState;
 }
 
 const zero = () => 0;
@@ -85,7 +82,7 @@ function press(buttons: Map<string, HTMLButtonElement>, key: string): void {
 
 const root = document.querySelector<HTMLElement>("#lab");
 if (root) {
-  let mode: Mode = "fairy";
+  let view: View = "one";
   let state: EyeState = "waiting";
   const ring: Ring = { hermes: false, pending: 0, micOff: false };
   let source: Source = "synthetic";
@@ -103,14 +100,14 @@ if (root) {
   const status = document.createElement("span");
   status.className = "status";
 
-  const modeButtons = new Map<string, HTMLButtonElement>();
+  const viewButtons = new Map<string, HTMLButtonElement>();
   const stateButtons = new Map<string, HTMLButtonElement>();
   const pendingButtons = new Map<string, HTMLButtonElement>();
   const sourceButtons = new Map<string, HTMLButtonElement>();
 
   const apply = () => {
     for (const item of mounted) {
-      item.eye?.set(state, ring);
+      item.eye?.set(item.state ?? state, ring);
     }
   };
 
@@ -129,7 +126,7 @@ if (root) {
     }
   };
 
-  const mount = (label: string): Mounted => {
+  const mount = (label: string, fixed?: EyeState): Mounted => {
     const slot = document.createElement("figure");
     slot.className = "slot";
     const cell = document.createElement("div");
@@ -140,7 +137,13 @@ if (root) {
     caption.textContent = `${label} · к/с: 0`;
     slot.append(cell, caption);
     scene.append(slot);
-    const item: Mounted = { eye: null, caption, label, frames: 0 };
+    const item: Mounted = {
+      eye: null,
+      caption,
+      label,
+      frames: 0,
+      state: fixed,
+    };
     try {
       item.eye = mountEye(canvas, {
         onFrame: () => {
@@ -151,10 +154,7 @@ if (root) {
     } catch (error) {
       canvas.remove();
       const message = document.createElement("p");
-      message.textContent =
-        error instanceof Error && error.message === "WebGL недоступен"
-          ? "WebGL недоступен в этом браузере"
-          : String(error);
+      message.textContent = String(error);
       cell.append(message);
       caption.textContent = label;
     }
@@ -166,10 +166,11 @@ if (root) {
       item.eye?.stop();
     }
     scene.replaceChildren();
-    scene.classList.toggle("single", mode !== "all");
-    const chosen =
-      mode === "all" ? VARIANTS : VARIANTS.filter(([name]) => name === mode);
-    mounted = chosen.map(([, label]) => mount(label));
+    scene.classList.toggle("single", view !== "all");
+    mounted =
+      view === "all"
+        ? STATES.map(([name, text]) => mount(text, name))
+        : [mount("A fairy")];
     apply();
     feed();
   };
@@ -222,12 +223,12 @@ if (root) {
     feed();
   };
 
-  for (const [name, text] of MODES) {
-    modeButtons.set(
+  for (const [name, text] of VIEWS) {
+    viewButtons.set(
       name,
       button(text, () => {
-        mode = name;
-        press(modeButtons, mode);
+        view = name;
+        press(viewButtons, view);
         rebuild();
       }),
     );
@@ -264,7 +265,7 @@ if (root) {
   const controls = document.createElement("section");
   controls.className = "controls";
   controls.append(
-    row("Вариант", ...modeButtons.values()),
+    row("Вид", ...viewButtons.values()),
     row("Состояние", ...stateButtons.values()),
     row(
       "Кольцо",
@@ -282,7 +283,7 @@ if (root) {
   );
   root.append(controls, scene);
 
-  press(modeButtons, mode);
+  press(viewButtons, view);
   press(stateButtons, state);
   press(pendingButtons, "0");
   press(sourceButtons, source);
