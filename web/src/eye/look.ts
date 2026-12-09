@@ -48,6 +48,7 @@ export interface Look {
   jitter: number;
   lookX: number;
   lookY: number;
+  sweep: number;
 }
 
 export const LOOKS: Record<EyeState, Look> = {
@@ -67,6 +68,7 @@ export const LOOKS: Record<EyeState, Look> = {
     jitter: 0,
     lookX: 0,
     lookY: 0,
+    sweep: 0,
   },
   listening: {
     brightness: 1,
@@ -84,6 +86,7 @@ export const LOOKS: Record<EyeState, Look> = {
     jitter: 0,
     lookX: 0,
     lookY: 0,
+    sweep: 0,
   },
   thinking: {
     brightness: 1,
@@ -98,9 +101,10 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 30,
     levelGain: 0,
     gaze: 0,
-    jitter: 0.015,
-    lookX: 0.06,
+    jitter: 0,
+    lookX: 0,
     lookY: -0.06,
+    sweep: 0.07,
   },
   speaking: {
     brightness: 1,
@@ -118,6 +122,7 @@ export const LOOKS: Record<EyeState, Look> = {
     jitter: 0.045,
     lookX: 0,
     lookY: 0,
+    sweep: 0,
   },
   asleep: {
     brightness: 0.5,
@@ -135,6 +140,7 @@ export const LOOKS: Record<EyeState, Look> = {
     jitter: 0,
     lookX: 0,
     lookY: 0,
+    sweep: 0,
   },
   inactive: {
     brightness: 0.5,
@@ -152,6 +158,7 @@ export const LOOKS: Record<EyeState, Look> = {
     jitter: 0,
     lookX: 0,
     lookY: 0,
+    sweep: 0,
   },
   offline: {
     brightness: 0.6,
@@ -169,6 +176,7 @@ export const LOOKS: Record<EyeState, Look> = {
     jitter: 0,
     lookX: 0,
     lookY: 0,
+    sweep: 0,
   },
 };
 
@@ -193,6 +201,7 @@ export function blend(from: Look, to: Look, k: number): Look {
     jitter: mix(from.jitter, to.jitter, k),
     lookX: mix(from.lookX, to.lookX, k),
     lookY: mix(from.lookY, to.lookY, k),
+    sweep: mix(from.sweep, to.sweep, k),
   };
 }
 
@@ -206,6 +215,7 @@ export function reduced(look: Look): Look {
     glitch: 0,
     gaze: look.gaze * 0.25,
     jitter: look.jitter * 0.25,
+    sweep: look.sweep * 0.25,
   };
 }
 

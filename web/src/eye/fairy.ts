@@ -149,16 +149,23 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       const ny =
         0.6 * Math.sin(2 * Math.PI * 0.27 * t + 0.7) +
         0.4 * Math.sin(2 * Math.PI * 0.61 * t + 2.1);
-      const gx =
-        cx +
-        r *
-          (look.gaze * Math.sin((2 * Math.PI * t) / 2.5) +
-            look.lookX +
-            look.jitter * nx);
-      const gy = cy + r * (look.lookY + look.jitter * ny);
       const s =
         (1 + 0.06 * look.irisPulse * Math.sin(2 * Math.PI * 2 * scene.t)) *
         (1 + 0.1 * pulse);
+      let dx =
+        look.gaze * Math.sin((2 * Math.PI * t) / 2.5) +
+        look.sweep * Math.sin((2 * Math.PI * t) / 3.5) +
+        look.lookX +
+        look.jitter * nx;
+      let dy = look.lookY + look.jitter * ny;
+      const reach = Math.max(0, 0.62 - 0.46 * s);
+      const shift = Math.hypot(dx, dy);
+      if (shift > reach) {
+        dx *= reach / shift;
+        dy *= reach / shift;
+      }
+      const gx = cx + r * dx;
+      const gy = cy + r * dy;
       b.fillStyle = shade(PALETTE.iris, k, look.gray);
       b.beginPath();
       b.arc(gx, gy, 0.46 * r * s, 0, 2 * Math.PI);
