@@ -125,7 +125,7 @@ export function mountEye(
 
   return {
     set(next, marks) {
-      if (next !== state) {
+      if (!calm && next !== state) {
         if (DARK.has(state) && !DARK.has(next)) {
           glitchFrames = Math.max(glitchFrames, 2);
         }
