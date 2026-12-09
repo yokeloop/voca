@@ -176,16 +176,11 @@ function channels(hex: string): [number, number, number] {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
-export function shade(
-  hex: string,
-  k: number,
-  gray = 0,
-  grayHex = PALETTE.scleraGray,
-): string {
+export function shade(hex: string, k: number, gray = 0): string {
   const color = channels(hex);
-  const base = channels(grayHex);
-  const [r, g, b] = color.map((c, i) =>
-    Math.round(Math.min(255, Math.max(0, mix(c, base[i], gray) * k))),
+  const luma = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2];
+  const [r, g, b] = color.map((c) =>
+    Math.round(Math.min(255, Math.max(0, mix(c, luma, gray) * k))),
   );
   return `rgb(${r}, ${g}, ${b})`;
 }

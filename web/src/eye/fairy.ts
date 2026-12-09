@@ -140,7 +140,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       b.fill();
       b.fillStyle = shade(PALETTE.pupil, k, look.gray);
       b.beginPath();
-      b.arc(gx, cy, 0.35 * r * s, 0, 2 * Math.PI);
+      b.arc(gx, cy, 0.3 * r * s, 0, 2 * Math.PI);
       b.fill();
 
       b.fillStyle = shade(PALETTE.glint, k, look.gray);
