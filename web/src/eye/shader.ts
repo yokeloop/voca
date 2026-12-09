@@ -317,6 +317,7 @@ export function shader(canvas: HTMLCanvasElement): Painter {
         gl.deleteProgram(state.program);
         state = null;
       }
+      gl.getExtension("WEBGL_lose_context")?.loseContext();
     },
   };
 }
