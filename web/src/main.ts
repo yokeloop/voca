@@ -51,7 +51,7 @@ if (app) {
     activate: activateButton,
     microphone: microphoneButton,
   } = render(app);
-  mountModels(app);
+  mountModels(app, () => {});
   let link: Link | undefined;
   setTaskActions(async ({ kind, card }) => {
     if (link === undefined) {
