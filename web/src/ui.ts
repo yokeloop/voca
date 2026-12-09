@@ -135,6 +135,29 @@ export function render(app: HTMLElement): {
   panel.className = "panel";
   panel.hidden = true;
   panel.append(close, tasks, empty, transcript);
+  let start: { x: number; y: number } | undefined;
+  panel.addEventListener("pointerdown", (event) => {
+    start = { x: event.clientX, y: event.clientY };
+  });
+  panel.addEventListener("pointerup", (event) => {
+    if (start === undefined) {
+      return;
+    }
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    start = undefined;
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy)) {
+      openPanel(undefined);
+    }
+  });
+  panel.addEventListener("pointercancel", () => {
+    start = undefined;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && panelKind !== undefined) {
+      openPanel(undefined);
+    }
+  });
   const eye = document.createElement("div");
   eye.className = "eye";
   eye.append(canvas, panel);
