@@ -3,6 +3,8 @@ import {
   DisconnectReason,
   type LocalAudioTrack,
 } from "livekit-client";
+import { type EyeState, mountEye, type Ring } from "./eye/index.ts";
+import { type Level, level } from "./level.ts";
 import { mountModels } from "./models";
 import {
   act,
@@ -15,9 +17,12 @@ import {
   type Link,
   type Mode,
   setTrackMuted,
+  type TaskCard,
 } from "./room";
 import {
+  audioContext,
   chime,
+  clearSubtitle,
   errorLine,
   render,
   replaceHistory,
@@ -27,10 +32,12 @@ import {
   setConnected,
   setErrorLine,
   setMicrophoneLabel,
+  setMicrophoneLevel,
   setMode,
   setModeAction,
   setState,
   setTaskActions,
+  showSubtitle,
   stateLabel,
   unlockChime,
   upsertSegment,
@@ -50,8 +57,9 @@ if (app) {
     connect: button,
     activate: activateButton,
     microphone: microphoneButton,
+    canvas,
+    service,
   } = render(app);
-  mountModels(app, () => {});
   let link: Link | undefined;
   setTaskActions(async ({ kind, card }) => {
     if (link === undefined) {
@@ -87,17 +95,74 @@ if (app) {
   let published = false;
   let cardsState: CardsState | undefined;
   let micChain: Promise<void> = Promise.resolve();
-  const update = () =>
-    setState(
-      stateLabel(
-        connection,
-        agent,
-        mode,
-        active === undefined
-          ? undefined
-          : active === link?.room.localParticipant.identity,
+  let asleep = false;
+  const cards = new Map<string, TaskCard>();
+  let agentLevel: Level | undefined;
+  let micLevel: Level | undefined;
+  let subtitleTimer: ReturnType<typeof setTimeout> | undefined;
+  const eye = mountEye(canvas, {
+    onFrame: () =>
+      setMicrophoneLevel(microphone && micLevel ? micLevel.read() : 0),
+  });
+  const eyeState = (): EyeState => {
+    if (!wanted) {
+      return "inactive";
+    }
+    if (connection !== ConnectionState.Connected || agent === undefined) {
+      return "offline";
+    }
+    if (
+      active !== undefined &&
+      active !== link?.room.localParticipant.identity
+    ) {
+      return "inactive";
+    }
+    if (agent === "speaking") {
+      return "speaking";
+    }
+    if (asleep) {
+      return "asleep";
+    }
+    if (mode === "wait") {
+      return "waiting";
+    }
+    if (agent === "thinking") {
+      return "thinking";
+    }
+    return "listening";
+  };
+  const ringMarks = (): Ring => {
+    const open = [...cards.values()];
+    return {
+      hermes: open.some(
+        (card) => card.status === "queued" || card.status === "running",
       ),
-    );
+      pending: open.filter(
+        (card) =>
+          card.status === "waiting_approval" ||
+          card.status === "waiting_answer",
+      ).length,
+      micOff: !microphone,
+    };
+  };
+  const update = () => {
+    const state = eyeState();
+    eye.set(state, ringMarks());
+    setState(stateLabel(state));
+  };
+  const stopLevels = () => {
+    micLevel?.stop();
+    micLevel = undefined;
+    agentLevel?.stop();
+    agentLevel = undefined;
+    eye.level(null);
+  };
+  mountModels(service, (value) => {
+    if (asleep !== value) {
+      asleep = value;
+      update();
+    }
+  });
   const transition = async (): Promise<void> => {
     const current = link;
     if (current === undefined) {
@@ -119,6 +184,9 @@ if (app) {
           return;
         }
         published = true;
+        micLevel?.stop();
+        const context = audioContext();
+        micLevel = context ? level(context, track.mediaStreamTrack) : undefined;
         setMicrophoneLabel(microphone);
         setErrorLine(errorLine(cardsState));
       } catch (error) {
@@ -135,6 +203,8 @@ if (app) {
         }
         published = false;
       }
+      micLevel?.stop();
+      micLevel = undefined;
       pending?.stop();
       pending = undefined;
     }
@@ -182,6 +252,13 @@ if (app) {
       transcript(transcript) {
         if (live()) {
           upsertSegment(transcript);
+          if (transcript.who === "агент") {
+            clearTimeout(subtitleTimer);
+            showSubtitle(transcript.text);
+            if (transcript.final) {
+              subtitleTimer = setTimeout(clearSubtitle, 2000);
+            }
+          }
         }
       },
       cards(state) {
@@ -204,23 +281,46 @@ if (app) {
           replaceHistory(items);
         }
       },
-      tasks(cards) {
+      tasks(items) {
         if (live()) {
-          replaceTasks(cards);
+          cards.clear();
+          for (const card of items) {
+            cards.set(card.tool_call_id, card);
+          }
+          replaceTasks(items);
+          update();
         }
       },
       task(card) {
         if (live()) {
+          cards.set(card.tool_call_id, card);
           upsertTask(card);
+          update();
         }
       },
       agentState(state) {
         if (live()) {
+          if (agent === "speaking" && state !== "speaking") {
+            clearTimeout(subtitleTimer);
+            clearSubtitle();
+          }
           agent = state;
           update();
         }
       },
-      agentTrack() {},
+      agentTrack(track) {
+        if (!live()) {
+          return;
+        }
+        agentLevel?.stop();
+        agentLevel = undefined;
+        const context = audioContext();
+        if (track && context) {
+          agentLevel = level(context, track);
+        }
+        const probe = agentLevel;
+        eye.level(probe ? () => probe.read() : null);
+      },
       connection(state) {
         if (!live()) {
           return;
@@ -236,6 +336,9 @@ if (app) {
           setActive(undefined);
           cardsState = undefined;
           setCards(undefined);
+          stopLevels();
+          clearTimeout(subtitleTimer);
+          clearSubtitle();
         }
         setConnected(wanted);
         update();
@@ -276,6 +379,7 @@ if (app) {
   function setMicrophone(enabled: boolean): void {
     microphone = enabled;
     setMicrophoneLabel(enabled);
+    update();
     if (link !== undefined && published) {
       setTrackMuted(link.room, enabled).catch((error) =>
         console.warn("microphone", error),
@@ -297,6 +401,9 @@ if (app) {
     setActive(undefined);
     cardsState = undefined;
     setCards(undefined);
+    stopLevels();
+    clearTimeout(subtitleTimer);
+    clearSubtitle();
     update();
     if (current !== undefined) {
       await disconnect(current.room);

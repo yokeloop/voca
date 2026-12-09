@@ -1,4 +1,4 @@
-import { ConnectionState } from "livekit-client";
+import type { EyeState } from "./eye/index.ts";
 import type {
   ActionResult,
   CardsState,
@@ -13,8 +13,11 @@ export type TaskAction = {
   card: TaskCard;
 };
 
-const AGENT_LABELS: Record<string, string> = {
-  initializing: "агент запускается",
+const STATE_LABELS: Record<EyeState, string> = {
+  offline: "нет связи",
+  inactive: "отключено",
+  asleep: "спит",
+  waiting: "жду обращения",
   listening: "слушает",
   thinking: "думает",
   speaking: "говорит",
@@ -23,10 +26,17 @@ const AGENT_LABELS: Record<string, string> = {
 let button: HTMLButtonElement;
 let activateButton: HTMLButtonElement;
 let microphoneButton: HTMLButtonElement;
+let microphoneText: HTMLSpanElement;
+let meter: HTMLSpanElement;
 let status: HTMLParagraphElement;
-let modes: HTMLDivElement;
 let components: HTMLParagraphElement;
 let errors: HTMLParagraphElement;
+let subtitles: HTMLDivElement;
+let subtitle: HTMLParagraphElement;
+let panel: HTMLElement;
+let panelKind: "tasks" | "history" | undefined;
+let tasksButton: HTMLButtonElement;
+let historyButton: HTMLButtonElement;
 let tasks: HTMLOListElement;
 let transcript: HTMLOListElement;
 const rows = new Map<string, HTMLLIElement>();
@@ -70,63 +80,117 @@ function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
   return element;
 }
 
+function plainButton(label: string): HTMLButtonElement {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.textContent = label;
+  return element;
+}
+
+export function openPanel(kind: "tasks" | "history" | undefined): void {
+  panelKind = kind === panelKind ? undefined : kind;
+  panel.hidden = panelKind === undefined;
+  tasks.hidden = panelKind !== "tasks";
+  transcript.hidden = panelKind !== "history";
+}
+
 export function render(app: HTMLElement): {
   connect: HTMLButtonElement;
   activate: HTMLButtonElement;
   microphone: HTMLButtonElement;
+  canvas: HTMLCanvasElement;
+  service: HTMLDetailsElement;
 } {
-  const title = document.createElement("h1");
-  title.textContent = "VOCA";
-  button = document.createElement("button");
-  button.type = "button";
-  activateButton = document.createElement("button");
-  activateButton.type = "button";
-  activateButton.textContent = "Активировать";
-  microphoneButton = document.createElement("button");
-  microphoneButton.type = "button";
-  status = document.createElement("p");
-  modes = document.createElement("div");
+  button = plainButton("");
+  activateButton = plainButton("Активировать");
+  microphoneButton = plainButton("");
+  microphoneText = document.createElement("span");
+  meter = document.createElement("span");
+  meter.className = "meter";
+  microphoneButton.append(microphoneText, meter);
   waitButton = modeButton("Ждать обращения", "wait");
   allButton = modeButton("Слушать всё", "off");
-  modes.append(waitButton, allButton);
-  components = document.createElement("p");
-  errors = document.createElement("p");
+  tasksButton = plainButton("Запросы");
+  tasksButton.addEventListener("click", () => openPanel("tasks"));
+  historyButton = plainButton("История");
+  historyButton.addEventListener("click", () => openPanel("history"));
+
+  const canvas = document.createElement("canvas");
   tasks = document.createElement("ol");
   transcript = document.createElement("ol");
-  app.replaceChildren(
-    title,
+  const close = plainButton("Закрыть");
+  close.addEventListener("click", () => openPanel(undefined));
+  panel = document.createElement("section");
+  panel.className = "panel";
+  panel.hidden = true;
+  panel.append(close, tasks, transcript);
+  const eye = document.createElement("div");
+  eye.className = "eye";
+  eye.append(canvas, panel);
+
+  status = document.createElement("p");
+  status.className = "state";
+  errors = document.createElement("p");
+  errors.className = "error";
+  subtitles = document.createElement("div");
+  subtitles.className = "subtitles";
+  subtitle = document.createElement("p");
+  subtitles.append(subtitle);
+  const screen = document.createElement("div");
+  screen.className = "screen";
+  screen.append(eye, status, errors, subtitles);
+
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  actions.append(
+    microphoneButton,
     button,
     activateButton,
-    microphoneButton,
-    status,
-    modes,
-    components,
-    errors,
-    tasks,
-    transcript,
+    waitButton,
+    allButton,
+    tasksButton,
+    historyButton,
   );
+
+  components = document.createElement("p");
+  const summary = document.createElement("summary");
+  summary.textContent = "Служебное";
+  const service = document.createElement("details");
+  service.className = "service";
+  service.append(summary, components);
+
+  app.replaceChildren(screen, actions, service);
   setConnected(false);
   setMicrophoneLabel(true);
+  setMicrophoneLevel(0);
   setCards(undefined);
   setMode(undefined);
   setActive(undefined);
+  clearSubtitle();
   return {
     connect: button,
     activate: activateButton,
     microphone: microphoneButton,
+    canvas,
+    service,
   };
 }
 
 export function setActive(active: boolean | undefined): void {
   const inactive = active === false;
   for (const element of [
-    modes,
+    waitButton,
+    allButton,
     microphoneButton,
+    tasksButton,
+    historyButton,
+    subtitles,
     components,
-    tasks,
-    transcript,
   ]) {
     element.hidden = inactive;
+  }
+  if (inactive) {
+    openPanel(undefined);
   }
   activateButton.hidden = !inactive;
 }
@@ -136,9 +200,21 @@ export function setConnected(connected: boolean): void {
 }
 
 export function setMicrophoneLabel(enabled: boolean): void {
-  microphoneButton.textContent = enabled
-    ? "Микрофон: включён"
-    : "Микрофон: выключен";
+  microphoneText.textContent = enabled ? "Микрофон: вкл" : "Микрофон: выкл";
+}
+
+export function setMicrophoneLevel(value: number): void {
+  meter.style.setProperty("--level", String(value));
+}
+
+export function showSubtitle(text: string): void {
+  subtitle.textContent = text;
+  subtitles.style.visibility = "visible";
+}
+
+export function clearSubtitle(): void {
+  subtitle.textContent = "";
+  subtitles.style.visibility = "hidden";
 }
 
 export function setState(text: string): void {
@@ -153,6 +229,10 @@ function applyModeButtons(): void {
 export function setMode(mode: Mode | undefined): void {
   currentMode = mode;
   applyModeButtons();
+}
+
+export function audioContext(): AudioContext | undefined {
+  return audio;
 }
 
 export function unlockChime(): void {
@@ -180,29 +260,8 @@ export function chime(): void {
   oscillator.stop(t + 0.15);
 }
 
-export function stateLabel(
-  connection: ConnectionState,
-  agent: string | undefined,
-  mode: Mode | undefined,
-  active: boolean | undefined,
-): string {
-  if (connection === ConnectionState.Disconnected) {
-    return "отключено";
-  }
-  if (connection !== ConnectionState.Connected) {
-    return "подключение…";
-  }
-  if (active === false) {
-    return "отключено";
-  }
-  if (mode === "wait") {
-    return "Жду обращения";
-  }
-  if (mode === "talk") {
-    const label = agent !== undefined ? AGENT_LABELS[agent] : undefined;
-    return label ? `Разговор · ${label}` : "Разговор";
-  }
-  return (agent !== undefined && AGENT_LABELS[agent]) || "ждём агента";
+export function stateLabel(state: EyeState): string {
+  return STATE_LABELS[state];
 }
 
 const COMPONENT_NAMES = [

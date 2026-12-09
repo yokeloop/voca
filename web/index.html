@@ -4,6 +4,109 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VOCA</title>
+    <style>
+      body {
+        margin: 0;
+        background: #001963;
+        color: #ebe0dc;
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+      #app {
+        box-sizing: border-box;
+        height: 100dvh;
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .screen {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+      .eye {
+        position: relative;
+        aspect-ratio: 1;
+        width: min(100%, calc(100dvh - 260px));
+        margin: 0 auto;
+      }
+      .eye canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .panel {
+        position: absolute;
+        inset: 0;
+        overflow: auto;
+        box-sizing: border-box;
+        padding: 8px;
+        background: #001963e6;
+      }
+      .panel[hidden] {
+        display: none;
+      }
+      .state,
+      .error {
+        margin: 0;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .error {
+        min-height: 1.4em;
+        opacity: 0.8;
+      }
+      .subtitles {
+        height: 2.8em;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        justify-content: flex-end;
+      }
+      .subtitles[hidden] {
+        display: none;
+      }
+      .subtitles p {
+        margin: 0;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+      }
+      button {
+        font: inherit;
+        padding: 6px 10px;
+        border: 1px solid #5879f6;
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+      }
+      button:disabled {
+        opacity: 0.5;
+      }
+      button[hidden] {
+        display: none;
+      }
+      .actions button {
+        position: relative;
+        overflow: hidden;
+      }
+      .meter {
+        position: absolute;
+        left: 0;
+        bottom: 0;
+        height: 3px;
+        width: calc(var(--level, 0) * 100%);
+        background: #97b4dc;
+      }
+      details.service p {
+        margin: 4px 0;
+      }
+    </style>
   </head>
   <body>
     <main id="app"></main>
