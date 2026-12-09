@@ -106,7 +106,15 @@ if (app) {
       try {
         track = pending ?? (await captureMicrophone());
         pending = undefined;
+        if (link !== current) {
+          track.stop();
+          return;
+        }
         await current.publishMicrophone(track, microphone);
+        if (link !== current) {
+          track.stop();
+          return;
+        }
         published = true;
         setMicrophoneLabel(microphone);
         setErrorLine("");
@@ -119,6 +127,9 @@ if (app) {
     } else if (!mine) {
       if (published) {
         await current.unpublishMicrophone();
+        if (link !== current) {
+          return;
+        }
         published = false;
       }
       pending?.stop();
