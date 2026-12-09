@@ -27,7 +27,6 @@ export const PALETTE = {
   pupil: "#003c87",
   glint: "#ecebf0",
   hermes: "#abbcf6",
-  scleraGray: "#7d7a85",
 };
 
 export interface Look {
