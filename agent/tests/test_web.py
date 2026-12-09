@@ -48,6 +48,39 @@ def test_index(tmp_path: Path) -> None:
     run(Settings(), make_dist(tmp_path), scenario)
 
 
+def test_root_file(tmp_path: Path) -> None:
+    dist = make_dist(tmp_path)
+    (dist / "lab.html").write_text("<!doctype html><title>VOCA · глаз</title>")
+
+    async def scenario(client: TestClient[object, object]) -> None:
+        response = await client.get("/lab.html")
+        assert response.status == 200
+        assert "<title>VOCA · глаз</title>" in await response.text()
+
+    run(Settings(), dist, scenario)
+
+
+def test_root_file_outside_whitelist(tmp_path: Path) -> None:
+    dist = make_dist(tmp_path)
+    (dist / "lab.html").write_text("<!doctype html><title>VOCA · глаз</title>")
+    (dist / "other.html").write_text("<!doctype html><title>other</title>")
+
+    async def scenario(client: TestClient[object, object]) -> None:
+        assert (await client.get("/other.html")).status == 404
+        assert (await client.get("/x/../other.html")).status == 404
+        assert (await client.get("/lab.html")).status == 200
+
+    run(Settings(), dist, scenario)
+
+
+def test_root_file_missing(tmp_path: Path) -> None:
+    async def scenario(client: TestClient[object, object]) -> None:
+        response = await client.get("/lab.html")
+        assert response.status == 404
+
+    run(Settings(), make_dist(tmp_path), scenario)
+
+
 def test_token(tmp_path: Path) -> None:
     settings = Settings(
         public_livekit_url="wss://voca.example",

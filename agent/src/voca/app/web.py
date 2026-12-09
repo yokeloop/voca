@@ -1,4 +1,5 @@
 import re
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 from aiohttp import web
@@ -10,6 +11,7 @@ from voca.models.control import ModelControl
 from voca.models.model import ModelError, Models, UnknownModel, resolve, view
 
 DEVICE_RE = re.compile(r"^[a-z0-9-]{1,32}$")
+ROOT_FILES = ("lab.html",)
 
 
 def default_dist_dir() -> Path:
@@ -76,6 +78,12 @@ def create_app(
     async def page(request: web.Request) -> web.FileResponse:
         return web.FileResponse(index)
 
+    def root_file(path: Path) -> Callable[[web.Request], Awaitable[web.FileResponse]]:
+        async def handler(request: web.Request) -> web.FileResponse:
+            return web.FileResponse(path)
+
+        return handler
+
     app = web.Application()
     app.router.add_get("/healthz", healthz)
     app.router.add_post("/api/token", token)
@@ -85,6 +93,8 @@ def create_app(
     app.router.add_post("/api/models/{name}/unload", models_action)
     app.router.add_post("/api/models/{name}/load", models_action)
     app.router.add_get("/", page)
+    for name in ROOT_FILES:
+        app.router.add_get(f"/{name}", root_file(dist_dir / name))
     assets = dist_dir / "assets"
     if assets.is_dir():
         app.router.add_static("/assets", assets)
