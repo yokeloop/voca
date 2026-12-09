@@ -1,11 +1,17 @@
-import { ConnectionState, DisconnectReason, type Room } from "livekit-client";
+import {
+  ConnectionState,
+  DisconnectReason,
+  type LocalAudioTrack,
+} from "livekit-client";
 import { mountModels } from "./models";
 import {
   act,
+  captureMicrophone,
   connect,
   deviceName,
   disconnect,
   type Handlers,
+  type Link,
   type Mode,
   setTrackMuted,
 } from "./room";
@@ -14,6 +20,7 @@ import {
   render,
   replaceHistory,
   replaceTasks,
+  setActive,
   setCards,
   setConnected,
   setErrorLine,
@@ -37,26 +44,32 @@ const FINAL_REASONS = new Set<DisconnectReason>([
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app) {
-  const { connect: button, microphone: microphoneButton } = render(app);
+  const {
+    connect: button,
+    activate: activateButton,
+    microphone: microphoneButton,
+  } = render(app);
   mountModels(app);
-  let room: Room | undefined;
+  let link: Link | undefined;
   setTaskActions(async ({ kind, card }) => {
-    if (room === undefined) {
+    if (link === undefined) {
       return { ok: false, error: "нет подключения" };
     }
     if (kind === "cancel") {
-      return act(room, "voca.cancel_task", { tool_call_id: card.tool_call_id });
+      return act(link.room, "voca.cancel_task", {
+        tool_call_id: card.tool_call_id,
+      });
     }
-    return act(room, "voca.approve", {
+    return act(link.room, "voca.approve", {
       tool_call_id: card.tool_call_id,
       request_id: card.approval?.request_id ?? "",
       choice: kind === "approve" ? "once" : "deny",
     });
   });
   setModeAction(async (target) =>
-    room === undefined
+    link === undefined
       ? { ok: false, error: "нет подключения" }
-      : act(room, "voca.activation", { mode: target }),
+      : act(link.room, "voca.activation", { mode: target }),
   );
   let connection = ConnectionState.Disconnected;
   let agent: string | undefined;
@@ -67,7 +80,54 @@ if (app) {
   let generation = 0;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const update = () => setState(stateLabel(connection, agent, mode));
+  let active: string | null | undefined;
+  let pending: LocalAudioTrack | undefined;
+  let published = false;
+  let micChain: Promise<void> = Promise.resolve();
+  const update = () =>
+    setState(
+      stateLabel(
+        connection,
+        agent,
+        mode,
+        active === undefined
+          ? undefined
+          : active === link?.room.localParticipant.identity,
+      ),
+    );
+  const transition = async (): Promise<void> => {
+    const current = link;
+    if (current === undefined) {
+      return;
+    }
+    const mine = active === current.room.localParticipant.identity;
+    if (mine && !published) {
+      try {
+        const track = pending ?? (await captureMicrophone());
+        pending = undefined;
+        await current.publishMicrophone(track, microphone);
+        published = true;
+      } catch (error) {
+        console.warn("microphone", error);
+        setMicrophoneLabel(false);
+        setErrorLine("микрофон выключен — нажмите «Активировать»");
+      }
+    } else if (!mine) {
+      if (published) {
+        await current.unpublishMicrophone();
+        published = false;
+      }
+      pending?.stop();
+      pending = undefined;
+    }
+    setActive(mine && published);
+    update();
+  };
+  const applyActive = () => {
+    micChain = micChain
+      .then(transition)
+      .catch((error) => console.warn("microphone", error));
+  };
   const stop = () => {
     wanted = false;
     connecting = false;
@@ -115,6 +175,8 @@ if (app) {
           }
           setCards(state);
           setMode(mode);
+          active = state.active;
+          applyActive();
           update();
         }
       },
@@ -148,7 +210,10 @@ if (app) {
           agent = undefined;
           mode = undefined;
           setMode(undefined);
-          room = undefined;
+          link = undefined;
+          active = undefined;
+          published = false;
+          setActive(undefined);
           setCards(undefined);
         }
         setConnected(wanted);
@@ -190,24 +255,29 @@ if (app) {
   function setMicrophone(enabled: boolean): void {
     microphone = enabled;
     setMicrophoneLabel(enabled);
-    if (room !== undefined) {
-      setTrackMuted(room, enabled).catch((error) =>
+    if (link !== undefined && published) {
+      setTrackMuted(link.room, enabled).catch((error) =>
         console.warn("microphone", error),
       );
     }
   }
   async function leave(): Promise<void> {
-    const current = room;
-    room = undefined;
+    const current = link;
+    link = undefined;
     stop();
     connection = ConnectionState.Disconnected;
     agent = undefined;
     mode = undefined;
+    active = undefined;
+    published = false;
+    pending?.stop();
+    pending = undefined;
     setMode(undefined);
+    setActive(undefined);
     setCards(undefined);
     update();
     if (current !== undefined) {
-      await disconnect(current);
+      await disconnect(current.room);
     }
   }
   async function open(): Promise<void> {
@@ -215,14 +285,12 @@ if (app) {
     const current = generation;
     connecting = true;
     try {
-      const opened = (await connect(deviceName(), handlersFor(current))).room;
+      const opened = await connect(deviceName(), handlersFor(current));
       if (current === generation && wanted) {
-        room = opened;
-        await setTrackMuted(opened, microphone).catch((error) =>
-          console.warn("microphone", error),
-        );
+        link = opened;
+        applyActive();
       } else {
-        await disconnect(opened);
+        await disconnect(opened.room);
       }
     } finally {
       if (current === generation) {
@@ -237,16 +305,44 @@ if (app) {
         wanted = true;
         setConnected(true);
         unlockChime();
+        pending = await captureMicrophone();
         await open();
       } else {
         await leave();
       }
     } catch (error) {
       stop();
-      room = undefined;
+      link = undefined;
+      pending?.stop();
+      pending = undefined;
       setState(error instanceof Error ? error.message : String(error));
     } finally {
       button.disabled = false;
+    }
+  });
+  activateButton.addEventListener("click", async () => {
+    const current = link;
+    if (current === undefined) {
+      return;
+    }
+    activateButton.disabled = true;
+    try {
+      pending?.stop();
+      pending = await captureMicrophone();
+      const result = await act(current.room, "voca.claim", {});
+      if (!result.ok) {
+        pending?.stop();
+        pending = undefined;
+        setErrorLine(`ошибка: ${result.error}`);
+      } else if (active === current.room.localParticipant.identity) {
+        applyActive();
+      }
+    } catch (error) {
+      setErrorLine(
+        `ошибка: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      activateButton.disabled = false;
     }
   });
   microphoneButton.addEventListener("click", () => {
