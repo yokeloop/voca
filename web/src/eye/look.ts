@@ -114,7 +114,7 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 30,
     levelGain: 1,
     gaze: 0,
-    jitter: 0.045,
+    jitter: 0.06,
     lookX: 0,
     lookY: 0,
     sweep: 0,

@@ -77,15 +77,19 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       const flicker = scene.glitch ? 0.6 + 0.8 * Math.random() : 1;
       b.globalAlpha = Math.min(
         1,
-        look.halo * k * (1 + 0.15 * Math.sin(tau)) * flicker,
+        look.halo *
+          k *
+          (1 + 0.15 * Math.sin(tau)) *
+          (1 + 0.3 * pulse) *
+          flicker,
       );
-      const scale = 1 + 0.08 * pulse;
+      const scale = 1 + 0.16 * pulse;
       const size = halo.width * scale;
       b.drawImage(halo, cx - size / 2, cy - size / 2, size, size);
 
       b.globalAlpha = Math.min(1, 0.75 + 0.25 * pulse);
       b.strokeStyle = shade(PALETTE.rim, k, look.gray);
-      b.lineWidth = 0.015 * r * (1 + 2 * pulse);
+      b.lineWidth = 0.015 * r * (1 + 3 * pulse);
       b.beginPath();
       b.arc(cx, cy, r, 0, 2 * Math.PI);
       b.stroke();
@@ -150,7 +154,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
         0.4 * Math.sin(2 * Math.PI * 0.3 * t + 2.1);
       const s =
         (1 + 0.06 * look.irisPulse * Math.sin(2 * Math.PI * 2 * scene.t)) *
-        (1 + 0.1 * pulse);
+        (1 + 0.18 * pulse);
       let dx =
         look.gaze * Math.sin((2 * Math.PI * t) / 2.5) +
         look.sweep * Math.sin((2 * Math.PI * t) / 3.5) +
