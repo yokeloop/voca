@@ -26,14 +26,29 @@ export function drawRing(
     ctx.stroke();
   }
   if (ring.micOff) {
+    const x = cx;
+    const y = cy + 1.22 * r;
+    const u = 0.2 * r;
     ctx.save();
-    ctx.globalAlpha = 0.45;
-    ctx.strokeStyle = PALETTE.rim;
-    ctx.lineWidth = 0.015 * r;
-    ctx.lineCap = "butt";
-    ctx.setLineDash([0.04 * r, 0.035 * r]);
+    ctx.globalAlpha = 0.7 + 0.3 * Math.sin((2 * Math.PI * t) / 2);
+    ctx.strokeStyle = PALETTE.iris;
+    ctx.shadowColor = PALETTE.iris;
+    ctx.shadowBlur = 0.05 * r;
+    ctx.lineWidth = 0.016 * r;
     ctx.beginPath();
-    ctx.arc(cx, cy, r, Math.PI / 4, (3 * Math.PI) / 4);
+    ctx.moveTo(x - 0.2 * u, y - 0.3 * u);
+    ctx.arc(x, y - 0.3 * u, 0.2 * u, Math.PI, 0);
+    ctx.lineTo(x + 0.2 * u, y - 0.15 * u);
+    ctx.arc(x, y - 0.15 * u, 0.2 * u, 0, Math.PI);
+    ctx.closePath();
+    ctx.moveTo(x + 0.33 * u, y - 0.15 * u);
+    ctx.arc(x, y - 0.15 * u, 0.33 * u, 0, Math.PI);
+    ctx.moveTo(x, y + 0.18 * u);
+    ctx.lineTo(x, y + 0.38 * u);
+    ctx.moveTo(x - 0.18 * u, y + 0.38 * u);
+    ctx.lineTo(x + 0.18 * u, y + 0.38 * u);
+    ctx.moveTo(x - 0.38 * u, y - 0.5 * u);
+    ctx.lineTo(x + 0.38 * u, y + 0.4 * u);
     ctx.stroke();
     ctx.restore();
   }

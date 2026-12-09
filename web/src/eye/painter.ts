@@ -8,7 +8,6 @@ export interface Scene {
   width: number;
   height: number;
   tilt: number;
-  micOff: boolean;
 }
 
 export interface Painter {
