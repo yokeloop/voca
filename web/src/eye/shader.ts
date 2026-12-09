@@ -1,6 +1,7 @@
 import { DISC, PALETTE } from "./look.ts";
 import type { Painter, Scene } from "./painter.ts";
 
+const BREATH_PERIOD = 20 * Math.PI;
 const LID_SCALE = 1.5;
 const TEETH: [number, number, number, number, number, number][] = [
   [0.0, 0.13, 0.24, 0.12, 0.7, 0.0],
@@ -24,7 +25,11 @@ void main() {
 `;
 
 const FRAGMENT = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 
 uniform vec2 u_res;
 uniform float u_time;
@@ -282,7 +287,7 @@ export function shader(canvas: HTMLCanvasElement): Painter {
       const dt = lastT === null ? 0 : scene.t - lastT;
       lastT = scene.t;
       spinAngle = (spinAngle + look.spin * dt) % (2 * Math.PI);
-      tau += look.breath * dt;
+      tau = (tau + look.breath * dt) % BREATH_PERIOD;
       if (!state) {
         return;
       }
