@@ -1,12 +1,7 @@
-import {
-  type Eye,
-  type EyeState,
-  mountEye,
-  type Ring,
-  type Variant,
-} from "./eye/index.ts";
+import { type Eye, type EyeState, mountEye, type Ring } from "./eye/index.ts";
 import { type Level, level } from "./level.ts";
 
+type Variant = "fairy" | "flat" | "shader";
 type Mode = Variant | "all";
 type Source = "mic" | "synthetic" | "zero";
 
@@ -134,7 +129,7 @@ if (root) {
     }
   };
 
-  const mount = (variant: Variant, label: string): Mounted => {
+  const mount = (label: string): Mounted => {
     const slot = document.createElement("figure");
     slot.className = "slot";
     const cell = document.createElement("div");
@@ -147,7 +142,7 @@ if (root) {
     scene.append(slot);
     const item: Mounted = { eye: null, caption, label, frames: 0 };
     try {
-      item.eye = mountEye(canvas, variant, {
+      item.eye = mountEye(canvas, {
         onFrame: () => {
           item.frames++;
           slot.dataset.frames = String(Number(slot.dataset.frames ?? 0) + 1);
@@ -174,7 +169,7 @@ if (root) {
     scene.classList.toggle("single", mode !== "all");
     const chosen =
       mode === "all" ? VARIANTS : VARIANTS.filter(([name]) => name === mode);
-    mounted = chosen.map(([variant, label]) => mount(variant, label));
+    mounted = chosen.map(([, label]) => mount(label));
     apply();
     feed();
   };
