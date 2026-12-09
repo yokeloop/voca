@@ -82,11 +82,6 @@ class FakeRoom:
         self.handlers[event] = handler
 
 
-class FakeRemote:
-    def __init__(self, identity: str) -> None:
-        self.identity = identity
-
-
 TASKS = [
     Task("call_a", "a", TaskStatus.SUCCEEDED, 2.0, result="готово"),
     Task("call_b", "b", TaskStatus.FAILED, 1.0, error="timeout"),
@@ -117,6 +112,7 @@ def test_message_schema() -> None:
         "instructions_error": None,
         "components": {"stt": "ok", "llm": "ok", "tts": "ok"},
         "mode": "off",
+        "active": None,
     }
     assert json.loads(CardState(INSTRUCTIONS, mode="wait").message())["mode"] == "wait"
 
@@ -147,11 +143,12 @@ def test_publish_to_room() -> None:
         cards = CardState(INSTRUCTIONS)
         cards.bind(room)  # type: ignore[arg-type]
         cards.on_error(error_event(llm_error(False)))
-        room.handlers["participant_connected"](FakeRemote("user-phone"))
+        cards.publish()
         assert cards.sending is not None
         await cards.sending
         cards.set_instructions(INSTRUCTIONS)
         await cards.sending
+        assert "participant_connected" not in room.handlers
         return room.local_participant.sent
 
     sent = asyncio.run(main())
@@ -181,6 +178,31 @@ def test_set_mode_publishes_on_change() -> None:
     assert json.loads(text)["type"] == "state"
     assert json.loads(text)["mode"] == "wait"
     assert cards.mode == "wait"
+
+
+def test_set_active_publishes_on_change() -> None:
+    async def main() -> tuple[CardState, Sent]:
+        room = FakeRoom()
+        cards = CardState(INSTRUCTIONS)
+        cards.bind(room)  # type: ignore[arg-type]
+        cards.set_active("user-a")
+        sending = cards.sending
+        assert sending is not None
+        await sending
+        cards.set_active("user-a")
+        assert cards.sending is sending
+        cards.set_active(None)
+        assert cards.sending is not sending
+        await cards.sending
+        return cards, room.local_participant.sent
+
+    cards, sent = asyncio.run(main())
+    assert len(sent) == 2
+    assert all(topic == "voca.cards" for _, topic, _ in sent)
+    assert json.loads(sent[0][0])["type"] == "state"
+    assert json.loads(sent[0][0])["active"] == "user-a"
+    assert json.loads(sent[1][0])["active"] is None
+    assert cards.active is None
 
 
 def test_task_item_schema() -> None:
@@ -293,7 +315,8 @@ def test_sends_tasks_to_connected_participant(tmp_path: Path) -> None:
             cards = CardState(INSTRUCTIONS)
             cards.bind(room)  # type: ignore[arg-type]
             cards.bind_tasks(repo)
-            room.handlers["participant_connected"](FakeRemote("user-phone"))
+            cards.publish()
+            cards.send_tasks("user-phone")
             assert cards.sending is not None
             await cards.sending
             return room.local_participant.sent
@@ -342,7 +365,7 @@ def test_no_tasks_without_store() -> None:
         room = FakeRoom()
         cards = CardState(INSTRUCTIONS)
         cards.bind(room)  # type: ignore[arg-type]
-        room.handlers["participant_connected"](FakeRemote("user-phone"))
+        cards.publish()
         cards.send_tasks("user-phone")
         assert cards.sending is not None
         await cards.sending
