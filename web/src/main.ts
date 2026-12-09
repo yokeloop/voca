@@ -19,9 +19,8 @@ import {
   setTrackMuted,
   type TaskCard,
 } from "./room";
+import { audioContext, playSignal, unlockSignals } from "./signals.ts";
 import {
-  audioContext,
-  chime,
   clearSubtitle,
   errorLine,
   render,
@@ -40,7 +39,6 @@ import {
   setTaskActions,
   showSubtitle,
   stateLabel,
-  unlockChime,
   upsertSegment,
   upsertTask,
 } from "./ui";
@@ -278,7 +276,7 @@ if (app) {
           const previous = mode;
           mode = state.mode;
           if (previous === "wait" && mode === "talk") {
-            chime();
+            playSignal("listen");
           }
           cardsState = state;
           setCards(state);
@@ -449,7 +447,7 @@ if (app) {
       if (!wanted) {
         wanted = true;
         setConnected(true);
-        unlockChime();
+        unlockSignals();
         pending = await captureMicrophone();
         await open();
       } else {
