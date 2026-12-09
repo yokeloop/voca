@@ -44,8 +44,52 @@
         box-sizing: border-box;
         padding: 8px;
         background: #001963e6;
+        touch-action: pan-y;
       }
       .panel[hidden] {
+        display: none;
+      }
+      .panel button {
+        padding: 4px 5px;
+        font-size: 12px;
+      }
+      .panel ol {
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+      .panel li {
+        margin: 6px 0;
+        padding-bottom: 6px;
+        border-bottom: 1px solid #5879f655;
+      }
+      .panel p {
+        margin: 2px 0;
+      }
+      .task-status {
+        font-size: 12px;
+        opacity: 0.8;
+      }
+      .task-text {
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .task-command {
+        margin: 2px 0;
+        font-size: 12px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      .task-hint {
+        font-size: 12px;
+        opacity: 0.8;
+      }
+      .history-row {
+        font-size: 13px;
+      }
+      .empty[hidden] {
         display: none;
       }
       .state,
@@ -96,6 +140,17 @@
         overflow: hidden;
         padding: 4px 5px;
         font-size: 12px;
+      }
+      .badge {
+        margin-left: 4px;
+        padding: 0 5px;
+        border-radius: 8px;
+        background: #97b4dc;
+        color: #001963;
+        font-size: 11px;
+      }
+      .badge[hidden] {
+        display: none;
       }
       .meter {
         position: absolute;
