@@ -144,11 +144,11 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
 
       const t = scene.t;
       const nx =
-        0.6 * Math.sin(2 * Math.PI * 0.31 * t) +
-        0.4 * Math.sin(2 * Math.PI * 0.73 * t + 1.3);
+        0.6 * Math.sin(2 * Math.PI * 0.16 * t) +
+        0.4 * Math.sin(2 * Math.PI * 0.35 * t + 1.3);
       const ny =
-        0.6 * Math.sin(2 * Math.PI * 0.27 * t + 0.7) +
-        0.4 * Math.sin(2 * Math.PI * 0.61 * t + 2.1);
+        0.6 * Math.sin(2 * Math.PI * 0.14 * t + 0.7) +
+        0.4 * Math.sin(2 * Math.PI * 0.3 * t + 2.1);
       const s =
         (1 + 0.06 * look.irisPulse * Math.sin(2 * Math.PI * 2 * scene.t)) *
         (1 + 0.1 * pulse);
