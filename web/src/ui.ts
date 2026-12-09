@@ -21,8 +21,10 @@ const AGENT_LABELS: Record<string, string> = {
 };
 
 let button: HTMLButtonElement;
+let activateButton: HTMLButtonElement;
 let microphoneButton: HTMLButtonElement;
 let status: HTMLParagraphElement;
+let modes: HTMLDivElement;
 let components: HTMLParagraphElement;
 let errors: HTMLParagraphElement;
 let tasks: HTMLOListElement;
@@ -70,16 +72,20 @@ function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
 
 export function render(app: HTMLElement): {
   connect: HTMLButtonElement;
+  activate: HTMLButtonElement;
   microphone: HTMLButtonElement;
 } {
   const title = document.createElement("h1");
   title.textContent = "VOCA";
   button = document.createElement("button");
   button.type = "button";
+  activateButton = document.createElement("button");
+  activateButton.type = "button";
+  activateButton.textContent = "Активировать";
   microphoneButton = document.createElement("button");
   microphoneButton.type = "button";
   status = document.createElement("p");
-  const modes = document.createElement("div");
+  modes = document.createElement("div");
   waitButton = modeButton("Ждать обращения", "wait");
   allButton = modeButton("Слушать всё", "off");
   modes.append(waitButton, allButton);
@@ -90,6 +96,7 @@ export function render(app: HTMLElement): {
   app.replaceChildren(
     title,
     button,
+    activateButton,
     microphoneButton,
     status,
     modes,
@@ -102,7 +109,26 @@ export function render(app: HTMLElement): {
   setMicrophoneLabel(true);
   setCards(undefined);
   setMode(undefined);
-  return { connect: button, microphone: microphoneButton };
+  setActive(undefined);
+  return {
+    connect: button,
+    activate: activateButton,
+    microphone: microphoneButton,
+  };
+}
+
+export function setActive(active: boolean | undefined): void {
+  const inactive = active === false;
+  for (const element of [
+    modes,
+    microphoneButton,
+    components,
+    tasks,
+    transcript,
+  ]) {
+    element.hidden = inactive;
+  }
+  activateButton.hidden = !inactive;
 }
 
 export function setConnected(connected: boolean): void {
@@ -158,12 +184,16 @@ export function stateLabel(
   connection: ConnectionState,
   agent: string | undefined,
   mode: Mode | undefined,
+  active: boolean | undefined,
 ): string {
   if (connection === ConnectionState.Disconnected) {
     return "отключено";
   }
   if (connection !== ConnectionState.Connected) {
     return "подключение…";
+  }
+  if (active === false) {
+    return "отключено";
   }
   if (mode === "wait") {
     return "Жду обращения";

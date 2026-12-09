@@ -2,6 +2,7 @@ import {
   type ConnectionState,
   createLocalAudioTrack,
   type DisconnectReason,
+  type LocalAudioTrack,
   type Participant,
   Room,
   RoomEvent,
@@ -56,6 +57,7 @@ export interface CardsState {
     tts: "ok" | "down";
   };
   mode: Mode;
+  active: string | null;
 }
 
 export interface HistoryItem {
@@ -134,6 +136,12 @@ export function deviceName(): string {
   return device;
 }
 
+function isAgent(participant: Participant): boolean {
+  return (
+    participant.isAgent || participant.attributes[AGENT_STATE] !== undefined
+  );
+}
+
 function reportAgent(
   participant: Participant,
   handlers: Handlers,
@@ -160,11 +168,24 @@ async function requestToken(
   return (await response.json()) as { token: string; url: string };
 }
 
+export async function captureMicrophone(): Promise<LocalAudioTrack> {
+  return createLocalAudioTrack({
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  });
+}
+
+export interface Link {
+  room: Room;
+  publishMicrophone(track: LocalAudioTrack, enabled: boolean): Promise<void>;
+  unpublishMicrophone(): Promise<void>;
+}
+
 export async function connect(
   device: string,
   handlers: Handlers,
-  microphone: boolean,
-): Promise<Room> {
+): Promise<Link> {
   let timing: ClientTiming | null = null;
   const measure = (action: (t: ClientTiming) => void): void => {
     const current = timing;
@@ -211,7 +232,8 @@ export async function connect(
     async (reader, { identity }) => {
       const attributes = reader.info.attributes ?? {};
       const segment = attributes["lk.segment_id"] ?? reader.info.id;
-      const who = identity === room.localParticipant.identity ? "вы" : "агент";
+      const sender = room.remoteParticipants.get(identity);
+      const who = sender !== undefined && isAgent(sender) ? "агент" : "вы";
       const final = attributes["lk.transcription_final"] === "true";
       let text = "";
       for await (const chunk of reader) {
@@ -257,10 +279,15 @@ export async function connect(
     return answer(handlers.microphone(false));
   });
   room.registerRpcMethod("voca.leave", async () => answer(handlers.leave()));
-  room.on(RoomEvent.TrackSubscribed, (track) => {
-    if (track.kind === Track.Kind.Audio) {
+  room.on(RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+    if (track.kind === Track.Kind.Audio && isAgent(participant)) {
       document.body.append(track.attach());
       measure((t) => t.addAgent(track.mediaStreamTrack));
+    }
+  });
+  room.on(RoomEvent.TrackUnsubscribed, (track) => {
+    for (const element of track.detach()) {
+      element.remove();
     }
   });
   room.on(RoomEvent.ParticipantAttributesChanged, (_changed, participant) => {
@@ -286,22 +313,29 @@ export async function connect(
     for (const participant of room.remoteParticipants.values()) {
       reportAgent(participant, handlers, onState);
     }
-    const track = await createLocalAudioTrack({
-      echoCancellation: true,
-      noiseSuppression: true,
-      autoGainControl: true,
-    });
-    if (!microphone) {
-      await track.mute();
-    }
-    await room.localParticipant.publishTrack(track);
-    measure((t) => t.start(track.mediaStreamTrack));
   } catch (error) {
     measure((t) => t.stop());
     await room.disconnect();
     throw error;
   }
-  return room;
+  return {
+    room,
+    async publishMicrophone(track, enabled) {
+      if (!enabled) {
+        await track.mute();
+      }
+      await room.localParticipant.publishTrack(track);
+      measure((t) => t.start(track.mediaStreamTrack));
+    },
+    async unpublishMicrophone() {
+      const track = room.localParticipant.getTrackPublication(
+        Track.Source.Microphone,
+      )?.track;
+      if (track !== undefined) {
+        await room.localParticipant.unpublishTrack(track, true);
+      }
+    },
+  };
 }
 
 export async function disconnect(room: Room): Promise<void> {
@@ -332,12 +366,14 @@ export interface ActionResult {
 
 export async function act(
   room: Room,
-  method: "voca.approve" | "voca.cancel_task" | "voca.activation",
+  method:
+    | "voca.approve"
+    | "voca.cancel_task"
+    | "voca.activation"
+    | "voca.claim",
   payload: Record<string, string>,
 ): Promise<ActionResult> {
-  const agent = [...room.remoteParticipants.values()].find(
-    (participant) => participant.attributes[AGENT_STATE] !== undefined,
-  );
+  const agent = [...room.remoteParticipants.values()].find(isAgent);
   if (agent === undefined) {
     return { ok: false, error: "агент не в комнате" };
   }

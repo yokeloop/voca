@@ -4,7 +4,6 @@ import os
 import sqlite3
 import sys
 import time
-from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 
 from livekit import rtc
@@ -25,6 +24,7 @@ from livekit.agents.voice import (
 )
 from livekit.plugins import silero
 
+from voca.app.active import ActiveDevice
 from voca.app.dispatch import AGENT_NAME, on_registered
 from voca.app.wiring import (
     build_session,
@@ -36,7 +36,7 @@ from voca.app.wiring import (
     make_summarizer,
     make_tools,
 )
-from voca.clientio.actions import bind_actions, bind_activation
+from voca.clientio.actions import bind_actions, bind_activation, bind_claim
 from voca.clientio.browser import BrowserRpc
 from voca.clientio.cards import CardState
 from voca.clientio.history import HistoryChannel, send_on_wait
@@ -53,32 +53,6 @@ from voca.session.model import ArchiveRow
 from voca.session.store import SessionRecorder, SessionStore, StoreError
 from voca.telemetry.jsonl import JsonlLog, TurnTracker
 from voca.tools.turn import Turns
-
-
-def relink(
-    io: room_io.RoomIO,
-    participants: Mapping[str, rtc.RemoteParticipant],
-    *,
-    joined: str | None = None,
-    leaving: str | None = None,
-) -> str | None:
-    linked = io.linked_participant
-    if (
-        linked is not None
-        and linked.identity != leaving
-        and linked.identity in participants
-    ):
-        return None
-    users = [
-        identity
-        for identity in participants
-        if identity.startswith("user-") and identity != leaving
-    ]
-    if not users:
-        return None
-    chosen = joined if joined in users else users[-1]
-    io.set_participant(chosen)
-    return chosen
 
 
 def prewarm(proc: JobProcess) -> None:
@@ -191,11 +165,22 @@ async def entrypoint(ctx: JobContext) -> None:
         idle_s=settings.activation.idle_s,
         end_threshold=settings.activation.end_threshold,
     )
+    active = ActiveDevice(
+        ctx.room,
+        lambda identity: session.room_io.set_participant(identity),
+        cards,
+        history,
+        agent.set_present,
+        log,
+    )
+    active.deny_all()
     turns.voice = agent.say_filler
-    bind_activation(ctx.room, agent.activation_from_page)
+    bind_activation(ctx.room, agent.activation_from_page, active.is_active)
     if delegation is not None:
         delegation.on_change = agent.on_task_change
-        bind_actions(ctx.room, agent.approve_from_page, agent.cancel_from_page)
+        bind_actions(
+            ctx.room, agent.approve_from_page, agent.cancel_from_page, active.is_active
+        )
     recorder = SessionRecorder(store, current.id)
     keeper = MemoryKeeper(
         store=store, log=log, config=settings.memory, model=memory_model
@@ -307,43 +292,23 @@ async def entrypoint(ctx: JobContext) -> None:
         room_options=room_io.RoomOptions(close_on_disconnect=False),
         record=False,
     )
-
-    def users_present(leaving: str | None = None) -> bool:
-        return any(
-            identity.startswith("user-") and identity != leaving
-            for identity in ctx.room.remote_participants
-        )
+    bind_claim(ctx.room, active.claim)
 
     def on_participant(participant: rtc.RemoteParticipant) -> None:
         if participant.identity.startswith("user-"):
-            log.device = participant.identity.removeprefix("user-")
-            relink(
-                session.room_io,
-                ctx.room.remote_participants,
-                joined=participant.identity,
-            )
-            agent.set_present(True)
+            active.joined(participant.identity)
             agent.check_due()
             keeper.check()
 
     def on_left(participant: rtc.RemoteParticipant) -> None:
-        if not participant.identity.startswith("user-"):
-            return
-        relink(
-            session.room_io,
-            ctx.room.remote_participants,
-            leaving=participant.identity,
-        )
-        if not users_present(participant.identity):
-            agent.set_present(False)
+        active.left(participant.identity)
 
     ctx.room.on("participant_connected", on_participant)
     ctx.room.on("participant_disconnected", on_left)
     participant = await send_on_wait(ctx, history)
-    log.device = participant.identity.removeprefix("user-")
+    active.start(participant.identity)
     cards.publish()
     cards.send_tasks(participant.identity)
-    agent.set_present(users_present())
     agent.start_delivery(session, history.sent)
     await agent.enqueue_undelivered()
     agent.start_recover()

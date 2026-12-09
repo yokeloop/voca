@@ -482,13 +482,31 @@ classes come from `livekit-api` in the `agent/` environment.
   `voca.cards`: `{"type": "state", "instructions_sha256",
   "instructions_source": "fresh"|"last_valid", "instructions_error":
   string|null, "components": {"stt", "llm", "tts": "ok"|"down"}, "mode":
-  "off"|"wait"|"talk"}`. `mode` is the wait mode of the agent (README 1.1
+  "off"|"wait"|"talk", "active": "user-<device>"|null}`. `mode` is the wait mode of the agent (README 1.1
   «Wait mode»): `[activation].enabled` at job start, then the voice (the
   name), the idle timeout, an `end` answer of the decision model or a stop
   phrase, a Hermes announcement or the page's buttons; the message goes out on
   every change of `mode`.
 - The message goes out at the start of the session, when a participant
   connects and on every change.
+- `active` is the active device: the one `user-*` participant the agent
+  listens to and speaks through, or `null`. A `user-*` participant that
+  connects while `active` is `null` becomes active («auto if empty»).
+  `voca.claim` with `{}` makes the caller (`caller_identity`, a `user-*` in the
+  room) active and answers `{"ok": true}`; any other caller or payload gives
+  «неверный запрос». When the active participant leaves while others stay,
+  `active` is `null` until a `voca.claim` or a new connect; a short
+  reconnect keeps it. RoomIO is linked to the active participant, and by the
+  track subscription permissions only it receives the agent's audio.
+  `voca.approve`, `voca.cancel_task` and `voca.activation` from a participant
+  that is not active give `{"ok": false, "error": "устройство не активно"}`.
+  `state` and `tasks` go to a connecting participant from the active-device
+  logic; on `voca.claim` the agent sends `tasks` and `history` to the new
+  active participant again. Hermes events are delivered only while there is
+  an active device. A connected page that is not the active device shows
+  «отключено» and «Активировать», hides the mode buttons, the microphone
+  button, the components line, the tasks and the transcript, does not publish
+  the microphone and plays only the agent's audio.
 - A component is `down` after an unrecoverable error and `ok` after the first
   metric of that stage.
 - `instructions_error` is an addition to `derive:eb1id854:§5`;
@@ -547,7 +565,7 @@ classes come from `livekit-api` in the `agent/` environment.
   The switch always acts, also while the approval stream is open or Hermes
   waits for an answer or an approval: while waiting, a spoken answer to an
   open request needs the name; the card buttons keep working.
-- The agent calls RPC methods of the linked `user-*` participant:
+- The agent calls RPC methods of the active `user-*` participant:
   `voca.microphone` only with `{"enabled": false}` (any other payload gives
   «неверный запрос») and `voca.leave` with `{}`. The answer is `{"ok": true}`
   or `{"ok": false, "error"}`, response timeout 5 s. On `voca.leave` the page
