@@ -18,6 +18,9 @@ export interface Eye {
   stop(): void;
 }
 
+const SETTLE_MS = 1500;
+const SETTLE_FPS = 30;
+
 const DARK: ReadonlySet<EyeState> = new Set(["asleep", "inactive", "offline"]);
 
 export function mountEye(
@@ -41,6 +44,7 @@ export function mountEye(
   let width = 0;
   let height = 0;
   let last: number | null = null;
+  let settleUntil = 0;
   const start = performance.now();
 
   const target = (): Look => (calm ? reduced(LOOKS[state]) : LOOKS[state]);
@@ -72,6 +76,7 @@ export function mountEye(
       drawRing(ringCtx, ring, t, width, height);
     }
     options?.onFrame?.();
+    loop.setFps(now < settleUntil ? SETTLE_FPS : current.fps);
   });
   loop.setFps(current.fps);
 
@@ -97,6 +102,9 @@ export function mountEye(
 
   return {
     set(next, marks) {
+      if (next !== state) {
+        settleUntil = performance.now() + SETTLE_MS;
+      }
       if (!calm && next !== state) {
         if (DARK.has(state) && !DARK.has(next)) {
           glitchFrames = Math.max(glitchFrames, 2);
@@ -104,7 +112,7 @@ export function mountEye(
       }
       state = next;
       ring = { ...marks };
-      loop.setFps(target().fps);
+      loop.setFps(performance.now() < settleUntil ? SETTLE_FPS : target().fps);
     },
     level(next) {
       read = next;
