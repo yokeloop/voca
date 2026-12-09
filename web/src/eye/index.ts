@@ -108,6 +108,9 @@ export function mountEye(
           height,
         );
       }
+    } else {
+      captionShown = false;
+      captionAlpha = 0;
     }
     if (!captionShown && captionAlpha <= 0.01) {
       captionText = "";
