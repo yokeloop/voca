@@ -121,7 +121,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       }
 
       const bowl = 0.65 * r;
-      const open = look.lid;
+      const open = look.lid + look.lidBreath * Math.sin(tau);
       b.fillStyle = shade(PALETTE.disc, k, look.gray);
       b.beginPath();
       b.arc(cx, cy, bowl, 0, 2 * Math.PI);

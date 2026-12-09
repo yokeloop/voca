@@ -75,7 +75,9 @@ export function mountEye(
     }
     painter.draw({
       t,
-      look: manual ? { ...current, lid: 1 - manual.close } : current,
+      look: manual
+        ? { ...current, lid: 1 - manual.close, lidBreath: 0 }
+        : current,
       level,
       glitch,
       width,

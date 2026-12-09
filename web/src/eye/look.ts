@@ -38,6 +38,7 @@ export interface Look {
   spin: number;
   breath: number;
   lid: number;
+  lidBreath: number;
   irisPulse: number;
   gray: number;
   glitch: number;
@@ -53,6 +54,7 @@ export const LOOKS: Record<EyeState, Look> = {
     spin: Math.PI / 6,
     breath: 1,
     lid: 1,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 0,
     glitch: 0.1,
@@ -66,6 +68,7 @@ export const LOOKS: Record<EyeState, Look> = {
     spin: Math.PI / 4,
     breath: 1.3,
     lid: 1,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 0,
     glitch: 0.1,
@@ -79,6 +82,7 @@ export const LOOKS: Record<EyeState, Look> = {
     spin: (2 * Math.PI) / 3,
     breath: 1.5,
     lid: 1,
+    lidBreath: 0,
     irisPulse: 1,
     gray: 0,
     glitch: 0.1,
@@ -92,6 +96,7 @@ export const LOOKS: Record<EyeState, Look> = {
     spin: Math.PI / 5,
     breath: 1,
     lid: 1,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 0,
     glitch: 0.1,
@@ -103,8 +108,9 @@ export const LOOKS: Record<EyeState, Look> = {
     brightness: 0.5,
     halo: 0.5,
     spin: Math.PI / 48,
-    breath: Math.PI / 2,
-    lid: 0.08,
+    breath: Math.PI / 3.25,
+    lid: 0.09,
+    lidBreath: 0.05,
     irisPulse: 0,
     gray: 0,
     glitch: 0,
@@ -118,6 +124,7 @@ export const LOOKS: Record<EyeState, Look> = {
     spin: 0,
     breath: 0,
     lid: 0,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 1,
     glitch: 0,
@@ -131,6 +138,7 @@ export const LOOKS: Record<EyeState, Look> = {
     spin: Math.PI / 24,
     breath: 0.3,
     lid: 1,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 0,
     glitch: 1,
@@ -151,6 +159,7 @@ export function blend(from: Look, to: Look, k: number): Look {
     spin: mix(from.spin, to.spin, k),
     breath: mix(from.breath, to.breath, k),
     lid: mix(from.lid, to.lid, k),
+    lidBreath: mix(from.lidBreath, to.lidBreath, k),
     irisPulse: mix(from.irisPulse, to.irisPulse, k),
     gray: mix(from.gray, to.gray, k),
     glitch: mix(from.glitch, to.glitch, k),
@@ -165,6 +174,7 @@ export function reduced(look: Look): Look {
     ...look,
     spin: look.spin * 0.25,
     breath: look.breath * 0.25,
+    lidBreath: look.lidBreath * 0.25,
     irisPulse: 0,
     glitch: 0,
     gaze: look.gaze * 0.25,
