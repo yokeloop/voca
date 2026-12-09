@@ -35,6 +35,7 @@ import {
   setMicrophoneLevel,
   setMode,
   setModeAction,
+  setPendingCount,
   setState,
   setTaskActions,
   showSubtitle,
@@ -147,7 +148,11 @@ if (app) {
   };
   const update = () => {
     const state = eyeState();
-    eye.set(state, ringMarks());
+    const marks = ringMarks();
+    eye.set(state, marks);
+    setPendingCount(
+      state === "offline" || state === "inactive" ? 0 : marks.pending,
+    );
     setState(stateLabel(state));
   };
   const stopLevels = () => {

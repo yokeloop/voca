@@ -40,6 +40,7 @@ let historyButton: HTMLButtonElement;
 let tasks: HTMLOListElement;
 let transcript: HTMLOListElement;
 let empty: HTMLParagraphElement;
+let badge: HTMLSpanElement;
 const rows = new Map<string, HTMLLIElement>();
 const taskRows = new Map<string, HTMLLIElement>();
 let onTaskAction: ((action: TaskAction) => Promise<ActionResult>) | undefined;
@@ -113,6 +114,10 @@ export function render(app: HTMLElement): {
   waitButton = modeButton("Ждать обращения", "wait");
   allButton = modeButton("Слушать всё", "off");
   tasksButton = plainButton("Запросы");
+  badge = document.createElement("span");
+  badge.className = "badge";
+  badge.hidden = true;
+  tasksButton.append(badge);
   tasksButton.addEventListener("click", () => openPanel("tasks"));
   historyButton = plainButton("История");
   historyButton.addEventListener("click", () => openPanel("history"));
@@ -221,6 +226,11 @@ export function showSubtitle(text: string): void {
 export function clearSubtitle(): void {
   subtitle.textContent = "";
   subtitles.style.visibility = "hidden";
+}
+
+export function setPendingCount(count: number): void {
+  badge.textContent = String(count);
+  badge.hidden = count === 0;
 }
 
 export function setState(text: string): void {
