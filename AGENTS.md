@@ -503,7 +503,10 @@ classes come from `livekit-api` in the `agent/` environment.
   `state` and `tasks` go to a connecting participant from the active-device
   logic; on `voca.claim` the agent sends `tasks` and `history` to the new
   active participant again. Hermes events are delivered only while there is
-  an active device.
+  an active device. A connected page that is not the active device shows
+  «отключено» and «Активировать», hides the mode buttons, the microphone
+  button, the components line, the tasks and the transcript, does not publish
+  the microphone and plays only the agent's audio.
 - A component is `down` after an unrecoverable error and `ok` after the first
   metric of that stage.
 - `instructions_error` is an addition to `derive:eb1id854:§5`;
