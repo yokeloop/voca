@@ -104,6 +104,8 @@ if (app) {
   let cardsState: CardsState | undefined;
   let endWait: "none" | "window" | "speech" = "none";
   let endTimer: ReturnType<typeof setTimeout> | undefined;
+  let wasMine = false;
+  let lostPlayed = false;
   let micChain: Promise<void> = Promise.resolve();
   let asleep = false;
   const cards = new Map<string, TaskCard>();
@@ -182,6 +184,17 @@ if (app) {
   };
   const update = () => {
     const state = eyeState();
+    if (state !== "offline") {
+      wasMine = isMine();
+      lostPlayed = false;
+    } else if (
+      wasMine &&
+      !lostPlayed &&
+      connection !== ConnectionState.SignalReconnecting
+    ) {
+      lostPlayed = true;
+      playSignal("error");
+    }
     const marks = ringMarks();
     eye.set(state, marks);
     setPendingCount(
@@ -425,6 +438,12 @@ if (app) {
           clearTimeout(captionTimer);
           eye.caption(null);
         }
+        if (
+          state === ConnectionState.Reconnecting ||
+          state === ConnectionState.Disconnected
+        ) {
+          cancelEnd();
+        }
         setConnected(wanted);
         update();
       },
@@ -491,6 +510,7 @@ if (app) {
     cardsState = undefined;
     setCards(undefined);
     stopLevels();
+    cancelEnd();
     clearTimeout(subtitleTimer);
     clearSubtitle();
     clearTimeout(captionTimer);
