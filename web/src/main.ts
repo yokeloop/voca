@@ -18,6 +18,7 @@ import {
   type Mode,
   setTrackMuted,
   type TaskCard,
+  type TaskStatus,
 } from "./room";
 import { audioContext, playSignal, unlockSignals } from "./signals.ts";
 import {
@@ -46,6 +47,12 @@ import {
 const DELAYS = [1000, 2000, 4000, 8000, 15000];
 const LEAVE_DELAY_MS = 250;
 const END_WINDOW_MS = 2000;
+const EVENT_STATUSES = new Set<TaskStatus>([
+  "waiting_approval",
+  "waiting_answer",
+  "succeeded",
+  "failed",
+]);
 const COMPONENTS = ["stt", "llm", "tts"] as const;
 const FINAL_REASONS = new Set<DisconnectReason>([
   DisconnectReason.DUPLICATE_IDENTITY,
@@ -346,8 +353,16 @@ if (app) {
       },
       task(card) {
         if (live()) {
+          const before = cards.get(card.tool_call_id)?.status;
           cards.set(card.tool_call_id, card);
           upsertTask(card);
+          if (
+            isMine() &&
+            before !== card.status &&
+            EVENT_STATUSES.has(card.status)
+          ) {
+            playSignal("event");
+          }
           update();
         }
       },
