@@ -16,19 +16,15 @@ export interface Ring {
 export const DISC = 0.36;
 
 export const PALETTE = {
-  background: "#122861",
-  halo: "#5879f6",
-  rim: "#8691c3",
-  disc: "#283ceb",
-  shell: "#0d1970",
-  sclera: "#e6ddeb",
-  iris: "#abbcf6",
-  pupil: "#3149a6",
+  halo: "#156abe",
+  rim: "#2179c7",
+  disc: "#003279",
+  shell: "#002968",
+  sclera: "#ebe0dc",
+  iris: "#97b4dc",
+  pupil: "#003c87",
   glint: "#ecebf0",
   hermes: "#abbcf6",
-  pending: "#ffb547",
-  micOff: "#ff4d5e",
-  scleraGray: "#7d7a85",
 };
 
 export interface Look {
@@ -37,11 +33,17 @@ export interface Look {
   spin: number;
   breath: number;
   lid: number;
+  lidBreath: number;
   irisPulse: number;
   gray: number;
   glitch: number;
   fps: number;
   levelGain: number;
+  gaze: number;
+  jitter: number;
+  lookX: number;
+  lookY: number;
+  sweep: number;
 }
 
 export const LOOKS: Record<EyeState, Look> = {
@@ -50,84 +52,126 @@ export const LOOKS: Record<EyeState, Look> = {
     halo: 1,
     spin: Math.PI / 6,
     breath: 1,
-    lid: 0.33,
+    lid: 1,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 0,
     glitch: 0.1,
     fps: 30,
     levelGain: 0,
+    gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
+    sweep: 0,
   },
   listening: {
     brightness: 1,
     halo: 1.3,
     spin: Math.PI / 4,
     breath: 1.3,
-    lid: 0.4,
+    lid: 1,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 0,
     glitch: 0.1,
     fps: 30,
     levelGain: 0,
+    gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
+    sweep: 0,
   },
   thinking: {
     brightness: 1,
     halo: 1.1,
     spin: (2 * Math.PI) / 3,
     breath: 1.5,
-    lid: 0.33,
+    lid: 1,
+    lidBreath: 0,
     irisPulse: 1,
     gray: 0,
     glitch: 0.1,
     fps: 30,
     levelGain: 0,
+    gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: -0.06,
+    sweep: 0.07,
   },
   speaking: {
     brightness: 1,
     halo: 1.1,
     spin: Math.PI / 5,
     breath: 1,
-    lid: 0.33,
+    lid: 1,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 0,
     glitch: 0.1,
     fps: 30,
     levelGain: 1,
+    gaze: 0,
+    jitter: 0.045,
+    lookX: 0,
+    lookY: 0,
+    sweep: 0,
   },
   asleep: {
-    brightness: 0.25,
-    halo: 0.15,
-    spin: Math.PI / 24,
-    breath: 0.3,
-    lid: 0.06,
+    brightness: 0.5,
+    halo: 0.5,
+    spin: Math.PI / 48,
+    breath: Math.PI / 3.25,
+    lid: 0.09,
+    lidBreath: 0.05,
     irisPulse: 0,
-    gray: 0.3,
+    gray: 0,
     glitch: 0,
-    fps: 10,
+    fps: 20,
     levelGain: 0,
+    gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
+    sweep: 0,
   },
   inactive: {
-    brightness: 0.25,
-    halo: 0.05,
-    spin: 0.02,
-    breath: 0.05,
-    lid: 0.2,
+    brightness: 0.5,
+    halo: 0,
+    spin: 0,
+    breath: 0,
+    lid: 0,
+    lidBreath: 0,
     irisPulse: 0,
     gray: 1,
     glitch: 0,
-    fps: 10,
+    fps: 5,
     levelGain: 0,
+    gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
+    sweep: 0,
   },
   offline: {
-    brightness: 0.3,
-    halo: 0.2,
+    brightness: 0.6,
+    halo: 1,
     spin: Math.PI / 24,
     breath: 0.3,
-    lid: 0.25,
+    lid: 1,
+    lidBreath: 0,
     irisPulse: 0,
-    gray: 0.5,
-    glitch: 0.5,
-    fps: 10,
+    gray: 0,
+    glitch: 1,
+    fps: 30,
     levelGain: 0,
+    gaze: 0.08,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
+    sweep: 0,
   },
 };
 
@@ -142,11 +186,17 @@ export function blend(from: Look, to: Look, k: number): Look {
     spin: mix(from.spin, to.spin, k),
     breath: mix(from.breath, to.breath, k),
     lid: mix(from.lid, to.lid, k),
+    lidBreath: mix(from.lidBreath, to.lidBreath, k),
     irisPulse: mix(from.irisPulse, to.irisPulse, k),
     gray: mix(from.gray, to.gray, k),
     glitch: mix(from.glitch, to.glitch, k),
     fps: to.fps,
     levelGain: mix(from.levelGain, to.levelGain, k),
+    gaze: mix(from.gaze, to.gaze, k),
+    jitter: mix(from.jitter, to.jitter, k),
+    lookX: mix(from.lookX, to.lookX, k),
+    lookY: mix(from.lookY, to.lookY, k),
+    sweep: mix(from.sweep, to.sweep, k),
   };
 }
 
@@ -155,8 +205,12 @@ export function reduced(look: Look): Look {
     ...look,
     spin: look.spin * 0.25,
     breath: look.breath * 0.25,
+    lidBreath: look.lidBreath * 0.25,
     irisPulse: 0,
     glitch: 0,
+    gaze: look.gaze * 0.25,
+    jitter: look.jitter * 0.25,
+    sweep: look.sweep * 0.25,
   };
 }
 
@@ -165,16 +219,11 @@ function channels(hex: string): [number, number, number] {
   return [(value >> 16) & 255, (value >> 8) & 255, value & 255];
 }
 
-export function shade(
-  hex: string,
-  k: number,
-  gray = 0,
-  grayHex = PALETTE.scleraGray,
-): string {
+export function shade(hex: string, k: number, gray = 0): string {
   const color = channels(hex);
-  const base = channels(grayHex);
-  const [r, g, b] = color.map((c, i) =>
-    Math.round(Math.min(255, Math.max(0, mix(c, base[i], gray) * k))),
+  const luma = 0.299 * color[0] + 0.587 * color[1] + 0.114 * color[2];
+  const [r, g, b] = color.map((c) =>
+    Math.round(Math.min(255, Math.max(0, mix(c, luma, gray) * k))),
   );
   return `rgb(${r}, ${g}, ${b})`;
 }

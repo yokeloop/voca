@@ -36,7 +36,10 @@ async function errorText(response: Response): Promise<string> {
   return `ошибка ${response.status}`;
 }
 
-export function mountModels(parent: HTMLElement): void {
+export function mountModels(
+  parent: HTMLElement,
+  onAsleep: (asleep: boolean) => void,
+): void {
   const section = document.createElement("section");
   const title = document.createElement("h2");
   title.textContent = "Модели";
@@ -86,11 +89,13 @@ export function mountModels(parent: HTMLElement): void {
       }
       const body = (await response.json()) as { models: ModelView[] };
       models = body.models;
+      onAsleep(models.find((model) => model.name === "llm")?.loaded === false);
       if (error.textContent === "состояние моделей недоступно") {
         error.textContent = "";
       }
       draw();
     } catch {
+      onAsleep(false);
       error.textContent = "состояние моделей недоступно";
     }
   };

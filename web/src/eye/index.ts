@@ -1,5 +1,4 @@
 import { fairy } from "./fairy.ts";
-import { flat } from "./flat.ts";
 import { frameLoop } from "./frames.ts";
 import {
   blend,
@@ -9,50 +8,32 @@ import {
   type Ring,
   reduced,
 } from "./look.ts";
-import type { Painter } from "./painter.ts";
 import { drawRing } from "./ring.ts";
-import { shader } from "./shader.ts";
 
 export type { EyeState, Ring } from "./look.ts";
 
-export type Variant = "fairy" | "flat" | "shader";
-
 export interface Eye {
   set(state: EyeState, ring: Ring): void;
-  level(read: () => number): void;
+  level(read: (() => number) | null): void;
+  tuneLid(lid: { close: number; tilt: number } | null): void;
   stop(): void;
 }
+
+const SETTLE_MS = 1500;
+const SETTLE_FPS = 30;
 
 const DARK: ReadonlySet<EyeState> = new Set(["asleep", "inactive", "offline"]);
 
 export function mountEye(
   canvas: HTMLCanvasElement,
-  variant: Variant,
   options?: { onFrame?: () => void },
 ): Eye {
-  let painter: Painter;
-  let ringCtx: CanvasRenderingContext2D;
-  let layer: HTMLCanvasElement | null = null;
-  if (variant === "shader") {
-    painter = shader(canvas);
-    layer = document.createElement("canvas");
-    layer.style.cssText =
-      "position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none";
-    const c = layer.getContext("2d");
-    if (!c) {
-      painter.dispose();
-      throw new Error("Canvas 2D недоступен");
-    }
-    canvas.after(layer);
-    ringCtx = c;
-  } else {
-    const c = canvas.getContext("2d");
-    if (!c) {
-      throw new Error("Canvas 2D недоступен");
-    }
-    painter = variant === "fairy" ? fairy(c) : flat(c);
-    ringCtx = c;
+  const c = canvas.getContext("2d");
+  if (!c) {
+    throw new Error("Canvas 2D недоступен");
   }
+  const painter = fairy(c);
+  const ringCtx = c;
 
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   let calm = motion.matches;
@@ -64,6 +45,8 @@ export function mountEye(
   let width = 0;
   let height = 0;
   let last: number | null = null;
+  let settleUntil = 0;
+  let manual: { close: number; tilt: number } | null = null;
   const start = performance.now();
 
   const target = (): Look => (calm ? reduced(LOOKS[state]) : LOOKS[state]);
@@ -90,12 +73,22 @@ export function mountEye(
     if (glitchFrames > 0) {
       glitchFrames--;
     }
-    painter.draw({ t, look: current, level, glitch, width, height });
-    if (layer) {
-      ringCtx.clearRect(0, 0, width, height);
+    painter.draw({
+      t,
+      look: manual
+        ? { ...current, lid: 1 - manual.close, lidBreath: 0 }
+        : current,
+      level,
+      glitch,
+      width,
+      height,
+      tilt: manual ? (manual.tilt * Math.PI) / 180 : 0,
+    });
+    if (state !== "offline" && state !== "inactive") {
+      drawRing(ringCtx, ring, t, width, height);
     }
-    drawRing(ringCtx, ring, t, width, height);
     options?.onFrame?.();
+    loop.setFps(now < settleUntil ? SETTLE_FPS : current.fps);
   });
   loop.setFps(current.fps);
 
@@ -115,37 +108,35 @@ export function mountEye(
     height = h;
     canvas.width = w;
     canvas.height = h;
-    if (layer) {
-      layer.width = w;
-      layer.height = h;
-    }
     painter.resize(w, h);
   });
   observer.observe(canvas);
 
   return {
     set(next, marks) {
+      if (next !== state) {
+        settleUntil = performance.now() + SETTLE_MS;
+      }
       if (!calm && next !== state) {
         if (DARK.has(state) && !DARK.has(next)) {
-          glitchFrames = Math.max(glitchFrames, 2);
-        }
-        if (variant === "shader") {
           glitchFrames = Math.max(glitchFrames, 2);
         }
       }
       state = next;
       ring = { ...marks };
-      loop.setFps(target().fps);
+      loop.setFps(performance.now() < settleUntil ? SETTLE_FPS : target().fps);
     },
     level(next) {
       read = next;
+    },
+    tuneLid(lid) {
+      manual = lid ? { ...lid } : null;
     },
     stop() {
       loop.stop();
       observer.disconnect();
       motion.removeEventListener("change", onMotion);
       painter.dispose();
-      layer?.remove();
     },
   };
 }
