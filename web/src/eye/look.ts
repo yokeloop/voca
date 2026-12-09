@@ -45,6 +45,9 @@ export interface Look {
   fps: number;
   levelGain: number;
   gaze: number;
+  jitter: number;
+  lookX: number;
+  lookY: number;
 }
 
 export const LOOKS: Record<EyeState, Look> = {
@@ -61,6 +64,9 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 30,
     levelGain: 0,
     gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
   },
   listening: {
     brightness: 1,
@@ -75,6 +81,9 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 30,
     levelGain: 0,
     gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
   },
   thinking: {
     brightness: 1,
@@ -89,6 +98,9 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 30,
     levelGain: 0,
     gaze: 0,
+    jitter: 0.015,
+    lookX: 0.06,
+    lookY: -0.06,
   },
   speaking: {
     brightness: 1,
@@ -103,6 +115,9 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 30,
     levelGain: 1,
     gaze: 0,
+    jitter: 0.045,
+    lookX: 0,
+    lookY: 0,
   },
   asleep: {
     brightness: 0.5,
@@ -117,6 +132,9 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 10,
     levelGain: 0,
     gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
   },
   inactive: {
     brightness: 0.5,
@@ -131,6 +149,9 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 5,
     levelGain: 0,
     gaze: 0,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
   },
   offline: {
     brightness: 0.6,
@@ -145,6 +166,9 @@ export const LOOKS: Record<EyeState, Look> = {
     fps: 30,
     levelGain: 0,
     gaze: 0.08,
+    jitter: 0,
+    lookX: 0,
+    lookY: 0,
   },
 };
 
@@ -166,6 +190,9 @@ export function blend(from: Look, to: Look, k: number): Look {
     fps: to.fps,
     levelGain: mix(from.levelGain, to.levelGain, k),
     gaze: mix(from.gaze, to.gaze, k),
+    jitter: mix(from.jitter, to.jitter, k),
+    lookX: mix(from.lookX, to.lookX, k),
+    lookY: mix(from.lookY, to.lookY, k),
   };
 }
 
@@ -178,6 +205,7 @@ export function reduced(look: Look): Look {
     irisPulse: 0,
     glitch: 0,
     gaze: look.gaze * 0.25,
+    jitter: look.jitter * 0.25,
   };
 }
 

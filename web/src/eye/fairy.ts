@@ -142,22 +142,35 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       b.arc(cx, cy, bowl, 0, 2 * Math.PI);
       b.fill();
 
-      const gx = cx + look.gaze * r * Math.sin((2 * Math.PI * scene.t) / 2.5);
+      const t = scene.t;
+      const nx =
+        0.6 * Math.sin(2 * Math.PI * 0.31 * t) +
+        0.4 * Math.sin(2 * Math.PI * 0.73 * t + 1.3);
+      const ny =
+        0.6 * Math.sin(2 * Math.PI * 0.27 * t + 0.7) +
+        0.4 * Math.sin(2 * Math.PI * 0.61 * t + 2.1);
+      const gx =
+        cx +
+        r *
+          (look.gaze * Math.sin((2 * Math.PI * t) / 2.5) +
+            look.lookX +
+            look.jitter * nx);
+      const gy = cy + r * (look.lookY + look.jitter * ny);
       const s =
         (1 + 0.06 * look.irisPulse * Math.sin(2 * Math.PI * 2 * scene.t)) *
         (1 + 0.1 * pulse);
       b.fillStyle = shade(PALETTE.iris, k, look.gray);
       b.beginPath();
-      b.arc(gx, cy, 0.46 * r * s, 0, 2 * Math.PI);
+      b.arc(gx, gy, 0.46 * r * s, 0, 2 * Math.PI);
       b.fill();
       b.fillStyle = shade(PALETTE.pupil, k, look.gray);
       b.beginPath();
-      b.arc(gx, cy, 0.3 * r * s, 0, 2 * Math.PI);
+      b.arc(gx, gy, 0.3 * r * s, 0, 2 * Math.PI);
       b.fill();
 
       b.fillStyle = shade(PALETTE.glint, k, look.gray);
       b.beginPath();
-      b.arc(gx + 0.15 * r, cy + 0.22 * r, 0.15 * r, 0, 2 * Math.PI);
+      b.arc(gx + 0.15 * r, gy + 0.22 * r, 0.15 * r, 0, 2 * Math.PI);
       b.fill();
       b.restore();
 
