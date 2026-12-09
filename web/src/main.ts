@@ -107,6 +107,8 @@ if (app) {
         pending = undefined;
         await current.publishMicrophone(track, microphone);
         published = true;
+        setMicrophoneLabel(microphone);
+        setErrorLine("");
       } catch (error) {
         console.warn("microphone", error);
         setMicrophoneLabel(false);
