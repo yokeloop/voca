@@ -45,6 +45,8 @@ import {
 
 const DELAYS = [1000, 2000, 4000, 8000, 15000];
 const LEAVE_DELAY_MS = 250;
+const END_WINDOW_MS = 2000;
+const COMPONENTS = ["stt", "llm", "tts"] as const;
 const FINAL_REASONS = new Set<DisconnectReason>([
   DisconnectReason.DUPLICATE_IDENTITY,
   DisconnectReason.PARTICIPANT_REMOVED,
@@ -93,6 +95,8 @@ if (app) {
   let pending: LocalAudioTrack | undefined;
   let published = false;
   let cardsState: CardsState | undefined;
+  let endWait: "none" | "window" | "speech" = "none";
+  let endTimer: ReturnType<typeof setTimeout> | undefined;
   let micChain: Promise<void> = Promise.resolve();
   let asleep = false;
   const cards = new Map<string, TaskCard>();
@@ -104,6 +108,30 @@ if (app) {
     onFrame: () =>
       setMicrophoneLevel(microphone && micLevel ? micLevel.read() : 0),
   });
+  const isMine = (): boolean =>
+    link !== undefined && active === link.room.localParticipant.identity;
+  const cancelEnd = () => {
+    clearTimeout(endTimer);
+    endTimer = undefined;
+    endWait = "none";
+  };
+  const armEnd = () => {
+    cancelEnd();
+    if (agent === "speaking") {
+      endWait = "speech";
+      return;
+    }
+    endWait = "window";
+    endTimer = setTimeout(() => {
+      endTimer = undefined;
+      if (endWait === "window") {
+        endWait = "none";
+        if (isMine()) {
+          playSignal("end");
+        }
+      }
+    }, END_WINDOW_MS);
+  };
   const eyeState = (): EyeState => {
     if (!wanted) {
       return "inactive";
@@ -274,15 +302,30 @@ if (app) {
       cards(state) {
         if (live()) {
           const previous = mode;
+          const previousState = cardsState;
           mode = state.mode;
-          if (previous === "wait" && mode === "talk") {
-            playSignal("listen");
-          }
           cardsState = state;
           setCards(state);
           setMode(mode);
           active = state.active;
           applyActive();
+          if (!isMine()) {
+            cancelEnd();
+          } else if (previous === "wait" && mode === "talk") {
+            cancelEnd();
+            playSignal("listen");
+          } else if (previous === "talk" && mode === "wait") {
+            armEnd();
+          } else if (
+            previousState !== undefined &&
+            COMPONENTS.some(
+              (key) =>
+                previousState.components[key] === "ok" &&
+                state.components[key] === "down",
+            )
+          ) {
+            playSignal("error");
+          }
           update();
         }
       },
