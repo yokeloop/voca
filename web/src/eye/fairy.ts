@@ -161,7 +161,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       b.fill();
       b.restore();
 
-      if (open < 0.99) {
+      if (open > 0.01 && open < 0.99) {
         b.save();
         b.beginPath();
         b.arc(cx, cy, bowl, 0, 2 * Math.PI);

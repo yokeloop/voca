@@ -117,7 +117,7 @@ export const LOOKS: Record<EyeState, Look> = {
     halo: 0,
     spin: 0,
     breath: 0,
-    lid: 1,
+    lid: 0,
     irisPulse: 0,
     gray: 1,
     glitch: 0,
