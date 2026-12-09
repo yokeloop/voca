@@ -39,6 +39,8 @@ let tasksButton: HTMLButtonElement;
 let historyButton: HTMLButtonElement;
 let tasks: HTMLOListElement;
 let transcript: HTMLOListElement;
+let empty: HTMLParagraphElement;
+let badge: HTMLSpanElement;
 const rows = new Map<string, HTMLLIElement>();
 const taskRows = new Map<string, HTMLLIElement>();
 let onTaskAction: ((action: TaskAction) => Promise<ActionResult>) | undefined;
@@ -92,6 +94,18 @@ export function openPanel(kind: "tasks" | "history" | undefined): void {
   panel.hidden = panelKind === undefined;
   tasks.hidden = panelKind !== "tasks";
   transcript.hidden = panelKind !== "history";
+  syncEmpty();
+  if (panelKind === "history") {
+    scrollToBottom();
+  }
+}
+
+function atBottom(): boolean {
+  return panel.scrollHeight - panel.scrollTop - panel.clientHeight < 8;
+}
+
+function scrollToBottom(): void {
+  panel.scrollTop = panel.scrollHeight;
 }
 
 export function render(app: HTMLElement): {
@@ -111,6 +125,10 @@ export function render(app: HTMLElement): {
   waitButton = modeButton("Ждать обращения", "wait");
   allButton = modeButton("Слушать всё", "off");
   tasksButton = plainButton("Запросы");
+  badge = document.createElement("span");
+  badge.className = "badge";
+  badge.hidden = true;
+  tasksButton.append(badge);
   tasksButton.addEventListener("click", () => openPanel("tasks"));
   historyButton = plainButton("История");
   historyButton.addEventListener("click", () => openPanel("history"));
@@ -118,12 +136,39 @@ export function render(app: HTMLElement): {
   const canvas = document.createElement("canvas");
   tasks = document.createElement("ol");
   transcript = document.createElement("ol");
+  empty = document.createElement("p");
+  empty.className = "empty";
+  empty.textContent = "Запросов нет";
+  empty.hidden = true;
   const close = plainButton("Закрыть");
   close.addEventListener("click", () => openPanel(undefined));
   panel = document.createElement("section");
   panel.className = "panel";
   panel.hidden = true;
-  panel.append(close, tasks, transcript);
+  panel.append(close, tasks, empty, transcript);
+  let start: { x: number; y: number } | undefined;
+  panel.addEventListener("pointerdown", (event) => {
+    start = { x: event.clientX, y: event.clientY };
+  });
+  panel.addEventListener("pointerup", (event) => {
+    if (start === undefined) {
+      return;
+    }
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    start = undefined;
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy)) {
+      openPanel(undefined);
+    }
+  });
+  panel.addEventListener("pointercancel", () => {
+    start = undefined;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && panelKind !== undefined) {
+      openPanel(undefined);
+    }
+  });
   const eye = document.createElement("div");
   eye.className = "eye";
   eye.append(canvas, panel);
@@ -215,6 +260,11 @@ export function showSubtitle(text: string): void {
 export function clearSubtitle(): void {
   subtitle.textContent = "";
   subtitles.style.visibility = "hidden";
+}
+
+export function setPendingCount(count: number): void {
+  badge.textContent = String(count);
+  badge.hidden = count === 0;
 }
 
 export function setState(text: string): void {
@@ -312,23 +362,32 @@ export function replaceHistory(items: HistoryItem[]): void {
   transcript.replaceChildren(
     ...items.map(({ who, text }) => {
       const row = document.createElement("li");
+      row.className = "history-row";
       row.textContent =
         who === "сжатие" ? "— контекст сжат —" : `${who}: ${text}`;
       row.style.opacity = "1";
       return row;
     }),
   );
+  if (panelKind === "history") {
+    scrollToBottom();
+  }
 }
 
 export function upsertSegment({ segment, who, text, final }: Transcript): void {
+  const follow = panelKind === "history" && atBottom();
   let row = rows.get(segment);
   if (row === undefined) {
     row = document.createElement("li");
+    row.className = "history-row";
     rows.set(segment, row);
     transcript.append(row);
   }
   row.textContent = `${who}: ${text}`;
   row.style.opacity = final ? "1" : "0.6";
+  if (follow) {
+    scrollToBottom();
+  }
 }
 
 const TASK_LABELS: Record<TaskCard["status"], string> = {
@@ -341,13 +400,9 @@ const TASK_LABELS: Record<TaskCard["status"], string> = {
   failed: "не выполнено",
 };
 
-const OPEN = new Set<TaskCard["status"]>([
-  "queued",
-  "running",
-  "waiting_approval",
-  "waiting_answer",
-  "unknown",
-]);
+function isPending(card: TaskCard): boolean {
+  return card.status === "waiting_approval" || card.status === "waiting_answer";
+}
 
 function paragraph(text: string): HTMLParagraphElement {
   const element = document.createElement("p");
@@ -355,34 +410,31 @@ function paragraph(text: string): HTMLParagraphElement {
   return element;
 }
 
-function preformatted(text: string): HTMLPreElement {
-  const element = document.createElement("pre");
-  element.textContent = text;
-  element.style.whiteSpace = "pre-wrap";
-  element.style.overflowWrap = "anywhere";
-  return element;
-}
-
 function fillTask(row: HTMLLIElement, card: TaskCard): void {
-  const parts: HTMLElement[] = [
-    paragraph(
-      card.delivered_at !== null
-        ? `${TASK_LABELS[card.status]} · озвучено`
-        : TASK_LABELS[card.status],
-    ),
-    paragraph(card.text),
-  ];
+  const status = paragraph(TASK_LABELS[card.status]);
+  status.className = "task-status";
+  const text = paragraph(card.text);
+  text.className = "task-text";
+  const parts: HTMLElement[] = [status, text];
   if (card.status === "waiting_approval" && card.approval !== null) {
-    parts.push(
-      paragraph(`Hermes просит: ${card.approval.description ?? ""}`),
-      preformatted(card.approval.command ?? ""),
-    );
+    parts.push(paragraph(`Hermes просит: ${card.approval.description ?? ""}`));
+    const command = card.approval.command;
+    if (command !== null) {
+      const element = document.createElement("pre");
+      element.className = "task-command";
+      element.textContent =
+        command.length > 120 ? `${command.slice(0, 120)}…` : command;
+      parts.push(element);
+    }
   }
   if (card.status === "waiting_answer" && card.question !== null) {
     parts.push(paragraph(`Hermes спрашивает: ${card.question.question}`));
     if (card.question.choices.length > 0) {
       parts.push(paragraph(`Варианты: ${card.question.choices.join(", ")}`));
     }
+    const hint = paragraph("ответьте голосом");
+    hint.className = "task-hint";
+    parts.push(hint);
   }
   const buttons: HTMLButtonElement[] = [];
   const action = (kind: TaskAction["kind"], label: string) => {
@@ -414,43 +466,48 @@ function fillTask(row: HTMLLIElement, card: TaskCard): void {
     action("approve", "Подтвердить");
     action("deny", "Отклонить");
   }
-  if (OPEN.has(card.status)) {
-    action("cancel", "Отменить задачу");
-  }
-  if (card.result !== null) {
-    parts.push(preformatted(card.result));
-  }
-  if (card.error !== null) {
-    parts.push(paragraph(`ошибка: ${card.error}`));
-  }
-  if (buttons.length > 0) {
-    const actions = document.createElement("p");
-    actions.append(...buttons);
-    parts.push(actions);
-  }
+  action("cancel", "Отменить");
+  const actions = document.createElement("p");
+  actions.append(...buttons);
+  parts.push(actions);
   row.replaceChildren(...parts);
+}
+
+function syncEmpty(): void {
+  empty.hidden = panelKind !== "tasks" || tasks.childElementCount > 0;
 }
 
 export function replaceTasks(cards: TaskCard[]): void {
   taskRows.clear();
   tasks.replaceChildren(
-    ...cards.map((card) => {
+    ...cards.filter(isPending).map((card) => {
       const row = document.createElement("li");
       fillTask(row, card);
       taskRows.set(card.tool_call_id, row);
       return row;
     }),
   );
+  syncEmpty();
 }
 
 export function upsertTask(card: TaskCard): void {
   const existing = taskRows.get(card.tool_call_id);
+  if (!isPending(card)) {
+    if (existing !== undefined) {
+      taskRows.delete(card.tool_call_id);
+      existing.remove();
+    }
+    syncEmpty();
+    return;
+  }
   if (existing !== undefined) {
     fillTask(existing, card);
+    syncEmpty();
     return;
   }
   const row = document.createElement("li");
   fillTask(row, card);
   taskRows.set(card.tool_call_id, row);
   tasks.prepend(row);
+  syncEmpty();
 }

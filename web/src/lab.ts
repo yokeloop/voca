@@ -111,6 +111,7 @@ if (root) {
   let state: EyeState = "waiting";
   const ring: Ring = { hermes: false, pending: 0, micOff: false };
   const lid = { manual: false, close: 0, tilt: 0 };
+  let line = "";
   let source: Source = "synthetic";
   let read: () => number = synthetic;
   let mic: {
@@ -137,6 +138,7 @@ if (root) {
       item.eye?.tuneLid(
         lid.manual ? { close: lid.close, tilt: lid.tilt } : null,
       );
+      item.eye?.caption(line === "" ? null : line);
     }
   };
 
@@ -291,6 +293,15 @@ if (root) {
     );
   }
 
+  const lineLabel = document.createElement("label");
+  const lineInput = document.createElement("input");
+  lineInput.type = "text";
+  lineInput.addEventListener("input", () => {
+    line = lineInput.value;
+    apply();
+  });
+  lineLabel.append("подпись", lineInput);
+
   const controls = document.createElement("section");
   controls.className = "controls";
   controls.append(
@@ -308,6 +319,7 @@ if (root) {
         apply();
       }),
     ),
+    row("Подпись", lineLabel),
     row("Уровень", ...sourceButtons.values(), status),
     row(
       "Веко",

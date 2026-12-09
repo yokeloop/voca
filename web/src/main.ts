@@ -35,6 +35,7 @@ import {
   setMicrophoneLevel,
   setMode,
   setModeAction,
+  setPendingCount,
   setState,
   setTaskActions,
   showSubtitle,
@@ -100,6 +101,7 @@ if (app) {
   let agentLevel: Level | undefined;
   let micLevel: Level | undefined;
   let subtitleTimer: ReturnType<typeof setTimeout> | undefined;
+  let captionTimer: ReturnType<typeof setTimeout> | undefined;
   const eye = mountEye(canvas, {
     onFrame: () =>
       setMicrophoneLevel(microphone && micLevel ? micLevel.read() : 0),
@@ -147,7 +149,11 @@ if (app) {
   };
   const update = () => {
     const state = eyeState();
-    eye.set(state, ringMarks());
+    const marks = ringMarks();
+    eye.set(state, marks);
+    setPendingCount(
+      state === "offline" || state === "inactive" ? 0 : marks.pending,
+    );
     setState(stateLabel(state));
   };
   const stopLevels = () => {
@@ -258,6 +264,12 @@ if (app) {
             if (transcript.final) {
               subtitleTimer = setTimeout(clearSubtitle, 2000);
             }
+          } else if (transcript.who === "вы") {
+            clearTimeout(captionTimer);
+            eye.caption(transcript.text);
+            if (transcript.final) {
+              captionTimer = setTimeout(() => eye.caption(null), 2000);
+            }
           }
         }
       },
@@ -339,6 +351,8 @@ if (app) {
           stopLevels();
           clearTimeout(subtitleTimer);
           clearSubtitle();
+          clearTimeout(captionTimer);
+          eye.caption(null);
         }
         setConnected(wanted);
         update();
@@ -404,6 +418,8 @@ if (app) {
     stopLevels();
     clearTimeout(subtitleTimer);
     clearSubtitle();
+    clearTimeout(captionTimer);
+    eye.caption(null);
     update();
     if (current !== undefined) {
       await disconnect(current.room);

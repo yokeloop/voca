@@ -13,7 +13,7 @@ export interface Ring {
   micOff: boolean;
 }
 
-export const DISC = 0.36;
+export const DISC = 0.33;
 
 export const PALETTE = {
   halo: "#156abe",
