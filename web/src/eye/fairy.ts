@@ -161,6 +161,22 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       b.fill();
       b.restore();
 
+      if (open < 0.99) {
+        b.save();
+        b.beginPath();
+        b.arc(cx, cy, bowl, 0, 2 * Math.PI);
+        b.clip();
+        b.translate(cx, cy);
+        b.rotate(scene.tilt);
+        b.strokeStyle = shade(PALETTE.rim, k, look.gray);
+        b.lineWidth = 0.02 * r;
+        b.beginPath();
+        b.moveTo(-r, bowl - open * 1.3 * r);
+        b.lineTo(r, bowl - open * 1.3 * r);
+        b.stroke();
+        b.restore();
+      }
+
       ctx.drawImage(buffer, 0, 0);
       if (scene.glitch) {
         const bands = 3 + Math.floor(Math.random() * 4);
