@@ -215,11 +215,7 @@ if (app) {
     const current = generation;
     connecting = true;
     try {
-      const opened = await connect(
-        deviceName(),
-        handlersFor(current),
-        microphone,
-      );
+      const opened = (await connect(deviceName(), handlersFor(current))).room;
       if (current === generation && wanted) {
         room = opened;
         await setTrackMuted(opened, microphone).catch((error) =>
