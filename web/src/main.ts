@@ -447,8 +447,12 @@ if (app) {
     };
   };
   function setMicrophone(enabled: boolean): void {
+    const changed = microphone !== enabled;
     microphone = enabled;
     setMicrophoneLabel(enabled);
+    if (changed && isMine()) {
+      playSignal(enabled ? "micOn" : "micOff");
+    }
     update();
     if (link !== undefined && published) {
       setTrackMuted(link.room, enabled).catch((error) =>
