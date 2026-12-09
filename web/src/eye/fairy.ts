@@ -72,15 +72,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       const pulse = look.levelGain * scene.level;
 
       b.globalAlpha = 1;
-      const background = b.createLinearGradient(0, 0, 0, height);
-      background.addColorStop(0, shade(PALETTE.background, k, look.gray));
-      background.addColorStop(1, shade(PALETTE.backgroundLow, k, look.gray));
-      b.fillStyle = background;
-      b.fillRect(0, 0, width, height);
-      if (scan) {
-        b.fillStyle = scan;
-        b.fillRect(0, 0, width, height);
-      }
+      b.clearRect(0, 0, width, height);
 
       const flicker = scene.glitch ? 0.6 + 0.8 * Math.random() : 1;
       b.globalAlpha = Math.min(
@@ -103,6 +95,13 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       b.beginPath();
       b.arc(cx, cy, r, 0, 2 * Math.PI);
       b.fill();
+      if (scan) {
+        b.save();
+        b.clip();
+        b.fillStyle = scan;
+        b.fillRect(cx - r, cy - r, 2 * r, 2 * r);
+        b.restore();
+      }
 
       b.fillStyle = shade(PALETTE.shell, k, look.gray);
       b.beginPath();
@@ -197,6 +196,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
         b.restore();
       }
 
+      ctx.clearRect(0, 0, width, height);
       ctx.drawImage(buffer, 0, 0);
       if (scene.glitch) {
         const bands = 3 + Math.floor(Math.random() * 4);
@@ -207,6 +207,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
             Math.max(1, Math.floor((0.02 + 0.1 * Math.random()) * height)),
           );
           const dx = (Math.random() * 2 - 1) * 0.04 * width;
+          ctx.clearRect(0, y, width, h);
           ctx.drawImage(buffer, 0, y, width, h, dx, y, width, h);
         }
       }

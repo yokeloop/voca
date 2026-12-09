@@ -16,8 +16,6 @@ export interface Ring {
 export const DISC = 0.36;
 
 export const PALETTE = {
-  background: "#001963",
-  backgroundLow: "#00447a",
   halo: "#156abe",
   rim: "#2179c7",
   disc: "#003279",
