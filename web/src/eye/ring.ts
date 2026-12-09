@@ -26,10 +26,16 @@ export function drawRing(
     ctx.stroke();
   }
   if (ring.micOff) {
-    ctx.strokeStyle = PALETTE.micOff;
+    ctx.save();
+    ctx.globalAlpha = 0.45;
+    ctx.strokeStyle = PALETTE.rim;
+    ctx.lineWidth = 0.015 * r;
+    ctx.lineCap = "butt";
+    ctx.setLineDash([0.04 * r, 0.035 * r]);
     ctx.beginPath();
-    ctx.arc(cx, cy, radius, Math.PI / 2 - ARC / 2, Math.PI / 2 + ARC / 2);
+    ctx.arc(cx, cy, r, Math.PI / 4, (3 * Math.PI) / 4);
     ctx.stroke();
+    ctx.restore();
   }
   if (ring.pending > 0) {
     const count = Math.min(3, ring.pending);

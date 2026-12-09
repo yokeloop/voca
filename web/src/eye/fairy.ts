@@ -26,6 +26,30 @@ function haloSprite(r: number): HTMLCanvasElement {
   return sprite;
 }
 
+function mutedSprite(sprite: HTMLCanvasElement): HTMLCanvasElement {
+  const muted = document.createElement("canvas");
+  muted.width = sprite.width;
+  muted.height = sprite.height;
+  const c = muted.getContext("2d");
+  if (!c) {
+    return sprite;
+  }
+  c.drawImage(sprite, 0, 0);
+  if (typeof c.createConicGradient === "function") {
+    const mask = c.createConicGradient(0, muted.width / 2, muted.height / 2);
+    mask.addColorStop(0, "rgba(0, 0, 0, 1)");
+    mask.addColorStop(0.09, "rgba(0, 0, 0, 1)");
+    mask.addColorStop(0.16, "rgba(0, 0, 0, 0.1)");
+    mask.addColorStop(0.34, "rgba(0, 0, 0, 0.1)");
+    mask.addColorStop(0.41, "rgba(0, 0, 0, 1)");
+    mask.addColorStop(1, "rgba(0, 0, 0, 1)");
+    c.globalCompositeOperation = "destination-in";
+    c.fillStyle = mask;
+    c.fillRect(0, 0, muted.width, muted.height);
+  }
+  return muted;
+}
+
 function scanPattern(ctx: CanvasRenderingContext2D): CanvasPattern | null {
   const tile = document.createElement("canvas");
   tile.width = 1;
@@ -47,6 +71,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
   }
   let scan: CanvasPattern | null = null;
   let halo = haloSprite(1);
+  let haloMuted = halo;
   let spinAngle = 0;
   let tau = 0;
   let lastT: number | null = null;
@@ -57,6 +82,7 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       buffer.height = height;
       scan = scanPattern(b);
       halo = haloSprite(DISC * Math.min(width, height));
+      haloMuted = mutedSprite(halo);
     },
 
     draw(scene: Scene) {
@@ -89,13 +115,23 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       );
       const scale = 1 + 0.08 * pulse;
       const size = halo.width * scale;
-      b.drawImage(halo, cx - size / 2, cy - size / 2, size, size);
+      b.drawImage(
+        scene.micOff ? haloMuted : halo,
+        cx - size / 2,
+        cy - size / 2,
+        size,
+        size,
+      );
 
       b.globalAlpha = Math.min(1, 0.75 + 0.25 * pulse);
       b.strokeStyle = shade(PALETTE.rim, k, look.gray);
       b.lineWidth = 0.015 * r * (1 + 2 * pulse);
       b.beginPath();
-      b.arc(cx, cy, r, 0, 2 * Math.PI);
+      if (scene.micOff) {
+        b.arc(cx, cy, r, (3 * Math.PI) / 4, Math.PI / 4);
+      } else {
+        b.arc(cx, cy, r, 0, 2 * Math.PI);
+      }
       b.stroke();
       b.globalAlpha = 1;
 

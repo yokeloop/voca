@@ -73,6 +73,7 @@ export function mountEye(
     if (glitchFrames > 0) {
       glitchFrames--;
     }
+    const marks = state !== "offline" && state !== "inactive";
     painter.draw({
       t,
       look: manual
@@ -83,8 +84,9 @@ export function mountEye(
       width,
       height,
       tilt: manual ? (manual.tilt * Math.PI) / 180 : 0,
+      micOff: marks && ring.micOff,
     });
-    if (state !== "offline" && state !== "inactive") {
+    if (marks) {
       drawRing(ringCtx, ring, t, width, height);
     }
     options?.onFrame?.();
