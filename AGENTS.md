@@ -546,10 +546,10 @@ classes come from `livekit-api` in the `agent/` environment.
   (only with a `request_id`); every open card has «Отменить задачу». A
   `waiting_answer` card shows «ждёт ответа», «Hermes спрашивает: <question>»
   and the choices; it has no answer buttons, the answer is spoken.
-- The status line shows «Жду обращения» in `wait`, «Разговор · <agent
-  state>» in `talk` («Разговор» alone without a known agent state), the agent
-  state as before in `off`; connection states («отключено», «подключение…»)
-  go first. Under it the buttons «Ждать обращения» (enabled in `off` and
+- The label under the eye is the eye state («нет связи», «отключено»,
+  «спит», «жду обращения», «слушает», «думает», «говорит»), with
+  «переподключение через N с» written over it until the next update. The
+  buttons «Ждать обращения» (enabled in `off` and
   `talk`) and «Слушать всё» (enabled in `wait` and `talk`) call
   `voca.activation` with `wait` and `off`; both are disabled without a
   connection or a known mode and while the call runs; an error shows
