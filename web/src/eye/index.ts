@@ -1,3 +1,4 @@
+import { drawCaption } from "./caption.ts";
 import { fairy } from "./fairy.ts";
 import { frameLoop } from "./frames.ts";
 import {
@@ -16,6 +17,7 @@ export interface Eye {
   set(state: EyeState, ring: Ring): void;
   level(read: (() => number) | null): void;
   tuneLid(lid: { close: number; tilt: number } | null): void;
+  caption(text: string | null): void;
   stop(): void;
 }
 
@@ -47,6 +49,11 @@ export function mountEye(
   let last: number | null = null;
   let settleUntil = 0;
   let manual: { close: number; tilt: number } | null = null;
+  let captionText = "";
+  let captionShown = false;
+  let captionAlpha = 0;
+  let captionOffset = 0;
+  let captionOverflow = 0;
   const start = performance.now();
 
   const target = (): Look => (calm ? reduced(LOOKS[state]) : LOOKS[state]);
@@ -86,9 +93,32 @@ export function mountEye(
     });
     if (state !== "offline" && state !== "inactive") {
       drawRing(ringCtx, ring, t, width, height);
+      captionAlpha +=
+        ((captionShown ? 1 : 0) - captionAlpha) *
+        (1 - Math.exp(-dt / (captionShown ? 0.15 : 0.3)));
+      captionOffset +=
+        (captionOverflow - captionOffset) * (1 - Math.exp(-dt / 0.3));
+      if (captionAlpha > 0.01) {
+        captionOverflow = drawCaption(
+          ringCtx,
+          captionText,
+          captionAlpha,
+          captionOffset,
+          width,
+          height,
+        );
+      }
+    }
+    if (!captionShown && captionAlpha <= 0.01) {
+      captionText = "";
+      captionOffset = 0;
     }
     options?.onFrame?.();
-    loop.setFps(now < settleUntil ? SETTLE_FPS : current.fps);
+    loop.setFps(
+      now < settleUntil || captionShown || captionAlpha > 0.01
+        ? SETTLE_FPS
+        : current.fps,
+    );
   });
   loop.setFps(current.fps);
 
@@ -131,6 +161,15 @@ export function mountEye(
     },
     tuneLid(lid) {
       manual = lid ? { ...lid } : null;
+    },
+    caption(text) {
+      if (text === null) {
+        captionShown = false;
+        return;
+      }
+      captionText = text;
+      captionShown = true;
+      loop.setFps(SETTLE_FPS);
     },
     stop() {
       loop.stop();
