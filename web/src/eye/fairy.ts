@@ -1,33 +1,7 @@
 import { DISC, PALETTE, shade } from "./look.ts";
 import type { Painter, Scene } from "./painter.ts";
 
-const IRIS_LIGHT = "#cdd7fa";
-const LID_TILT = (-6 * Math.PI) / 180;
-const POINTS = 240;
-const BREATH_PERIOD = 20 * Math.PI;
-const LID_SCALE = 1.5;
-const TEETH: [number, number, number, number, number, number][] = [
-  [0.0, 0.13, 0.24, 0.12, 0.7, 0.0],
-  [1.1, 0.08, 0.16, 0.1, 0.5, 1.3],
-  [2.15, 0.12, 0.26, 0.11, 0.9, 2.1],
-  [3.3, 0.07, 0.14, 0.09, 0.6, 0.4],
-  [4.2, 0.11, 0.22, 0.1, 0.8, 2.8],
-  [5.25, 0.08, 0.15, 0.1, 0.4, 1.9],
-];
-
-function shellRadius(theta: number, tau: number, amp: number): number {
-  let radius = 0.8 + amp * 0.015 * Math.sin(3 * theta + 0.4 * tau);
-  for (const [center, height, left, right, speed, phase] of TEETH) {
-    const d =
-      ((((theta - center + Math.PI) % (2 * Math.PI)) + 2 * Math.PI) %
-        (2 * Math.PI)) -
-      Math.PI;
-    const k = Math.max(0, 1 - Math.abs(d) / (d < 0 ? left : right));
-    radius +=
-      height * (0.7 + 0.3 * amp * Math.sin(speed * tau + phase)) * k ** 1.6;
-  }
-  return radius;
-}
+const BREATH_PERIOD = 2 * Math.PI;
 
 function haloSprite(r: number): HTMLCanvasElement {
   const sprite = document.createElement("canvas");
@@ -98,7 +72,10 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       const pulse = look.levelGain * scene.level;
 
       b.globalAlpha = 1;
-      b.fillStyle = shade(PALETTE.background, k);
+      const background = b.createLinearGradient(0, 0, 0, height);
+      background.addColorStop(0, shade(PALETTE.background, k, look.gray));
+      background.addColorStop(1, shade(PALETTE.backgroundLow, k, look.gray));
+      b.fillStyle = background;
       b.fillRect(0, 0, width, height);
       if (scan) {
         b.fillStyle = scan;
@@ -106,78 +83,69 @@ export function fairy(ctx: CanvasRenderingContext2D): Painter {
       }
 
       const flicker = scene.glitch ? 0.6 + 0.8 * Math.random() : 1;
-      b.globalAlpha = Math.min(1, Math.min(1, look.halo * k) * flicker);
+      b.globalAlpha = Math.min(
+        1,
+        look.halo * k * (1 + 0.15 * Math.sin(tau)) * flicker,
+      );
       const scale = 1 + 0.08 * pulse;
       const size = halo.width * scale;
       b.drawImage(halo, cx - size / 2, cy - size / 2, size, size);
 
       b.globalAlpha = Math.min(1, 0.75 + 0.25 * pulse);
-      b.strokeStyle = shade(PALETTE.rim, k);
+      b.strokeStyle = shade(PALETTE.rim, k, look.gray);
       b.lineWidth = 0.015 * r * (1 + 2 * pulse);
       b.beginPath();
       b.arc(cx, cy, r, 0, 2 * Math.PI);
       b.stroke();
       b.globalAlpha = 1;
 
-      b.fillStyle = shade(PALETTE.disc, k);
+      b.fillStyle = shade(PALETTE.disc, k, look.gray);
       b.beginPath();
       b.arc(cx, cy, r, 0, 2 * Math.PI);
       b.fill();
 
-      const amp = Math.min(1, look.breath);
-      b.fillStyle = shade(PALETTE.shell, k);
+      b.fillStyle = shade(PALETTE.shell, k, look.gray);
       b.beginPath();
-      for (let i = 0; i < POINTS; i++) {
-        const theta = (2 * Math.PI * i) / POINTS;
-        const radius = r * shellRadius(theta, tau, amp);
-        const x = cx + radius * Math.cos(theta + spinAngle);
-        const y = cy + radius * Math.sin(theta + spinAngle);
-        if (i === 0) {
-          b.moveTo(x, y);
-        } else {
-          b.lineTo(x, y);
-        }
-      }
-      b.closePath();
+      b.arc(cx, cy, 0.78 * r, 0, 2 * Math.PI);
       b.fill();
+      for (let i = 0; i < 4; i++) {
+        b.translate(cx, cy);
+        b.rotate(Math.PI / 4 + (i * Math.PI) / 2 + spinAngle);
+        b.fillRect(0.74 * r, -0.07 * r, 0.1 * r, 0.14 * r);
+        b.setTransform(1, 0, 0, 1, 0, 0);
+      }
 
-      const bx = cx - 0.02 * r + 0.01 * r * Math.sin(spinAngle);
-      const by = cy + 0.02 * r;
-      const bowl = 0.6 * r;
-      const open = LID_SCALE * look.lid + 0.25 * pulse;
+      const bowl = 0.65 * r;
+      const open = look.lid;
       b.save();
       b.beginPath();
-      b.arc(bx, by, bowl, 0, 2 * Math.PI);
+      b.arc(cx, cy, bowl, 0, 2 * Math.PI);
       b.clip();
-      b.translate(bx, by + bowl - open * 2 * bowl);
-      b.rotate(LID_TILT);
       b.beginPath();
-      b.rect(-2 * r, 0, 4 * r, 2 * r);
-      b.setTransform(1, 0, 0, 1, 0, 0);
+      b.rect(cx - r, cy + bowl - open * 1.3 * r, 2 * r, 2 * r);
       b.clip();
 
       b.fillStyle = shade(PALETTE.sclera, k, look.gray);
-      b.fillRect(bx - bowl, by - bowl, 2 * bowl, 2 * bowl);
+      b.beginPath();
+      b.arc(cx, cy, bowl, 0, 2 * Math.PI);
+      b.fill();
 
-      const ix = bx - 0.04 * r;
-      const iy = by;
-      const iris =
-        1 + 0.06 * look.irisPulse * Math.sin(2 * Math.PI * 2 * scene.t);
-      const rings: [string, number][] = [
-        [IRIS_LIGHT, 0.44],
-        [PALETTE.iris, 0.32],
-        [PALETTE.pupil, 0.19],
-      ];
-      for (const [color, size] of rings) {
-        b.fillStyle = shade(color, k, look.gray);
-        b.beginPath();
-        b.arc(ix, iy, size * r * iris, 0, 2 * Math.PI);
-        b.fill();
-      }
+      const gx = cx + look.gaze * r * Math.sin((2 * Math.PI * scene.t) / 2.5);
+      const s =
+        (1 + 0.06 * look.irisPulse * Math.sin(2 * Math.PI * 2 * scene.t)) *
+        (1 + 0.1 * pulse);
+      b.fillStyle = shade(PALETTE.iris, k, look.gray);
+      b.beginPath();
+      b.arc(gx, cy, 0.46 * r * s, 0, 2 * Math.PI);
+      b.fill();
+      b.fillStyle = shade(PALETTE.pupil, k, look.gray);
+      b.beginPath();
+      b.arc(gx, cy, 0.35 * r * s, 0, 2 * Math.PI);
+      b.fill();
 
       b.fillStyle = shade(PALETTE.glint, k, look.gray);
       b.beginPath();
-      b.arc(ix + 0.2 * r, iy + 0.17 * r, 0.08 * r, 0, 2 * Math.PI);
+      b.arc(gx + 0.15 * r, cy + 0.22 * r, 0.15 * r, 0, 2 * Math.PI);
       b.fill();
       b.restore();
 
