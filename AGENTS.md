@@ -515,8 +515,9 @@ classes come from `livekit-api` in the `agent/` environment.
   logic; on `voca.claim` the agent sends `tasks` and `history` to the new
   active participant again. Hermes events are delivered only while there is
   an active device. A connected page that is not the active device shows
-  «отключено» and «Активировать», hides the mode buttons, the microphone
-  button, the components line, the tasks and the transcript, does not publish
+  «отключено», where the agent is and «Активировать здесь», hides the mode
+  switch, the dock, the component and instruction rows of «Ещё», the tasks and
+  the chat, does not publish
   the microphone and plays only the agent's audio.
 - A component is `down` after an unrecoverable error and `ok` after the first
   metric of that stage.
@@ -548,24 +549,24 @@ classes come from `livekit-api` in the `agent/` environment.
   `ringMarks().pending`, the same count as the ticks on the ring, and 0 in
   `offline` and `inactive`.
 - The task block is separate from the transcript: neither `history` nor a
-  disconnect clears it. A card in the list shows the status and the text in
-  two lines, without the result, the error and «озвучено». A
-  `waiting_approval` card also shows «Hermes просит: <description>», the
-  `command` cut to 120 characters and the buttons «Подтвердить» and
-  «Отклонить» (only with a `request_id`); every card in the list has
-  «Отменить». A `waiting_answer` card shows «ждёт ответа», «Hermes
-  спрашивает: <question>», the choices and «ответьте голосом»; it has no
-  answer buttons, the answer is spoken.
-- The label under the eye is the eye state («нет связи», «отключено»,
-  «спит», «жду обращения», «слушает», «думает», «говорит»), with
-  «переподключение через N с» written over it until the next update. The
-  buttons «Ждать обращения» (enabled in `off` and
-  `talk`) and «Слушать всё» (enabled in `wait` and `talk`) call
-  `voca.activation` with `wait` and `off`; both are disabled without a
+  disconnect clears it. A card in the list shows its kind («Подтверждение»
+  for `waiting_approval`, «Вопрос Hermes» for `waiting_answer`), its age and
+  a title (`description` or `question`, otherwise the text), without the
+  result, the error and «озвучено». A `waiting_approval` card also shows the
+  `command` in one line cut to 120 characters and the buttons «Да» and «Нет»
+  (aria-labels «Подтвердить», «Отклонить»; only with a `request_id`); every
+  card in the list has «Отменить». A `waiting_answer` card shows the choices
+  and «ответьте голосом»; it has no answer buttons, the answer is spoken.
+- The state word is the eye state («нет связи», «отключено», «спит», «жду
+  обращения», «слушает», «думает», «говорит»); the label «переподключение
+  через N с» lives in the subline of the «нет связи» screen. The mode switch
+  shows «Слушаю всё» (`off`) or «Жду имени» (`wait`, `talk`) and opens a
+  popover with both; «Жду имени» is enabled in `off` and `talk`, «Слушаю всё»
+  in `wait` and `talk`; they call `voca.activation` with `wait` and `off`; both are disabled without a
   connection or a known mode and while the call runs; an error shows
   «ошибка: …». On a change from `wait` to `talk` the page plays one Web Audio
-  tone (880 Hz, 150 ms); the audio context is unlocked by «Подключиться» and
-  the mode buttons; the first `state` after a (re)connect plays nothing.
+  tone (880 Hz, 150 ms); the audio context is unlocked by «Подключиться», the
+  mode pill and the mode items; the first `state` after a (re)connect plays nothing.
 - The page calls RPC methods of the agent participant (the one with
   `lk.agent.state`): `voca.approve` with `{"tool_call_id", "request_id",
   "choice": "once"|"deny"}` and `voca.cancel_task` with `{"tool_call_id"}`,
