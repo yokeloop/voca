@@ -269,6 +269,7 @@ async def entrypoint(ctx: JobContext) -> None:
     session.on("user_input_transcribed", agent.on_user_transcribed)
     tracker.attach(session)
     session.on("metrics_collected", cards.on_metrics)
+    session.on("tool_execution_updated", cards.on_tool)
 
     def on_error(ev: ErrorEvent) -> None:
         component = cards.on_error(ev)

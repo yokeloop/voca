@@ -1,4 +1,10 @@
-import type { HistoryItem, TaskCard, Transcript } from "./room";
+import type {
+  HistoryItem,
+  TaskCard,
+  ToolCall,
+  ToolStatus,
+  Transcript,
+} from "./room";
 
 const TASK_LABELS: Record<TaskCard["status"], string> = {
   queued: "в очереди",
@@ -10,12 +16,20 @@ const TASK_LABELS: Record<TaskCard["status"], string> = {
   failed: "не выполнено",
 };
 
+const TOOL_LABELS: Record<ToolStatus, string> = {
+  running: "идёт",
+  done: "готово",
+  error: "ошибка",
+  cancelled: "отменено",
+};
+
 let scroller: HTMLDivElement;
 let transcript: HTMLOListElement;
 let typing: HTMLDivElement;
 const rows = new Map<string, HTMLLIElement>();
 const cards = new Map<string, TaskCard>();
 const cardRows = new Map<string, HTMLLIElement>();
+const toolRows = new Map<string, HTMLLIElement>();
 
 export function mountChat(parent: HTMLElement): void {
   scroller = document.createElement("div");
@@ -54,9 +68,36 @@ function clock(at: number): string {
   });
 }
 
-function message(who: string, text: string, at: number): HTMLLIElement {
+function fillTool(
+  row: HTMLLIElement,
+  text: string,
+  skill: boolean,
+  status: ToolStatus,
+): void {
+  row.className = skill ? "msg tool skill" : "msg tool";
+  row.dataset.status = status;
+  const label = document.createElement("span");
+  label.className = "tool-text";
+  label.textContent = text;
+  const state = document.createElement("span");
+  state.className = "tool-status";
+  state.textContent = TOOL_LABELS[status];
+  row.replaceChildren(label, state);
+}
+
+function message(
+  who: string,
+  text: string,
+  at: number,
+  skill?: boolean,
+  status?: ToolStatus,
+): HTMLLIElement {
   const row = document.createElement("li");
   row.dataset.at = String(at);
+  if (who === "инструмент") {
+    fillTool(row, text, skill ?? false, status ?? "done");
+    return row;
+  }
   if (who === "сжатие") {
     row.className = "msg marker";
     row.textContent = `контекст сжат · ${clock(at)}`;
@@ -107,8 +148,11 @@ function placeCard(card: TaskCard): void {
 export function replaceHistory(items: HistoryItem[]): void {
   rows.clear();
   cardRows.clear();
+  toolRows.clear();
   transcript.replaceChildren(
-    ...items.map(({ who, text, at }) => message(who, text, at)),
+    ...items.map(({ who, text, at, skill, status }) =>
+      message(who, text, at, skill, status),
+    ),
   );
   for (const card of cards.values()) {
     placeCard(card);
@@ -141,6 +185,21 @@ export function upsertChatCard(card: TaskCard): void {
   } else {
     fillCard(row, card);
   }
+  if (follow) {
+    scrollToBottom();
+  }
+}
+
+export function upsertChatTool(call: ToolCall): void {
+  const follow = atBottom();
+  let row = toolRows.get(call.call_id);
+  if (row === undefined) {
+    row = document.createElement("li");
+    row.dataset.at = String(call.at);
+    toolRows.set(call.call_id, row);
+    transcript.append(row);
+  }
+  fillTool(row, call.text, call.skill, call.status);
   if (follow) {
     scrollToBottom();
   }

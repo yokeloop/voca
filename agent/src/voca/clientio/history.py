@@ -6,11 +6,37 @@ from collections.abc import Sequence
 from livekit import rtc
 from livekit.agents import JobContext
 
+from voca.clientio.toolcalls import is_skill, tool_line
 from voca.session.model import ArchiveRow
 from voca.session.store import SessionStore
 
 TOPIC = "voca.history"
-WHO = {"user": "вы", "assistant": "агент", "summary": "сжатие"}
+WHO = {
+    "user": "вы",
+    "assistant": "агент",
+    "summary": "сжатие",
+    "tool_call": "инструмент",
+}
+
+
+def item(row: ArchiveRow) -> dict[str, object]:
+    if row.kind == "tool_call":
+        name = row.name or ""
+        return {
+            "id": row.item_id,
+            "at": row.at,
+            "who": WHO[row.kind],
+            "text": tool_line(name, row.text),
+            "name": name,
+            "skill": is_skill(name),
+            "status": "error" if row.data.get("is_error") else "done",
+        }
+    return {
+        "id": row.item_id,
+        "at": row.at,
+        "who": WHO[row.kind],
+        "text": "" if row.kind == "summary" else row.text,
+    }
 
 
 def message(session_id: str, rows: Sequence[ArchiveRow]) -> str:
@@ -18,15 +44,7 @@ def message(session_id: str, rows: Sequence[ArchiveRow]) -> str:
         {
             "type": "history",
             "session_id": session_id,
-            "items": [
-                {
-                    "id": row.item_id,
-                    "at": row.at,
-                    "who": WHO[row.kind],
-                    "text": "" if row.kind == "summary" else row.text,
-                }
-                for row in rows
-            ],
+            "items": [item(row) for row in rows],
         },
         ensure_ascii=False,
     )

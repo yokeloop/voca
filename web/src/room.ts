@@ -63,8 +63,22 @@ export interface CardsState {
 export interface HistoryItem {
   id: string;
   at: number;
-  who: "вы" | "агент" | "сжатие";
+  who: "вы" | "агент" | "сжатие" | "инструмент";
   text: string;
+  name?: string;
+  skill?: boolean;
+  status?: "done" | "error";
+}
+
+export type ToolStatus = "running" | "done" | "error" | "cancelled";
+
+export interface ToolCall {
+  call_id: string;
+  name: string;
+  text: string;
+  skill: boolean;
+  status: ToolStatus;
+  at: number;
 }
 
 export type TaskStatus =
@@ -106,6 +120,7 @@ export interface Handlers {
   history(items: HistoryItem[]): void;
   tasks(cards: TaskCard[]): void;
   task(card: TaskCard): void;
+  tool(call: ToolCall): void;
   agentState(state: string | undefined): void;
   agentTrack(track: MediaStreamTrack | undefined): void;
   connection(state: ConnectionState): void;
@@ -258,6 +273,11 @@ export async function connect(
         handlers.tasks(message.tasks as TaskCard[]);
       } else if (message.type === "task") {
         handlers.task(message as TaskCard);
+      } else if (
+        message.type === "tool" &&
+        typeof message.call_id === "string"
+      ) {
+        handlers.tool(message as ToolCall);
       }
     } catch (error) {
       console.warn("voca.cards", error);

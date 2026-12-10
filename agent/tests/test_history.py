@@ -51,6 +51,7 @@ def row(
     text: str = "",
     call_id: str | None = None,
     name: str | None = None,
+    data: dict[str, Any] | None = None,
 ) -> ArchiveRow:
     return ArchiveRow(
         kind=kind,
@@ -59,7 +60,7 @@ def row(
         call_id=call_id,
         name=name,
         text=text,
-        data={},
+        data=data or {},
     )
 
 
@@ -71,6 +72,23 @@ def archive(tmp_path: Path) -> tuple[SessionStore, Session]:
         row("assistant", "a1", 2.0, "здравствуйте"),
         row("tool_call", "t1", 3.0, call_id="c1", name="delegate"),
         row("tool_result", "r1", 4.0, call_id="c1", name="delegate"),
+        row(
+            "tool_call",
+            "t2",
+            4.5,
+            '{"timezone": "Asia/Tokyo"}',
+            call_id="c2",
+            name="get_time",
+        ),
+        row(
+            "tool_result",
+            "r2",
+            4.6,
+            "{}",
+            call_id="c2",
+            name="get_time",
+            data={"is_error": True},
+        ),
         row("user", "u2", 5.0, "как дела"),
         row("assistant", "a2", 6.0, "хорошо"),
         row("summary", "s1", 5.0 - 1e-6, "пересказ беседы"),
@@ -86,6 +104,23 @@ def test_message_schema() -> None:
         row("user", "u1", 1.0, "привет"),
         row("assistant", "a1", 2.0, "здравствуйте"),
         row("summary", "s1", 0.5, "пересказ"),
+        row(
+            "tool_call",
+            "t1",
+            3.0,
+            '{"name": "morning-brief"}',
+            call_id="c1",
+            name="skill_read",
+        ),
+        row(
+            "tool_call",
+            "t2",
+            4.0,
+            '{"timezone": "Asia/Tokyo"}',
+            call_id="c2",
+            name="get_time",
+            data={"is_error": True},
+        ),
     ]
     assert json.loads(message("s", rows)) == {
         "type": "history",
@@ -94,15 +129,52 @@ def test_message_schema() -> None:
             {"id": "u1", "at": 1.0, "who": "вы", "text": "привет"},
             {"id": "a1", "at": 2.0, "who": "агент", "text": "здравствуйте"},
             {"id": "s1", "at": 0.5, "who": "сжатие", "text": ""},
+            {
+                "id": "t1",
+                "at": 3.0,
+                "who": "инструмент",
+                "text": "Скилл · morning-brief",
+                "name": "skill_read",
+                "skill": True,
+                "status": "done",
+            },
+            {
+                "id": "t2",
+                "at": 4.0,
+                "who": "инструмент",
+                "text": "Время · Asia/Tokyo",
+                "name": "get_time",
+                "skill": False,
+                "status": "error",
+            },
         ],
     }
+
+
+def test_history_hides_free_text() -> None:
+    rows = [
+        row(
+            "tool_call",
+            "t1",
+            1.0,
+            '{"op": "add", "text": "секрет"}',
+            call_id="c1",
+            name="memory_write",
+        )
+    ]
+    (item,) = json.loads(message("s", rows))["items"]
+    assert item["text"] == "Память · запись"
+    assert "секрет" not in json.dumps(item, ensure_ascii=False)
 
 
 def test_recent_keeps_last_replies(tmp_path: Path) -> None:
     store, session = archive(tmp_path)
     recent = store.recent(session.id, 5)
     assert [item.item_id for item in recent] == ["u2", "a2", "s1", "u3", "a3"]
-    assert not {item.kind for item in recent} & {"tool_call", "tool_result"}
+    everything = {item.item_id: item for item in store.recent(session.id, 20)}
+    assert "t2" in everything
+    assert not set(everything) & {"t1", "r1", "r2"}
+    assert everything["t2"].data["is_error"] is True
     assert store.recent(session.id, 0) == []
     store.close()
 
