@@ -12,7 +12,13 @@ from livekit.agents.voice import (
 )
 
 from voca.speech.prepare import Prepared
-from voca.telemetry.jsonl import Fragments, JsonlLog, TurnTracker, turn_row
+from voca.telemetry.jsonl import (
+    Fragments,
+    JsonlLog,
+    TurnTracker,
+    append_event,
+    turn_row,
+)
 
 
 def llm_metrics() -> LLMMetrics:
@@ -173,3 +179,43 @@ def test_jsonl_log(tmp_path: Path) -> None:
     assert rows[0]["turn"] == 0
     assert rows[1]["turn"] == 1
     assert rows[1]["text"] == "Привет"
+
+
+def test_append_event(tmp_path: Path) -> None:
+    path = tmp_path / "state" / "events.jsonl"
+    append_event(
+        path, "cli", "models", action="load", by="cli", names=["llm"], error=None
+    )
+    append_event(
+        path, "cli", "models", action="unload", by="cli", names=["llm"], error=None
+    )
+    rows = [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
+    assert len(rows) == 2
+    for row in rows:
+        assert row["session"] == "cli"
+        assert row["turn"] == 0
+        assert row["device"] == ""
+        assert row["kind"] == "models"
+        assert isinstance(row["ts"], float)
+        assert row["by"] == "cli"
+        assert row["names"] == ["llm"]
+        assert row["error"] is None
+    assert [row["action"] for row in rows] == ["load", "unload"]
+
+
+def test_append_event_failure(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    append_event(
+        tmp_path / "file" / "events.jsonl",
+        "cli",
+        "models",
+        action="load",
+        by="cli",
+        names=["llm"],
+        error=None,
+    )
+    lines = capsys.readouterr().err.splitlines()
+    assert len(lines) == 1
+    assert "событие models не записано" in lines[0]
