@@ -178,6 +178,9 @@ function setView(view: "chat" | "tasks"): void {
   feed.dataset.view = view;
   chatTab.setAttribute("aria-pressed", String(view === "chat"));
   tasksTab.setAttribute("aria-pressed", String(view === "tasks"));
+  if (view === "chat") {
+    scrollChatToBottom();
+  }
 }
 
 function toggleOpen(kind: Open): void {
@@ -439,7 +442,11 @@ export function render(app: HTMLElement): {
 }
 
 export function setScreen(view: ScreenView): void {
+  const previous = document.documentElement.dataset.screen;
   document.documentElement.dataset.screen = view.kind;
+  if (view.kind === "main" && previous !== "main") {
+    scrollChatToBottom();
+  }
   statusTitle.textContent = view.title;
   statusSub.textContent = view.sub;
   stateExtra.textContent = view.short === "" ? "" : ` · ${view.short}`;
