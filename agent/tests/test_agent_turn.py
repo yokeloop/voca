@@ -130,6 +130,31 @@ def test_changed_instructions_reach_turn(tmp_path: Path) -> None:
     assert written[0]["sha256"] != first
 
 
+def test_skill_skipped_once_per_change(tmp_path: Path) -> None:
+    agent, directory, events, _ = make_agent(tmp_path)
+    broken = directory / "skills" / "broken"
+    broken.mkdir(parents=True)
+    (broken / "SKILL.md").write_text("без frontmatter", encoding="utf-8")
+
+    def turn() -> list[dict[str, object]]:
+        asyncio.run(
+            agent.on_user_turn_completed(llm.ChatContext.empty(), user_message())
+        )
+        return [row for row in rows(events) if row["kind"] == "skill_skipped"]
+
+    turn()
+    written = turn()
+    assert len(written) == 1
+    assert written[0]["skipped"] == [
+        {"path": str((broken / "SKILL.md").absolute()), "reason": "нет frontmatter"}
+    ]
+    shutil.rmtree(broken)
+    written = turn()
+    assert len(written) == 2
+    assert written[1]["skipped"] == []
+    assert len(turn()) == 2
+
+
 def test_trim_persists_and_rewrites_turn(tmp_path: Path) -> None:
     agent, _, events, _ = make_agent(tmp_path, ctx_high=50, ctx_low=20)
     ctx = llm.ChatContext.empty()

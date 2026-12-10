@@ -89,6 +89,7 @@ from voca.conversation.route import (
     read_check,
     task_input,
 )
+from voca.conversation.skills import skipped_rows
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
     Answer,
@@ -542,6 +543,7 @@ class VocaAgent(Agent):
         super().__init__(instructions=text, chat_ctx=chat_ctx, tools=[*(tools or [])])
         self.loader = loader
         self.current = instructions
+        self.skipped = instructions.skipped
         self.log = log
         self.complete = complete
         self.memory_path = memory_path
@@ -1867,6 +1869,9 @@ class VocaAgent(Agent):
                 error=loaded.error,
             )
             self.cards.set_instructions(loaded)
+        if loaded.skipped != self.skipped:
+            self.skipped = loaded.skipped
+            self.log.write("skill_skipped", skipped=skipped_rows(loaded.skipped))
         if await self.accept_compaction():
             changed = True
             reload = True

@@ -35,6 +35,7 @@ from voca.app.wiring import (
     make_memory_model,
     make_summarizer,
     make_tools,
+    skill_limits,
 )
 from voca.clientio.actions import bind_actions, bind_activation, bind_claim
 from voca.clientio.browser import BrowserRpc
@@ -45,6 +46,7 @@ from voca.config import Settings, config_path
 from voca.conversation.agent import VocaAgent, records
 from voca.conversation.instructions import InstructionError, InstructionLoader
 from voca.conversation.memory_keeper import MemoryKeeper
+from voca.conversation.skills import skipped_rows
 from voca.delegation.hermes import HermesBackend
 from voca.delegation.service import DelegationService
 from voca.delegation.sqlite import SqliteTaskRepository, TaskStoreError
@@ -63,7 +65,7 @@ def prewarm(proc: JobProcess) -> None:
 
 async def entrypoint(ctx: JobContext) -> None:
     settings = Settings()
-    loader = InstructionLoader(settings.instructions_dir)
+    loader = InstructionLoader(settings.instructions_dir, limits=skill_limits(settings))
     instructions = loader.load()
     await ctx.connect()
     log = JsonlLog(settings.state_dir / "events.jsonl", session=ctx.job.id)
@@ -73,6 +75,8 @@ async def entrypoint(ctx: JobContext) -> None:
         source=instructions.source,
         error=None,
     )
+    if instructions.skipped:
+        log.write("skill_skipped", skipped=skipped_rows(instructions.skipped))
     await check_context(settings, log)
     store = SessionStore.open(settings.session.path)
     current = store.open_session()
@@ -344,7 +348,9 @@ def run(mode: str, rest: list[str]) -> None:
         )
         sys.exit(1)
     try:
-        InstructionLoader(settings.instructions_dir).load()
+        InstructionLoader(
+            settings.instructions_dir, limits=skill_limits(settings)
+        ).load()
     except InstructionError as error:
         print(
             f"voca agent: инструкции не загружены: {error}; "
