@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Any, Literal, Self, cast
 
 import pytest
+from livekit import rtc
 from livekit.agents import RunContext, StopResponse, ToolError, llm, stt
 from livekit.agents.voice import AgentSession
 from livekit.agents.voice.agent_activity import ActivityClosedError
@@ -18,7 +19,9 @@ from livekit.agents.voice.events import (
     UserStateChangedEvent,
 )
 
+from voca.app.active import ActiveDevice
 from voca.clientio.cards import CardState
+from voca.clientio.history import HistoryChannel
 from voca.config import DecisionConfig
 from voca.conversation import agent as agent_module
 from voca.conversation.agent import (
@@ -861,6 +864,55 @@ def test_delivery_waits_for_presence_and_history(tmp_path: Path) -> None:
         assert session.replies[0][2] is True
         assert "Ответ." in session.replies[0][0]
         assert EVENT_PROMPT in session.replies[0][0]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_no_delivery_without_active_device(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        stand.backend.created = ["run_1"]
+        stand.backend.runs["run_1"] = [
+            RunState("run_1", TaskStatus.SUCCEEDED, result="Ответ.")
+        ]
+        permissions: list[dict[str, Any]] = []
+        room = SimpleNamespace(
+            remote_participants={"user-a": object(), "user-b": object()},
+            local_participant=SimpleNamespace(
+                set_track_subscription_permissions=lambda **kwargs: permissions.append(
+                    kwargs
+                )
+            ),
+        )
+        stub = SimpleNamespace(
+            set_active=lambda identity: None,
+            publish=lambda: None,
+            send_tasks=lambda identity: None,
+            send=lambda identity: None,
+        )
+        device = ActiveDevice(
+            cast(rtc.Room, room),
+            lambda identity: None,
+            cast(CardState, stub),
+            cast(HistoryChannel, stub),
+            stand.agent.set_present,
+            cast(JsonlLog, SimpleNamespace(device="")),
+        )
+        device.joined("user-a")
+        device.joined("user-b")
+        stand.history.set()
+        session = FakeSession()
+        stand.start(session)
+        device.left("user-a")
+        del room.remote_participants["user-a"]
+        await stand.agent.delegate(ctx("call-1"), "сделай")
+        await until(lambda: stand.repo.tasks["call-1"].status == TaskStatus.SUCCEEDED)
+        await settle()
+        assert session.replies == []
+        assert device.claim("user-b") == {"ok": True}
+        await until(lambda: len(session.replies) == 1)
+        assert "Ответ." in session.replies[0][0]
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

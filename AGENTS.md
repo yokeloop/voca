@@ -7,7 +7,7 @@ Hermes. This file is the working contract for agents and contributors.
 ## Layout
 
 - `agent/` — the Python package `voca` (uv project, Python 3.13). `voca web`
-  serves the page, `GET /healthz`, `POST /api/token` (a token that dispatches the agent `voca`) and `/api/models`
+  serves the page, `/lab.html`, `/manifest.webmanifest`, `/sw.js` and the icons (`icon-192.png`, `icon-512.png`, `icon-maskable-512.png`, `apple-touch-icon.png`) — the root files of `web/dist` listed in `ROOT_FILES` of `app/web.py` —, `GET /healthz`, `POST /api/token` (a token that dispatches the agent `voca`) and `/api/models`
   («Model memory», README 1.4); `voca models` is the model unload and load CLI.
   `voca agent {dev|start|console}` runs the LiveKit worker: `app/worker.py`
   (prewarm, entrypoint, `WorkerOptions` with `agent_name` `voca`, run as an
@@ -63,7 +63,18 @@ Hermes. This file is the working contract for agents and contributors.
   `~/.voca/config.toml` (`VOCA_CONFIG`), outside the repository.
 - `web/` — the page (Vite + TypeScript, `livekit-client`); `pnpm --dir web build`
   writes `web/dist/`, which `voca web` serves. The model block is
-  `web/src/models.ts`.
+  `web/src/models.ts`; `web/src/main.ts` derives the eye state and the ring
+  marks from the room, the cards and the models.
+  `web/lab.html` with `web/src/lab.ts` is the eye lab, the second Vite entry
+  (`web/vite.config.ts`), served at `/lab.html`; `web/src/eye/` is the eye
+  module — `mountEye(canvas)`, the fairy eye (Canvas 2D), the state table and palette (`look.ts`),
+  the frame loop (`frames.ts`) and the ring (`ring.ts`); it does not import
+  `livekit-client`; `web/src/level.ts` is the level 0..1 of an audio track
+  (`levelDb` of `timing.ts`) — the agent's track for the eye and the
+  microphone for its button.
+  `web/public/` holds the web app manifest, `sw.js` (minimal, caches nothing;
+  registered in `web/src/main.ts`) and the icons of the waiting eye; Vite
+  copies them to the root of `web/dist/`.
 - `bench/` — stand scripts and their reports; they run in the `agent/`
   environment (`bench/README.md`).
 - `scripts/` — the stand: `up.sh`, `down.sh`, `run.sh` (the table of
@@ -482,13 +493,31 @@ classes come from `livekit-api` in the `agent/` environment.
   `voca.cards`: `{"type": "state", "instructions_sha256",
   "instructions_source": "fresh"|"last_valid", "instructions_error":
   string|null, "components": {"stt", "llm", "tts": "ok"|"down"}, "mode":
-  "off"|"wait"|"talk"}`. `mode` is the wait mode of the agent (README 1.1
+  "off"|"wait"|"talk", "active": "user-<device>"|null}`. `mode` is the wait mode of the agent (README 1.1
   «Wait mode»): `[activation].enabled` at job start, then the voice (the
   name), the idle timeout, an `end` answer of the decision model or a stop
   phrase, a Hermes announcement or the page's buttons; the message goes out on
   every change of `mode`.
 - The message goes out at the start of the session, when a participant
   connects and on every change.
+- `active` is the active device: the one `user-*` participant the agent
+  listens to and speaks through, or `null`. A `user-*` participant that
+  connects while `active` is `null` becomes active («auto if empty»).
+  `voca.claim` with `{}` makes the caller (`caller_identity`, a `user-*` in the
+  room) active and answers `{"ok": true}`; any other caller or payload gives
+  «неверный запрос». When the active participant leaves while others stay,
+  `active` is `null` until a `voca.claim` or a new connect; a short
+  reconnect keeps it. RoomIO is linked to the active participant, and by the
+  track subscription permissions only it receives the agent's audio.
+  `voca.approve`, `voca.cancel_task` and `voca.activation` from a participant
+  that is not active give `{"ok": false, "error": "устройство не активно"}`.
+  `state` and `tasks` go to a connecting participant from the active-device
+  logic; on `voca.claim` the agent sends `tasks` and `history` to the new
+  active participant again. Hermes events are delivered only while there is
+  an active device. A connected page that is not the active device shows
+  «отключено» and «Активировать», hides the mode buttons, the microphone
+  button, the components line, the tasks and the transcript, does not publish
+  the microphone and plays only the agent's audio.
 - A component is `down` after an unrecoverable error and `ok` after the first
   metric of that stage.
 - `instructions_error` is an addition to `derive:eb1id854:§5`;
@@ -513,17 +542,24 @@ classes come from `livekit-api` in the `agent/` environment.
   no `tasks` message.
 - The page replaces its task block with every `tasks` message; a `task`
   message updates one card by `tool_call_id`, and a new one goes on top.
+  The page keeps every card, while the requests list shows only
+  `waiting_approval` and `waiting_answer` cards; a card that leaves these
+  statuses leaves the list. The badge of the «Запросы» button is
+  `ringMarks().pending`, the same count as the ticks on the ring, and 0 in
+  `offline` and `inactive`.
 - The task block is separate from the transcript: neither `history` nor a
-  disconnect clears it. A card shows the status, the text, the full result,
-  the error and «озвучено» once `delivered_at` is set. A `waiting_approval`
-  card also shows `description`, `command` and the buttons «Подтвердить» and «Отклонить»
-  (only with a `request_id`); every open card has «Отменить задачу». A
-  `waiting_answer` card shows «ждёт ответа», «Hermes спрашивает: <question>»
-  and the choices; it has no answer buttons, the answer is spoken.
-- The status line shows «Жду обращения» in `wait`, «Разговор · <agent
-  state>» in `talk` («Разговор» alone without a known agent state), the agent
-  state as before in `off`; connection states («отключено», «подключение…»)
-  go first. Under it the buttons «Ждать обращения» (enabled in `off` and
+  disconnect clears it. A card in the list shows the status and the text in
+  two lines, without the result, the error and «озвучено». A
+  `waiting_approval` card also shows «Hermes просит: <description>», the
+  `command` cut to 120 characters and the buttons «Подтвердить» and
+  «Отклонить» (only with a `request_id`); every card in the list has
+  «Отменить». A `waiting_answer` card shows «ждёт ответа», «Hermes
+  спрашивает: <question>», the choices and «ответьте голосом»; it has no
+  answer buttons, the answer is spoken.
+- The label under the eye is the eye state («нет связи», «отключено»,
+  «спит», «жду обращения», «слушает», «думает», «говорит»), with
+  «переподключение через N с» written over it until the next update. The
+  buttons «Ждать обращения» (enabled in `off` and
   `talk`) and «Слушать всё» (enabled in `wait` and `talk`) call
   `voca.activation` with `wait` and `off`; both are disabled without a
   connection or a known mode and while the call runs; an error shows
@@ -547,7 +583,7 @@ classes come from `livekit-api` in the `agent/` environment.
   The switch always acts, also while the approval stream is open or Hermes
   waits for an answer or an approval: while waiting, a spoken answer to an
   open request needs the name; the card buttons keep working.
-- The agent calls RPC methods of the linked `user-*` participant:
+- The agent calls RPC methods of the active `user-*` participant:
   `voca.microphone` only with `{"enabled": false}` (any other payload gives
   «неверный запрос») and `voca.leave` with `{}`. The answer is `{"ok": true}`
   or `{"ok": false, "error"}`, response timeout 5 s. On `voca.leave` the page

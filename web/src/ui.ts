@@ -1,4 +1,4 @@
-import { ConnectionState } from "livekit-client";
+import type { EyeState } from "./eye/index.ts";
 import type {
   ActionResult,
   CardsState,
@@ -7,26 +7,41 @@ import type {
   TaskCard,
   Transcript,
 } from "./room";
+import { unlockSignals } from "./signals.ts";
 
 export type TaskAction = {
   kind: "approve" | "deny" | "cancel";
   card: TaskCard;
 };
 
-const AGENT_LABELS: Record<string, string> = {
-  initializing: "агент запускается",
+const STATE_LABELS: Record<EyeState, string> = {
+  offline: "нет связи",
+  inactive: "отключено",
+  asleep: "спит",
+  waiting: "жду обращения",
   listening: "слушает",
   thinking: "думает",
   speaking: "говорит",
 };
 
 let button: HTMLButtonElement;
+let activateButton: HTMLButtonElement;
 let microphoneButton: HTMLButtonElement;
+let microphoneText: HTMLSpanElement;
+let meter: HTMLSpanElement;
 let status: HTMLParagraphElement;
 let components: HTMLParagraphElement;
 let errors: HTMLParagraphElement;
+let subtitles: HTMLDivElement;
+let subtitle: HTMLParagraphElement;
+let panel: HTMLElement;
+let panelKind: "tasks" | "history" | undefined;
+let tasksButton: HTMLButtonElement;
+let historyButton: HTMLButtonElement;
 let tasks: HTMLOListElement;
 let transcript: HTMLOListElement;
+let empty: HTMLParagraphElement;
+let badge: HTMLSpanElement;
 const rows = new Map<string, HTMLLIElement>();
 const taskRows = new Map<string, HTMLLIElement>();
 let onTaskAction: ((action: TaskAction) => Promise<ActionResult>) | undefined;
@@ -34,7 +49,6 @@ let waitButton: HTMLButtonElement;
 let allButton: HTMLButtonElement;
 let currentMode: Mode | undefined;
 let onMode: ((mode: "off" | "wait") => Promise<ActionResult>) | undefined;
-let audio: AudioContext | undefined;
 
 export function setTaskActions(
   handler: (action: TaskAction) => Promise<ActionResult>,
@@ -53,7 +67,7 @@ function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
   element.type = "button";
   element.textContent = label;
   element.addEventListener("click", async () => {
-    unlockChime();
+    unlockSignals();
     waitButton.disabled = true;
     allButton.disabled = true;
     const result =
@@ -68,41 +82,162 @@ function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
   return element;
 }
 
+function plainButton(label: string): HTMLButtonElement {
+  const element = document.createElement("button");
+  element.type = "button";
+  element.textContent = label;
+  return element;
+}
+
+export function openPanel(kind: "tasks" | "history" | undefined): void {
+  panelKind = kind === panelKind ? undefined : kind;
+  panel.hidden = panelKind === undefined;
+  tasks.hidden = panelKind !== "tasks";
+  transcript.hidden = panelKind !== "history";
+  syncEmpty();
+  if (panelKind === "history") {
+    scrollToBottom();
+  }
+}
+
+function atBottom(): boolean {
+  return panel.scrollHeight - panel.scrollTop - panel.clientHeight < 8;
+}
+
+function scrollToBottom(): void {
+  panel.scrollTop = panel.scrollHeight;
+}
+
 export function render(app: HTMLElement): {
   connect: HTMLButtonElement;
+  activate: HTMLButtonElement;
   microphone: HTMLButtonElement;
+  canvas: HTMLCanvasElement;
+  service: HTMLDetailsElement;
 } {
-  const title = document.createElement("h1");
-  title.textContent = "VOCA";
-  button = document.createElement("button");
-  button.type = "button";
-  microphoneButton = document.createElement("button");
-  microphoneButton.type = "button";
-  status = document.createElement("p");
-  const modes = document.createElement("div");
+  button = plainButton("");
+  activateButton = plainButton("Активировать");
+  microphoneButton = plainButton("");
+  microphoneText = document.createElement("span");
+  meter = document.createElement("span");
+  meter.className = "meter";
+  microphoneButton.append(microphoneText, meter);
   waitButton = modeButton("Ждать обращения", "wait");
   allButton = modeButton("Слушать всё", "off");
-  modes.append(waitButton, allButton);
-  components = document.createElement("p");
-  errors = document.createElement("p");
+  tasksButton = plainButton("Запросы");
+  badge = document.createElement("span");
+  badge.className = "badge";
+  badge.hidden = true;
+  tasksButton.append(badge);
+  tasksButton.addEventListener("click", () => openPanel("tasks"));
+  historyButton = plainButton("История");
+  historyButton.addEventListener("click", () => openPanel("history"));
+
+  const canvas = document.createElement("canvas");
   tasks = document.createElement("ol");
   transcript = document.createElement("ol");
-  app.replaceChildren(
-    title,
-    button,
+  empty = document.createElement("p");
+  empty.className = "empty";
+  empty.textContent = "Запросов нет";
+  empty.hidden = true;
+  const close = plainButton("Закрыть");
+  close.addEventListener("click", () => openPanel(undefined));
+  panel = document.createElement("section");
+  panel.className = "panel";
+  panel.hidden = true;
+  panel.append(close, tasks, empty, transcript);
+  let start: { x: number; y: number } | undefined;
+  panel.addEventListener("pointerdown", (event) => {
+    start = { x: event.clientX, y: event.clientY };
+  });
+  panel.addEventListener("pointerup", (event) => {
+    if (start === undefined) {
+      return;
+    }
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    start = undefined;
+    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy)) {
+      openPanel(undefined);
+    }
+  });
+  panel.addEventListener("pointercancel", () => {
+    start = undefined;
+  });
+  document.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && panelKind !== undefined) {
+      openPanel(undefined);
+    }
+  });
+  const eye = document.createElement("div");
+  eye.className = "eye";
+  eye.append(canvas, panel);
+
+  status = document.createElement("p");
+  status.className = "state";
+  errors = document.createElement("p");
+  errors.className = "error";
+  subtitles = document.createElement("div");
+  subtitles.className = "subtitles";
+  subtitle = document.createElement("p");
+  subtitles.append(subtitle);
+  const screen = document.createElement("div");
+  screen.className = "screen";
+  screen.append(eye, status, errors, subtitles);
+
+  const actions = document.createElement("div");
+  actions.className = "actions";
+  actions.append(
     microphoneButton,
-    status,
-    modes,
-    components,
-    errors,
-    tasks,
-    transcript,
+    button,
+    activateButton,
+    waitButton,
+    allButton,
+    tasksButton,
+    historyButton,
   );
+
+  components = document.createElement("p");
+  const summary = document.createElement("summary");
+  summary.textContent = "Служебное";
+  const service = document.createElement("details");
+  service.className = "service";
+  service.append(summary, components);
+
+  app.replaceChildren(screen, actions, service);
   setConnected(false);
   setMicrophoneLabel(true);
+  setMicrophoneLevel(0);
   setCards(undefined);
   setMode(undefined);
-  return { connect: button, microphone: microphoneButton };
+  setActive(undefined);
+  clearSubtitle();
+  return {
+    connect: button,
+    activate: activateButton,
+    microphone: microphoneButton,
+    canvas,
+    service,
+  };
+}
+
+export function setActive(active: boolean | undefined): void {
+  const inactive = active === false;
+  for (const element of [
+    waitButton,
+    allButton,
+    microphoneButton,
+    tasksButton,
+    historyButton,
+    subtitles,
+    components,
+  ]) {
+    element.hidden = inactive;
+  }
+  if (inactive) {
+    openPanel(undefined);
+  }
+  activateButton.hidden = !inactive;
 }
 
 export function setConnected(connected: boolean): void {
@@ -110,9 +245,26 @@ export function setConnected(connected: boolean): void {
 }
 
 export function setMicrophoneLabel(enabled: boolean): void {
-  microphoneButton.textContent = enabled
-    ? "Микрофон: включён"
-    : "Микрофон: выключен";
+  microphoneText.textContent = enabled ? "Микрофон: вкл" : "Микрофон: выкл";
+}
+
+export function setMicrophoneLevel(value: number): void {
+  meter.style.setProperty("--level", String(value));
+}
+
+export function showSubtitle(text: string): void {
+  subtitle.textContent = text;
+  subtitles.style.visibility = "visible";
+}
+
+export function clearSubtitle(): void {
+  subtitle.textContent = "";
+  subtitles.style.visibility = "hidden";
+}
+
+export function setPendingCount(count: number): void {
+  badge.textContent = String(count);
+  badge.hidden = count === 0;
 }
 
 export function setState(text: string): void {
@@ -129,50 +281,8 @@ export function setMode(mode: Mode | undefined): void {
   applyModeButtons();
 }
 
-export function unlockChime(): void {
-  if (audio === undefined) {
-    audio = new AudioContext();
-  }
-  void audio.resume();
-}
-
-export function chime(): void {
-  if (audio === undefined || audio.state !== "running") {
-    return;
-  }
-  const t = audio.currentTime;
-  const oscillator = audio.createOscillator();
-  oscillator.type = "sine";
-  oscillator.frequency.value = 880;
-  const gain = audio.createGain();
-  gain.gain.setValueAtTime(0.0001, t);
-  gain.gain.exponentialRampToValueAtTime(0.2, t + 0.01);
-  gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.15);
-  oscillator.connect(gain);
-  gain.connect(audio.destination);
-  oscillator.start(t);
-  oscillator.stop(t + 0.15);
-}
-
-export function stateLabel(
-  connection: ConnectionState,
-  agent: string | undefined,
-  mode: Mode | undefined,
-): string {
-  if (connection === ConnectionState.Disconnected) {
-    return "отключено";
-  }
-  if (connection !== ConnectionState.Connected) {
-    return "подключение…";
-  }
-  if (mode === "wait") {
-    return "Жду обращения";
-  }
-  if (mode === "talk") {
-    const label = agent !== undefined ? AGENT_LABELS[agent] : undefined;
-    return label ? `Разговор · ${label}` : "Разговор";
-  }
-  return (agent !== undefined && AGENT_LABELS[agent]) || "ждём агента";
+export function stateLabel(state: EyeState): string {
+  return STATE_LABELS[state];
 }
 
 const COMPONENT_NAMES = [
@@ -223,23 +333,32 @@ export function replaceHistory(items: HistoryItem[]): void {
   transcript.replaceChildren(
     ...items.map(({ who, text }) => {
       const row = document.createElement("li");
+      row.className = "history-row";
       row.textContent =
         who === "сжатие" ? "— контекст сжат —" : `${who}: ${text}`;
       row.style.opacity = "1";
       return row;
     }),
   );
+  if (panelKind === "history") {
+    scrollToBottom();
+  }
 }
 
 export function upsertSegment({ segment, who, text, final }: Transcript): void {
+  const follow = panelKind === "history" && atBottom();
   let row = rows.get(segment);
   if (row === undefined) {
     row = document.createElement("li");
+    row.className = "history-row";
     rows.set(segment, row);
     transcript.append(row);
   }
   row.textContent = `${who}: ${text}`;
   row.style.opacity = final ? "1" : "0.6";
+  if (follow) {
+    scrollToBottom();
+  }
 }
 
 const TASK_LABELS: Record<TaskCard["status"], string> = {
@@ -252,13 +371,9 @@ const TASK_LABELS: Record<TaskCard["status"], string> = {
   failed: "не выполнено",
 };
 
-const OPEN = new Set<TaskCard["status"]>([
-  "queued",
-  "running",
-  "waiting_approval",
-  "waiting_answer",
-  "unknown",
-]);
+function isPending(card: TaskCard): boolean {
+  return card.status === "waiting_approval" || card.status === "waiting_answer";
+}
 
 function paragraph(text: string): HTMLParagraphElement {
   const element = document.createElement("p");
@@ -266,34 +381,31 @@ function paragraph(text: string): HTMLParagraphElement {
   return element;
 }
 
-function preformatted(text: string): HTMLPreElement {
-  const element = document.createElement("pre");
-  element.textContent = text;
-  element.style.whiteSpace = "pre-wrap";
-  element.style.overflowWrap = "anywhere";
-  return element;
-}
-
 function fillTask(row: HTMLLIElement, card: TaskCard): void {
-  const parts: HTMLElement[] = [
-    paragraph(
-      card.delivered_at !== null
-        ? `${TASK_LABELS[card.status]} · озвучено`
-        : TASK_LABELS[card.status],
-    ),
-    paragraph(card.text),
-  ];
+  const status = paragraph(TASK_LABELS[card.status]);
+  status.className = "task-status";
+  const text = paragraph(card.text);
+  text.className = "task-text";
+  const parts: HTMLElement[] = [status, text];
   if (card.status === "waiting_approval" && card.approval !== null) {
-    parts.push(
-      paragraph(`Hermes просит: ${card.approval.description ?? ""}`),
-      preformatted(card.approval.command ?? ""),
-    );
+    parts.push(paragraph(`Hermes просит: ${card.approval.description ?? ""}`));
+    const command = card.approval.command;
+    if (command !== null) {
+      const element = document.createElement("pre");
+      element.className = "task-command";
+      element.textContent =
+        command.length > 120 ? `${command.slice(0, 120)}…` : command;
+      parts.push(element);
+    }
   }
   if (card.status === "waiting_answer" && card.question !== null) {
     parts.push(paragraph(`Hermes спрашивает: ${card.question.question}`));
     if (card.question.choices.length > 0) {
       parts.push(paragraph(`Варианты: ${card.question.choices.join(", ")}`));
     }
+    const hint = paragraph("ответьте голосом");
+    hint.className = "task-hint";
+    parts.push(hint);
   }
   const buttons: HTMLButtonElement[] = [];
   const action = (kind: TaskAction["kind"], label: string) => {
@@ -325,43 +437,48 @@ function fillTask(row: HTMLLIElement, card: TaskCard): void {
     action("approve", "Подтвердить");
     action("deny", "Отклонить");
   }
-  if (OPEN.has(card.status)) {
-    action("cancel", "Отменить задачу");
-  }
-  if (card.result !== null) {
-    parts.push(preformatted(card.result));
-  }
-  if (card.error !== null) {
-    parts.push(paragraph(`ошибка: ${card.error}`));
-  }
-  if (buttons.length > 0) {
-    const actions = document.createElement("p");
-    actions.append(...buttons);
-    parts.push(actions);
-  }
+  action("cancel", "Отменить");
+  const actions = document.createElement("p");
+  actions.append(...buttons);
+  parts.push(actions);
   row.replaceChildren(...parts);
+}
+
+function syncEmpty(): void {
+  empty.hidden = panelKind !== "tasks" || tasks.childElementCount > 0;
 }
 
 export function replaceTasks(cards: TaskCard[]): void {
   taskRows.clear();
   tasks.replaceChildren(
-    ...cards.map((card) => {
+    ...cards.filter(isPending).map((card) => {
       const row = document.createElement("li");
       fillTask(row, card);
       taskRows.set(card.tool_call_id, row);
       return row;
     }),
   );
+  syncEmpty();
 }
 
 export function upsertTask(card: TaskCard): void {
   const existing = taskRows.get(card.tool_call_id);
+  if (!isPending(card)) {
+    if (existing !== undefined) {
+      taskRows.delete(card.tool_call_id);
+      existing.remove();
+    }
+    syncEmpty();
+    return;
+  }
   if (existing !== undefined) {
     fillTask(existing, card);
+    syncEmpty();
     return;
   }
   const row = document.createElement("li");
   fillTask(row, card);
   taskRows.set(card.tool_call_id, row);
   tasks.prepend(row);
+  syncEmpty();
 }

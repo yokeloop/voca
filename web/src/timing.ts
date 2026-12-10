@@ -72,8 +72,11 @@ export class ClientTiming {
       return;
     }
     this.context.resume().catch((error) => console.warn("voca.metrics", error));
+    this.mic?.source.disconnect();
     this.mic = this.probe(mic);
-    this.timer = setInterval(() => this.tick(), TICK_MS);
+    if (this.timer === null) {
+      this.timer = setInterval(() => this.tick(), TICK_MS);
+    }
   }
 
   addAgent(track: MediaStreamTrack): void {

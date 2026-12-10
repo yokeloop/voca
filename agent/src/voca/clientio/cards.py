@@ -71,6 +71,7 @@ class CardState:
         self.room: rtc.Room | None = None
         self.repo: TaskRepository | None = None
         self.sending: asyncio.Task[None] | None = None
+        self.active: str | None = None
 
     def message(self) -> str:
         return json.dumps(
@@ -81,6 +82,7 @@ class CardState:
                 "instructions_error": self.instructions.error,
                 "components": {name: self.components[name] for name in COMPONENTS},
                 "mode": self.mode,
+                "active": self.active,
             },
             ensure_ascii=False,
         )
@@ -105,6 +107,11 @@ class CardState:
             self.mode = mode
             self.publish()
 
+    def set_active(self, identity: str | None) -> None:
+        if self.active != identity:
+            self.active = identity
+            self.publish()
+
     def on_error(self, ev: ErrorEvent) -> str | None:
         if getattr(ev.error, "recoverable", False):
             return None
@@ -124,14 +131,9 @@ class CardState:
 
     def bind(self, room: rtc.Room) -> None:
         self.room = room
-        room.on("participant_connected", self.on_participant)
 
     def bind_tasks(self, repo: TaskRepository) -> None:
         self.repo = repo
-
-    def on_participant(self, participant: rtc.RemoteParticipant) -> None:
-        self.publish()
-        self.send_tasks(participant.identity)
 
     def publish(self) -> None:
         if self.room is None:

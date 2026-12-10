@@ -1,35 +1,59 @@
-import { ConnectionState, DisconnectReason, type Room } from "livekit-client";
+import {
+  ConnectionState,
+  DisconnectReason,
+  type LocalAudioTrack,
+} from "livekit-client";
+import { type EyeState, mountEye, type Ring } from "./eye/index.ts";
+import { type Level, level } from "./level.ts";
 import { mountModels } from "./models";
 import {
   act,
+  captureMicrophone,
   connect,
   deviceName,
   disconnect,
+  type CardsState,
   type Handlers,
+  type Link,
   type Mode,
   setTrackMuted,
+  type TaskCard,
+  type TaskStatus,
 } from "./room";
+import { audioContext, playSignal, unlockSignals } from "./signals.ts";
 import {
-  chime,
+  clearSubtitle,
+  errorLine,
   render,
   replaceHistory,
   replaceTasks,
+  setActive,
   setCards,
   setConnected,
   setErrorLine,
   setMicrophoneLabel,
+  setMicrophoneLevel,
   setMode,
   setModeAction,
+  setPendingCount,
   setState,
   setTaskActions,
+  showSubtitle,
   stateLabel,
-  unlockChime,
   upsertSegment,
   upsertTask,
 } from "./ui";
 
 const DELAYS = [1000, 2000, 4000, 8000, 15000];
 const LEAVE_DELAY_MS = 250;
+const END_WINDOW_MS = 2000;
+const EVENT_STATUSES = new Set<TaskStatus>([
+  "waiting_approval",
+  "waiting_answer",
+  "succeeded",
+  "failed",
+]);
+const COMPONENTS = ["stt", "llm", "tts"] as const;
 const FINAL_REASONS = new Set<DisconnectReason>([
   DisconnectReason.DUPLICATE_IDENTITY,
   DisconnectReason.PARTICIPANT_REMOVED,
@@ -37,26 +61,33 @@ const FINAL_REASONS = new Set<DisconnectReason>([
 
 const app = document.querySelector<HTMLElement>("#app");
 if (app) {
-  const { connect: button, microphone: microphoneButton } = render(app);
-  mountModels(app);
-  let room: Room | undefined;
+  const {
+    connect: button,
+    activate: activateButton,
+    microphone: microphoneButton,
+    canvas,
+    service,
+  } = render(app);
+  let link: Link | undefined;
   setTaskActions(async ({ kind, card }) => {
-    if (room === undefined) {
+    if (link === undefined) {
       return { ok: false, error: "нет подключения" };
     }
     if (kind === "cancel") {
-      return act(room, "voca.cancel_task", { tool_call_id: card.tool_call_id });
+      return act(link.room, "voca.cancel_task", {
+        tool_call_id: card.tool_call_id,
+      });
     }
-    return act(room, "voca.approve", {
+    return act(link.room, "voca.approve", {
       tool_call_id: card.tool_call_id,
       request_id: card.approval?.request_id ?? "",
       choice: kind === "approve" ? "once" : "deny",
     });
   });
   setModeAction(async (target) =>
-    room === undefined
+    link === undefined
       ? { ok: false, error: "нет подключения" }
-      : act(room, "voca.activation", { mode: target }),
+      : act(link.room, "voca.activation", { mode: target }),
   );
   let connection = ConnectionState.Disconnected;
   let agent: string | undefined;
@@ -67,7 +98,176 @@ if (app) {
   let generation = 0;
   let attempt = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const update = () => setState(stateLabel(connection, agent, mode));
+  let active: string | null | undefined;
+  let pending: LocalAudioTrack | undefined;
+  let published = false;
+  let cardsState: CardsState | undefined;
+  let endWait: "none" | "window" | "speech" = "none";
+  let endTimer: ReturnType<typeof setTimeout> | undefined;
+  let wasMine = false;
+  let lostPlayed = false;
+  let micChain: Promise<void> = Promise.resolve();
+  let asleep = false;
+  const cards = new Map<string, TaskCard>();
+  let agentLevel: Level | undefined;
+  let micLevel: Level | undefined;
+  let subtitleTimer: ReturnType<typeof setTimeout> | undefined;
+  let captionTimer: ReturnType<typeof setTimeout> | undefined;
+  const eye = mountEye(canvas, {
+    onFrame: () =>
+      setMicrophoneLevel(microphone && micLevel ? micLevel.read() : 0),
+  });
+  const isMine = (): boolean =>
+    link !== undefined && active === link.room.localParticipant.identity;
+  const cancelEnd = () => {
+    clearTimeout(endTimer);
+    endTimer = undefined;
+    endWait = "none";
+  };
+  const armEnd = () => {
+    cancelEnd();
+    if (agent === "speaking") {
+      endWait = "speech";
+      return;
+    }
+    endWait = "window";
+    endTimer = setTimeout(() => {
+      endTimer = undefined;
+      if (endWait === "window") {
+        endWait = "none";
+        if (isMine()) {
+          playSignal("end");
+        }
+      }
+    }, END_WINDOW_MS);
+  };
+  const eyeState = (): EyeState => {
+    if (!wanted) {
+      return "inactive";
+    }
+    if (connection !== ConnectionState.Connected || agent === undefined) {
+      return "offline";
+    }
+    if (
+      active !== undefined &&
+      active !== link?.room.localParticipant.identity
+    ) {
+      return "inactive";
+    }
+    if (agent === "speaking") {
+      return "speaking";
+    }
+    if (asleep) {
+      return "asleep";
+    }
+    if (mode === "wait") {
+      return "waiting";
+    }
+    if (agent === "thinking") {
+      return "thinking";
+    }
+    return "listening";
+  };
+  const ringMarks = (): Ring => {
+    const open = [...cards.values()];
+    return {
+      hermes: open.some(
+        (card) => card.status === "queued" || card.status === "running",
+      ),
+      pending: open.filter(
+        (card) =>
+          card.status === "waiting_approval" ||
+          card.status === "waiting_answer",
+      ).length,
+      micOff: !microphone,
+    };
+  };
+  const update = () => {
+    const state = eyeState();
+    if (state !== "offline") {
+      wasMine = isMine();
+      lostPlayed = false;
+    } else if (
+      wasMine &&
+      !lostPlayed &&
+      connection !== ConnectionState.SignalReconnecting
+    ) {
+      lostPlayed = true;
+      playSignal("error");
+    }
+    const marks = ringMarks();
+    eye.set(state, marks);
+    setPendingCount(
+      state === "offline" || state === "inactive" ? 0 : marks.pending,
+    );
+    setState(stateLabel(state));
+  };
+  const stopLevels = () => {
+    micLevel?.stop();
+    micLevel = undefined;
+    agentLevel?.stop();
+    agentLevel = undefined;
+    eye.level(null);
+  };
+  mountModels(service, (value) => {
+    if (asleep !== value) {
+      asleep = value;
+      update();
+    }
+  });
+  const transition = async (): Promise<void> => {
+    const current = link;
+    if (current === undefined) {
+      return;
+    }
+    const mine = active === current.room.localParticipant.identity;
+    if (mine && !published) {
+      let track: LocalAudioTrack | undefined;
+      try {
+        track = pending ?? (await captureMicrophone());
+        pending = undefined;
+        if (link !== current) {
+          track.stop();
+          return;
+        }
+        await current.publishMicrophone(track, microphone);
+        if (link !== current) {
+          track.stop();
+          return;
+        }
+        published = true;
+        micLevel?.stop();
+        const context = audioContext();
+        micLevel = context ? level(context, track.mediaStreamTrack) : undefined;
+        setMicrophoneLabel(microphone);
+        setErrorLine(errorLine(cardsState));
+      } catch (error) {
+        track?.stop();
+        console.warn("microphone", error);
+        setMicrophoneLabel(false);
+        setErrorLine("микрофон выключен — нажмите «Активировать»");
+      }
+    } else if (!mine) {
+      if (published) {
+        await current.unpublishMicrophone();
+        if (link !== current) {
+          return;
+        }
+        published = false;
+      }
+      micLevel?.stop();
+      micLevel = undefined;
+      pending?.stop();
+      pending = undefined;
+    }
+    setActive(mine && published);
+    update();
+  };
+  const applyActive = () => {
+    micChain = micChain
+      .then(transition)
+      .catch((error) => console.warn("microphone", error));
+  };
   const stop = () => {
     wanted = false;
     connecting = false;
@@ -104,17 +304,48 @@ if (app) {
       transcript(transcript) {
         if (live()) {
           upsertSegment(transcript);
+          if (transcript.who === "агент") {
+            clearTimeout(subtitleTimer);
+            showSubtitle(transcript.text);
+            if (transcript.final) {
+              subtitleTimer = setTimeout(clearSubtitle, 2000);
+            }
+          } else if (transcript.who === "вы") {
+            clearTimeout(captionTimer);
+            eye.caption(transcript.text);
+            if (transcript.final) {
+              captionTimer = setTimeout(() => eye.caption(null), 2000);
+            }
+          }
         }
       },
       cards(state) {
         if (live()) {
           const previous = mode;
+          const previousState = cardsState;
           mode = state.mode;
-          if (previous === "wait" && mode === "talk") {
-            chime();
-          }
+          cardsState = state;
           setCards(state);
           setMode(mode);
+          active = state.active;
+          applyActive();
+          if (!isMine()) {
+            cancelEnd();
+          } else if (previous === "wait" && mode === "talk") {
+            cancelEnd();
+            playSignal("listen");
+          } else if (previous === "talk" && mode === "wait") {
+            armEnd();
+          } else if (
+            previousState !== undefined &&
+            COMPONENTS.some(
+              (key) =>
+                previousState.components[key] === "ok" &&
+                state.components[key] === "down",
+            )
+          ) {
+            playSignal("error");
+          }
           update();
         }
       },
@@ -123,21 +354,68 @@ if (app) {
           replaceHistory(items);
         }
       },
-      tasks(cards) {
+      tasks(items) {
         if (live()) {
-          replaceTasks(cards);
+          cards.clear();
+          for (const card of items) {
+            cards.set(card.tool_call_id, card);
+          }
+          replaceTasks(items);
+          update();
         }
       },
       task(card) {
         if (live()) {
+          const before = cards.get(card.tool_call_id)?.status;
+          cards.set(card.tool_call_id, card);
           upsertTask(card);
+          if (
+            isMine() &&
+            before !== card.status &&
+            EVENT_STATUSES.has(card.status)
+          ) {
+            playSignal("event");
+          }
+          update();
         }
       },
       agentState(state) {
         if (live()) {
+          if (state === "speaking" && endWait === "window") {
+            clearTimeout(endTimer);
+            endTimer = undefined;
+            endWait = "speech";
+          }
+          if (
+            agent === "speaking" &&
+            state !== "speaking" &&
+            endWait === "speech"
+          ) {
+            endWait = "none";
+            if (isMine()) {
+              playSignal("end");
+            }
+          }
+          if (agent === "speaking" && state !== "speaking") {
+            clearTimeout(subtitleTimer);
+            clearSubtitle();
+          }
           agent = state;
           update();
         }
+      },
+      agentTrack(track) {
+        if (!live()) {
+          return;
+        }
+        agentLevel?.stop();
+        agentLevel = undefined;
+        const context = audioContext();
+        if (track && context) {
+          agentLevel = level(context, track);
+        }
+        const probe = agentLevel;
+        eye.level(probe ? () => probe.read() : null);
       },
       connection(state) {
         if (!live()) {
@@ -148,8 +426,23 @@ if (app) {
           agent = undefined;
           mode = undefined;
           setMode(undefined);
-          room = undefined;
+          link = undefined;
+          active = undefined;
+          published = false;
+          setActive(undefined);
+          cardsState = undefined;
           setCards(undefined);
+          stopLevels();
+          clearTimeout(subtitleTimer);
+          clearSubtitle();
+          clearTimeout(captionTimer);
+          eye.caption(null);
+        }
+        if (
+          state === ConnectionState.Reconnecting ||
+          state === ConnectionState.Disconnected
+        ) {
+          cancelEnd();
         }
         setConnected(wanted);
         update();
@@ -188,26 +481,43 @@ if (app) {
     };
   };
   function setMicrophone(enabled: boolean): void {
+    const changed = microphone !== enabled;
     microphone = enabled;
     setMicrophoneLabel(enabled);
-    if (room !== undefined) {
-      setTrackMuted(room, enabled).catch((error) =>
+    if (changed && isMine()) {
+      playSignal(enabled ? "micOn" : "micOff");
+    }
+    update();
+    if (link !== undefined && published) {
+      setTrackMuted(link.room, enabled).catch((error) =>
         console.warn("microphone", error),
       );
     }
   }
   async function leave(): Promise<void> {
-    const current = room;
-    room = undefined;
+    const current = link;
+    link = undefined;
     stop();
     connection = ConnectionState.Disconnected;
     agent = undefined;
     mode = undefined;
+    active = undefined;
+    published = false;
+    pending?.stop();
+    pending = undefined;
     setMode(undefined);
+    setActive(undefined);
+    cardsState = undefined;
     setCards(undefined);
+    stopLevels();
+    cancelEnd();
+    clearTimeout(subtitleTimer);
+    clearSubtitle();
+    clearTimeout(captionTimer);
+    eye.caption(null);
     update();
     if (current !== undefined) {
-      await disconnect(current);
+      await disconnect(current.room);
     }
   }
   async function open(): Promise<void> {
@@ -215,18 +525,12 @@ if (app) {
     const current = generation;
     connecting = true;
     try {
-      const opened = await connect(
-        deviceName(),
-        handlersFor(current),
-        microphone,
-      );
+      const opened = await connect(deviceName(), handlersFor(current));
       if (current === generation && wanted) {
-        room = opened;
-        await setTrackMuted(opened, microphone).catch((error) =>
-          console.warn("microphone", error),
-        );
+        link = opened;
+        applyActive();
       } else {
-        await disconnect(opened);
+        await disconnect(opened.room);
       }
     } finally {
       if (current === generation) {
@@ -240,21 +544,53 @@ if (app) {
       if (!wanted) {
         wanted = true;
         setConnected(true);
-        unlockChime();
+        unlockSignals();
+        pending = await captureMicrophone();
         await open();
       } else {
         await leave();
       }
     } catch (error) {
       stop();
-      room = undefined;
+      link = undefined;
+      pending?.stop();
+      pending = undefined;
       setState(error instanceof Error ? error.message : String(error));
     } finally {
       button.disabled = false;
+    }
+  });
+  activateButton.addEventListener("click", async () => {
+    const current = link;
+    if (current === undefined) {
+      return;
+    }
+    activateButton.disabled = true;
+    try {
+      pending?.stop();
+      pending = await captureMicrophone();
+      const result = await act(current.room, "voca.claim", {});
+      if (!result.ok) {
+        pending?.stop();
+        pending = undefined;
+        setErrorLine(`ошибка: ${result.error}`);
+      } else if (active === current.room.localParticipant.identity) {
+        applyActive();
+      }
+    } catch (error) {
+      setErrorLine(
+        `ошибка: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    } finally {
+      activateButton.disabled = false;
     }
   });
   microphoneButton.addEventListener("click", () => {
     setMicrophone(!microphone);
   });
   update();
+}
+
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("/sw.js").catch(() => {});
 }
