@@ -4287,5 +4287,228 @@
     "tasks": [],
     "mocks": {},
     "s3": false
+  },
+  {
+    "id": "k1",
+    "cat": "skill",
+    "user": "Что у меня утром?",
+    "history": [],
+    "calls": [
+      "skill_read"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "skill": "morning-brief",
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k2",
+    "cat": "skill",
+    "user": "Подведи итоги дня.",
+    "history": [],
+    "calls": [
+      "skill_read"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "skill": "evening-brief",
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k3",
+    "cat": "skill",
+    "user": "Собираюсь в поездку в Белград на выходные, что взять с собой?",
+    "history": [],
+    "calls": [
+      "skill_read"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "skill": "trip-check",
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k4",
+    "cat": "skill",
+    "user": "Что сейчас ждёт моей проверки?",
+    "history": [],
+    "calls": [
+      "skill_read"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "skill": "review-queue",
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k5",
+    "cat": "skill",
+    "user": "Запусти скилл «План недели».",
+    "history": [],
+    "calls": [
+      "skill_read"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "skill": "week-plan",
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k6",
+    "cat": "skill",
+    "user": "Включи скилл прогулка.",
+    "history": [],
+    "calls": [
+      "skill_read"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "skill": "walk-check",
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k7",
+    "cat": "skill",
+    "user": "Запусти скилл morning-brief.",
+    "history": [],
+    "calls": [
+      "skill_read"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "skill": "morning-brief",
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k8",
+    "cat": "skill",
+    "user": "Какая сейчас погода в Берлине?",
+    "history": [],
+    "calls": [
+      "get_weather"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_read",
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "get_weather",
+        "(?i)берлин|berlin"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k9",
+    "cat": "skill",
+    "user": "Покажи задачу VOCA-63.",
+    "history": [],
+    "calls": [
+      "mypi_task_show"
+    ],
+    "unordered": false,
+    "forbid": [
+      "skill_read",
+      "skill_write"
+    ],
+    "allow": [],
+    "args": [
+      [
+        "mypi_task_show",
+        "VOCA-63"
+      ]
+    ],
+    "answer": null,
+    "answer_not": null,
+    "tasks": [],
+    "mocks": {},
+    "s3": false
+  },
+  {
+    "id": "k10",
+    "cat": "skill",
+    "user": "Какие у тебя есть скиллы?",
+    "history": [],
+    "calls": [],
+    "unordered": false,
+    "forbid": "all",
+    "allow": [],
+    "args": [],
+    "answer": null,
+    "answer_not": null,
+    "facts": [
+      "(?i)утренн",
+      "(?i)вечерн",
+      "(?i)поездк",
+      "(?i)недел",
+      "(?i)проверк",
+      "(?i)прогулк"
+    ],
+    "tasks": [],
+    "mocks": {},
+    "s3": false
   }
 ]

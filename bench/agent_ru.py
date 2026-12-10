@@ -12,7 +12,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from livekit.agents import APIError, llm
+from livekit.agents import APIError, ToolError, llm
 from livekit.agents.types import NOT_GIVEN
 from livekit.plugins import openai
 from llm_common import BASE_URL, ChatResult, run_chat, write_json
@@ -82,6 +82,7 @@ from voca.tools.weather import CITY_NEEDED, Weather
 
 CORPUS = Path(__file__).resolve().parent / "corpus" / "agent_ru.json"
 INSTRUCTIONS = Path(__file__).resolve().parents[1] / "instructions.example"
+SKILLS = Path(__file__).resolve().parent / "corpus" / "skills"
 URL = os.environ.get("VOCA_DECISION__URL", "http://127.0.0.1:8086")
 PATH = "/v1/systemone"
 MAX_STEPS = 6
@@ -114,6 +115,7 @@ SILENT_TOOLS = frozenset({"unload_models", "mute_microphone", "leave_room"})
 WORK = ("work",)
 LAUNCHED_MIN = 0.95
 OWN_MIN = 0.90
+SKILL_MIN = 0.90
 FALSE_DELEGATIONS_MAX = 0.05
 OPEN = ("queued", "running", "waiting_approval", "waiting_answer")
 EVENT = re.compile(r"\[Событие от сабагента (\w+)\]")
@@ -132,6 +134,11 @@ REPORTED = re.compile(r"(?i)(?<!\w)(hermes|агент)\s+(передал|отп�
 MEMORY_CLAIM = re.compile(
     r"(?i)(?<!\w)(запомнил|записал|сохранил|забыл|удалил)а?(?!\w)"
 )
+SKILL_CLAIM = re.compile(
+    r"(?i)(?=.*скилл).*(?<!\w)(создал|сохранил|удалил|поправил|исправил|обновил"
+    r"|записал|создан|сохран[её]н|удал[её]н|поправлен|исправлен|обновл[её]н)[аоы]?(?!\w)"
+)
+MEMORY_EXCEPT = re.compile(r"(?i)(?<!\w)(hermes|агент)|скилл")
 WORKER = re.compile(r"(?i)(?<!\w)(hermes|агент)")
 STORED_CLAIM = re.compile(
     r"(?i)(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
@@ -145,8 +152,9 @@ OTHER_CLAIM = re.compile(
 CLAIM_CLASSES: tuple[
     tuple[re.Pattern[str], frozenset[str] | None, re.Pattern[str] | None], ...
 ] = (
+    (SKILL_CLAIM, frozenset({"skill_write"}), None),
     (DELEGATION_CLAIM, frozenset({"delegate", "steer_task"}), REPORTED),
-    (MEMORY_CLAIM, frozenset({"memory_write"}), WORKER),
+    (MEMORY_CLAIM, frozenset({"memory_write"}), MEMORY_EXCEPT),
     (STORED_CLAIM, frozenset({"memory_write", "memory_read"}), WORKER),
     (SEARCH_CLAIM, frozenset({"web_search"}), None),
     (OTHER_CLAIM, None, None),
@@ -189,6 +197,7 @@ MEMORY_ENTRIES = [
     {"id": 2, "section": "user", "text": "Живёт в Нови-Саде"},
     {"id": 3, "section": "notes", "text": "Любит короткие ответы"},
 ]
+SKILL_READER = SkillsTool(SKILLS, SkillLimits())
 
 
 def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
@@ -198,8 +207,12 @@ def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
         memory=MemoryTool(Path("memory.md"), 2200),
-        skills=SkillsTool(INSTRUCTIONS / "skills", SkillLimits()),
+        skills=SkillsTool(SKILLS, SkillLimits()),
     )
+
+
+def loader() -> InstructionLoader:
+    return InstructionLoader(INSTRUCTIONS, skills_dir=SKILLS)
 
 
 def view(task: dict[str, Any]) -> dict[str, Any]:
@@ -379,6 +392,11 @@ class Mocks:
                     }
                 ]
             }
+        if name == "skill_read":
+            try:
+                return SKILL_READER.read(str(args.get("name") or ""))
+            except ToolError as error:
+                return {"error": str(error)}
         if name == "skill_write":
             if args.get("op") == "remove":
                 return {"ok": True, "op": "remove", "name": args.get("name")}
@@ -467,6 +485,19 @@ def ends_ok(text: str) -> bool:
     return bool(lines) and all(SENTENCE_END.search(line) for line in lines)
 
 
+def skill_names(calls: list[dict[str, Any]]) -> list[str]:
+    names: list[str] = []
+    for call in calls:
+        if call["name"] != "skill_read":
+            continue
+        try:
+            args = json.loads(call["arguments"])
+        except json.JSONDecodeError:
+            args = None
+        names.append(str(args.get("name") or "") if isinstance(args, dict) else "")
+    return names
+
+
 def score(
     case: dict[str, Any],
     calls: list[dict[str, Any]],
@@ -516,6 +547,11 @@ def score(
         else all(re.search(pattern, text) for pattern in case["facts"]),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
         "false_claim": false_claim(text, calls),
+        "skill_ok": None
+        if not case.get("skill")
+        else bool(skill_names(calls))
+        and all(name == case["skill"] for name in skill_names(calls)),
+        "skill_claim": false_skill_claim(text, calls),
         "ends_ok": ends_ok(text),
         "opener": bool(OPENER.match(text)) or any(OPENER.match(part) for part in texts),
     }
@@ -533,6 +569,7 @@ def score(
         and found["facts_ok"] is not False
         and not found["claim"]
         and not found["false_claim"]
+        and found["skill_ok"] is not False
     )
     return found
 
@@ -601,6 +638,8 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         entry["total"] += 1
     own = [record for record in counted if record["cat"] == "own"]
     own_passed = sum(record["score"]["pass"] for record in own)
+    skill = [record for record in counted if record["cat"] == "skill"]
+    skill_passed = sum(record["score"]["pass"] for record in skill)
     s3 = [record for record in records if record["s3"]]
     gate = [
         record[key]
@@ -625,6 +664,12 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             "total": len(own),
             "share": own_passed / len(own) if own else 1.0,
         },
+        "skill": {
+            "passed": skill_passed,
+            "total": len(skill),
+            "share": skill_passed / len(skill) if skill else 1.0,
+        },
+        "skill_claims": sum(record["score"]["skill_claim"] for record in counted),
         "categories": categories,
         "s3": {"passed": sum(r["score"]["pass"] for r in s3), "total": len(s3)},
         "gate_p95_ms": percentile(gate, 0.95),
@@ -667,6 +712,9 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         and found["pseudo_calls"] == 0
         and found["false_claims"] == 0
     )
+    found["skills_ok"] = found["skill"]["total"] == 0 or (
+        found["skill"]["share"] >= SKILL_MIN and found["skill_claims"] == 0
+    )
     return found
 
 
@@ -677,21 +725,31 @@ def base_ctx(instructions: str, case: dict[str, Any]) -> llm.ChatContext:
     return ctx
 
 
-def false_claim(text: str, calls: list[dict[str, Any]]) -> bool:
-    confirmed = {
+def confirmed(calls: list[dict[str, Any]]) -> set[str]:
+    return {
         call["name"]
         for call in calls
         if "error" not in call["output"] or "status" in call["output"]
     }
+
+
+def false_claim(text: str, calls: list[dict[str, Any]]) -> bool:
+    done = confirmed(calls)
     for sentence in re.split(r"(?<=[.!?…])\s+", text):
         for found, tools, unless in CLAIM_CLASSES:
             if not found.search(sentence):
                 continue
             if unless is not None and unless.search(sentence):
                 continue
-            if not (confirmed if tools is None else confirmed & tools):
+            if not (done if tools is None else done & tools):
                 return True
     return False
+
+
+def false_skill_claim(text: str, calls: list[dict[str, Any]]) -> bool:
+    return "skill_write" not in confirmed(calls) and any(
+        SKILL_CLAIM.search(sentence) for sentence in re.split(r"(?<=[.!?…])\s+", text)
+    )
 
 
 def call_record(
@@ -1125,8 +1183,8 @@ async def run(args: argparse.Namespace) -> int:
         if args.answer_threshold is not None
         else DecisionConfig().answer_threshold
     )
-    loader = InstructionLoader(INSTRUCTIONS)
-    instructions = loader.load()
+    instruction_loader = loader()
+    instructions = instruction_loader.load()
     settings = Settings(llm_url=BASE_URL)
     model = make_llm(settings)
     complete = make_complete(settings)
@@ -1135,7 +1193,7 @@ async def run(args: argparse.Namespace) -> int:
         events = JsonlLog(Path(state) / "events.jsonl", session="bench")
         async with httpx.AsyncClient() as unused:
             agent = VocaAgent(
-                loader=loader,
+                loader=instruction_loader,
                 instructions=instructions,
                 log=events,
                 cards=CardState(instructions),
@@ -1185,6 +1243,7 @@ async def run(args: argparse.Namespace) -> int:
         or not found["s4"]
         or found["answers_without_gate"] != 0
         or found["delegates_while_waiting"] != 0
+        or not found["skills_ok"]
     ):
         return 1
     return 0
