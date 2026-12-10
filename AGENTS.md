@@ -147,7 +147,7 @@ stand's downloads; it is a stand check, not a CI check.
 | `VOCA_DECISION_NGL` | `99` | GPU layers of the decision model (`-ngl`); `0` runs it on the CPU |
 | `VOCA_DECISION__URL` | `http://127.0.0.1:$VOCA_DECISION_PORT` | `[decision].url` of the agent: where it asks the decision model |
 | `VOCA_AGENT_PORT` | `8084` | Health port of the agent worker (127.0.0.1) |
-| `VOCA_STATE_DIR` | `$VOCA_ROOT/.local` | Directory of the agent's `events.jsonl` |
+| `VOCA_STATE_DIR` | `$VOCA_ROOT/.local` | Directory of `events.jsonl`: the agent, `voca web` and `voca models` write there |
 | `VOCA_NO_SYSTEMD` | empty | `1` — `scripts/up.sh` starts directly through `nohup`, as `--direct`; inherited by what it starts |
 | `VOCA_BACKUP_DIR` | empty | Directory of the copies of `~/.voca` made by `scripts/backup.sh` (absolute; 14 newest kept); empty — `backup.sh` refuses and `scripts/systemd.sh install` leaves out `voca-backup.timer`; set only in `.env` |
 | `VOCA_HERMES_URL` | empty | Hermes API server URL for `bench/hermes_runs.py` and the agent (`voca bench delegate`, the `delegate` tool); `https://hermes-voca.priney.com` (the Hermes profile `voca`) on the stand |

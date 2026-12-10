@@ -1,5 +1,6 @@
 import json
 import re
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -61,6 +62,26 @@ class JsonlLog:
 
     def close(self) -> None:
         self.file.close()
+
+
+def append_event(path: Path, session: str, kind: str, **fields: object) -> None:
+    row = {
+        "ts": time.time(),
+        "session": session,
+        "turn": 0,
+        "device": "",
+        "kind": kind,
+        **fields,
+    }
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as file:
+            file.write(json.dumps(row, ensure_ascii=False) + "\n")
+    except OSError as error:
+        print(
+            f"voca {session}: событие {kind} не записано ({path}): {error}",
+            file=sys.stderr,
+        )
 
 
 def markdown_markers(text: str) -> int:
