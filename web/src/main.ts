@@ -33,6 +33,7 @@ import { audioContext, playSignal, unlockSignals } from "./signals.ts";
 import {
   clearSubtitle,
   errorLine,
+  openPanel,
   render,
   type ScreenView,
   setCards,
@@ -70,6 +71,8 @@ if (app) {
   const {
     connect: button,
     activate: activateButton,
+    retry: retryButton,
+    openChat: openChatButton,
     leave: leaveButtons,
     microphone: microphoneButton,
     canvas,
@@ -109,6 +112,7 @@ if (app) {
   let pending: LocalAudioTrack | undefined;
   let published = false;
   let activeHere: boolean | undefined;
+  let retryText: string | undefined;
   let cardsState: CardsState | undefined;
   let endWait: "none" | "window" | "speech" = "none";
   let endTimer: ReturnType<typeof setTimeout> | undefined;
@@ -198,7 +202,7 @@ if (app) {
         : state === "inactive" || activeHere === false
           ? "inactive"
           : "main";
-    return {
+    const view: ScreenView = {
       kind,
       title: "",
       sub: "",
@@ -206,6 +210,37 @@ if (app) {
       canRetry: false,
       canOpenChat: false,
     };
+    if (kind === "connect") {
+      view.title = "Агент ждёт подключения";
+      view.sub = "Нажмите «Подключиться» и разрешите микрофон";
+    } else if (kind === "inactive") {
+      view.sub = "Здесь он не слушает и не говорит";
+      if (active === null) {
+        view.title = "Ни одно устройство не активно";
+        view.short = "агент нигде не активен";
+      } else if (
+        active === undefined ||
+        active === link?.room.localParticipant.identity
+      ) {
+        view.title = "Микрофон этой страницы не включён";
+      } else {
+        const where = active.replace(/^user-/, "");
+        view.title = `Агент сейчас на «${where}»`;
+        view.short = `агент на «${where}»`;
+      }
+    } else if (kind === "offline") {
+      view.title = "Ищу агента…";
+      view.sub =
+        retryText ??
+        (connecting
+          ? "Подключаюсь…"
+          : link !== undefined
+            ? "Агента нет в комнате — жду его"
+            : "Переподключусь сам, как только сеть вернётся");
+      view.canRetry = link === undefined && !connecting && wanted;
+      view.canOpenChat = wasMine;
+    }
+    return view;
   };
   const update = () => {
     const state = eyeState();
@@ -272,7 +307,7 @@ if (app) {
         track?.stop();
         console.warn("microphone", error);
         setMicrophoneLabel(false);
-        setErrorLine("микрофон выключен — нажмите «Активировать»");
+        setErrorLine("микрофон выключен — нажмите «Активировать здесь»");
       }
     } else if (!mine) {
       if (published) {
@@ -302,29 +337,38 @@ if (app) {
     clearTimeout(timer);
     timer = undefined;
     attempt = 0;
+    retryText = undefined;
     setConnected(false);
   };
   const scheduleReconnect = () => {
     clearTimeout(timer);
     const delay = DELAYS[Math.min(attempt, DELAYS.length - 1)];
     attempt += 1;
-    setState(`переподключение через ${delay / 1000} с (попытка ${attempt})`);
-    timer = setTimeout(async () => {
-      timer = undefined;
-      if (!wanted) {
-        return;
-      }
-      try {
-        await open();
-        attempt = 0;
-      } catch (error) {
-        console.warn("reconnect", error);
-        if (wanted) {
-          scheduleReconnect();
-        }
-      }
+    retryText = `переподключение через ${delay / 1000} с (попытка ${attempt})`;
+    update();
+    timer = setTimeout(() => {
+      void reconnectNow();
     }, delay);
   };
+  async function reconnectNow(): Promise<void> {
+    if (!wanted || connecting || link !== undefined) {
+      return;
+    }
+    clearTimeout(timer);
+    timer = undefined;
+    retryText = undefined;
+    update();
+    try {
+      await open();
+      attempt = 0;
+    } catch (error) {
+      console.warn("reconnect", error);
+      if (wanted) {
+        scheduleReconnect();
+      }
+    }
+    update();
+  }
   const handlersFor = (current: number): Handlers => {
     const live = () => current === generation;
     return {
@@ -551,10 +595,12 @@ if (app) {
     generation += 1;
     const current = generation;
     connecting = true;
+    update();
     try {
       const opened = await connect(deviceName(), handlersFor(current));
       if (current === generation && wanted) {
         link = opened;
+        retryText = undefined;
         applyActive();
       } else {
         await disconnect(opened.room);
@@ -631,6 +677,10 @@ if (app) {
       activateButton.disabled = false;
     }
   });
+  retryButton.addEventListener("click", () => {
+    void reconnectNow();
+  });
+  openChatButton.addEventListener("click", () => openPanel("history"));
   microphoneButton.addEventListener("click", () => {
     setMicrophone(!microphone);
   });

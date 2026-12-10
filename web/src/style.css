@@ -271,6 +271,41 @@ button:disabled {
   inset: 0;
   z-index: 3;
 }
+.status-title {
+  margin: 20px 0 0;
+  font-size: 20px;
+  line-height: 1.35;
+  font-weight: 500;
+  text-align: center;
+  color: var(--white);
+}
+.status-sub {
+  margin: 8px 0 0;
+  font-size: 15px;
+  line-height: 1.45;
+  text-align: center;
+  color: var(--muted);
+}
+.status-actions > .primary {
+  min-height: 60px;
+  border-radius: 30px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font: 600 17px var(--font);
+}
+.status-actions > .retry {
+  min-height: 60px;
+  border-radius: 30px;
+  border: 1px solid rgba(230, 221, 235, 0.6);
+  color: var(--white);
+  font: 600 17px var(--font);
+}
+.status-actions > .link {
+  min-height: 48px;
+  border-radius: 24px;
+  font: 500 15px var(--font);
+  color: var(--label);
+}
 html[data-screen="main"] .mode-pill:not([hidden]),
 html[data-screen="main"] .dock,
 html[data-screen="main"] .subs {
@@ -386,4 +421,41 @@ html[data-screen="offline"] #app[data-open="history"] .feed {
   background: var(--card);
   color: var(--danger);
   font: 500 15px var(--font);
+}
+html:not([data-screen="main"]) .stage {
+  padding: 0 28px;
+}
+html:not([data-screen="main"]) .eye {
+  width: min(320px, calc(100vw - 56px), calc(100dvh - 330px));
+}
+html:not([data-screen="main"]) .eye-glow {
+  display: none;
+}
+html[data-screen="connect"] body,
+html[data-screen="inactive"] body {
+  background: var(--bg-off);
+}
+html[data-screen="connect"] .state-word,
+html[data-screen="inactive"] .state-word {
+  color: var(--off-label);
+}
+html[data-screen="connect"] .status-title,
+html[data-screen="inactive"] .status-title {
+  color: var(--off-title);
+}
+html[data-screen="connect"] .status-sub,
+html[data-screen="inactive"] .status-sub {
+  color: var(--off-sub);
+}
+html[data-screen="connect"] .eye,
+html[data-screen="inactive"] .eye {
+  opacity: 0.85;
+}
+html[data-screen="connect"] .more-top,
+html[data-screen="inactive"] .more-top {
+  background: rgba(163, 168, 194, 0.1);
+  color: var(--off-btn);
+}
+html[data-screen="offline"] .state-word {
+  color: var(--warn);
 }
