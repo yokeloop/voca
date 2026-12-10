@@ -50,10 +50,9 @@ fi
 if [ -f "$src/memory.state.json" ]; then
   cp -p "$src/memory.state.json" "$tmp/"
 fi
-instructions=("$src"/instructions/*.md)
-if [ "${#instructions[@]}" -gt 0 ]; then
-  mkdir "$tmp/instructions"
-  cp -p "${instructions[@]}" "$tmp/instructions/"
+if [ -d "$src/instructions" ]; then
+  cp -a "$src/instructions" "$tmp/"
+  find "$tmp/instructions" -name '*.bak*' -prune -exec rm -rf -- {} +
 fi
 
 mv "$tmp" "$dst"
