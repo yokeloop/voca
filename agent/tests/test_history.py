@@ -104,6 +104,23 @@ def test_message_schema() -> None:
         row("user", "u1", 1.0, "привет"),
         row("assistant", "a1", 2.0, "здравствуйте"),
         row("summary", "s1", 0.5, "пересказ"),
+        row(
+            "tool_call",
+            "t1",
+            3.0,
+            '{"name": "morning-brief"}',
+            call_id="c1",
+            name="skill_read",
+        ),
+        row(
+            "tool_call",
+            "t2",
+            4.0,
+            '{"timezone": "Asia/Tokyo"}',
+            call_id="c2",
+            name="get_time",
+            data={"is_error": True},
+        ),
     ]
     assert json.loads(message("s", rows)) == {
         "type": "history",
@@ -112,8 +129,42 @@ def test_message_schema() -> None:
             {"id": "u1", "at": 1.0, "who": "вы", "text": "привет"},
             {"id": "a1", "at": 2.0, "who": "агент", "text": "здравствуйте"},
             {"id": "s1", "at": 0.5, "who": "сжатие", "text": ""},
+            {
+                "id": "t1",
+                "at": 3.0,
+                "who": "инструмент",
+                "text": "Скилл · morning-brief",
+                "name": "skill_read",
+                "skill": True,
+                "status": "done",
+            },
+            {
+                "id": "t2",
+                "at": 4.0,
+                "who": "инструмент",
+                "text": "Время · Asia/Tokyo",
+                "name": "get_time",
+                "skill": False,
+                "status": "error",
+            },
         ],
     }
+
+
+def test_history_hides_free_text() -> None:
+    rows = [
+        row(
+            "tool_call",
+            "t1",
+            1.0,
+            '{"op": "add", "text": "секрет"}',
+            call_id="c1",
+            name="memory_write",
+        )
+    ]
+    (item,) = json.loads(message("s", rows))["items"]
+    assert item["text"] == "Память · запись"
+    assert "секрет" not in json.dumps(item, ensure_ascii=False)
 
 
 def test_recent_keeps_last_replies(tmp_path: Path) -> None:
