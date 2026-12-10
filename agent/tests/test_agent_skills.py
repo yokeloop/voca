@@ -140,6 +140,26 @@ def test_writer_prompt_from_snapshot(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
+def test_writer_snapshot_skips_system(tmp_path: Path) -> None:
+    async def main() -> None:
+        chat = tasks_ctx()
+        chat.insert(
+            llm.ChatMessage(
+                role="system", content=["СЕКРЕТНЫЕ ИНСТРУКЦИИ"], created_at=0.5
+            )
+        )
+        fake = FakeSummarizer(Summary(ALPHA, 10, 5), hold=True)
+        stand = Stand(tmp_path, chat_ctx=chat, skill_model=fake)
+        stand.start(FakeSession())
+        await stand.agent.skill_write(ctx("c1"), "create", request="сводка")
+        await until(lambda: len(fake.prompts) == 1)
+        assert "СЕКРЕТНЫЕ ИНСТРУКЦИИ" not in fake.prompts[0]
+        assert "[ВЫЗОВ w1]: list_tasks({})" in fake.prompts[0]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
 def test_create_writes_file(tmp_path: Path) -> None:
     async def main() -> None:
         fake = FakeSummarizer(Summary(ALPHA, 10, 5), hold=True)

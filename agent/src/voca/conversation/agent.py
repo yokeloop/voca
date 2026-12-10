@@ -71,7 +71,13 @@ from voca.conversation.compaction import (
     summary_budget,
     wrap,
 )
-from voca.conversation.context import Item, approx_tokens, split_turns, trim_chat_ctx
+from voca.conversation.context import (
+    KEPT_ROLES,
+    Item,
+    approx_tokens,
+    split_turns,
+    trim_chat_ctx,
+)
 from voca.conversation.descriptions import describe
 from voca.conversation.glue import FACT_PREFIXES, Entry, glue
 from voca.conversation.instructions import InstructionLoader, InstructionSet
@@ -2794,7 +2800,11 @@ class VocaAgent(Agent):
                 json.dumps(output, ensure_ascii=False), reply_required=True
             )
         assert request is not None
-        items = records(self.chat_ctx.copy())[-self.skill_context_items :]
+        items = [
+            item
+            for item in records(self.chat_ctx.copy())
+            if not (item.kind == "message" and item.role in KEPT_ROLES)
+        ][-self.skill_context_items :]
         tools = [
             (tool.info.name, tool.info.description or "")
             for tool in self.tools
