@@ -24,6 +24,7 @@ from voca.conversation.agent import (
 from voca.conversation.compaction import Limits, estimate
 from voca.conversation.instructions import InstructionLoader
 from voca.conversation.memory import HEADER
+from voca.conversation.skills import SkillLimits, collect, listing
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import Ask, DecisionFailure, Sorted, SorterPrompt
 from voca.telemetry.jsonl import JsonlLog
@@ -123,7 +124,7 @@ def test_changed_instructions_reach_turn(tmp_path: Path) -> None:
     (directory / "agent.md").write_text("Новый агент.", encoding="utf-8")
     asyncio.run(agent.on_user_turn_completed(llm.ChatContext.empty(), user_message()))
     assert isinstance(agent.instructions, str)
-    assert agent.instructions.endswith("Новый агент.")
+    assert "Новый агент.\n\n[СКИЛЛЫ — тело по skill_read]\n" in agent.instructions
     written = [row for row in rows(events) if row["kind"] == "instructions"]
     assert len(written) == 1
     assert written[0]["source"] == "fresh"
@@ -437,8 +438,13 @@ def test_agent_md_change_keeps_memory(
     (directory / "agent.md").write_text("Новый агент.", encoding="utf-8")
     asyncio.run(agent.on_user_turn_completed(llm.ChatContext.empty(), user_message()))
     assert isinstance(agent.instructions, str)
+    skills = listing(collect(directory / "skills", SkillLimits()).listed)
     assert agent.instructions.endswith(
-        "Новый агент.\n\n" + HEADER + "\n## О пользователе\n- Кота зовут Ёжик."
+        "Новый агент.\n\n"
+        + skills
+        + "\n\n"
+        + HEADER
+        + "\n## О пользователе\n- Кота зовут Ёжик."
     )
     assert len(calls) == 1
     assert len(kinds_of(events, "memory_loaded")) == 2

@@ -63,7 +63,17 @@ def test_fix_returns_fresh(tmp_path: Path) -> None:
 
 
 def test_example_set_is_valid() -> None:
-    assert InstructionLoader(EXAMPLE).load().source == "fresh"
+    loaded = InstructionLoader(EXAMPLE).load()
+    assert loaded.source == "fresh"
+    assert loaded.skipped == ()
+    assert "morning-brief — " in loaded.text
+
+
+def test_example_names_skill_rules() -> None:
+    text = (EXAMPLE / "agent.md").read_text(encoding="utf-8")
+    assert "skill_read" in text
+    assert "без вызова инструмента" in text
+    assert "тремя вызовами" in text
 
 
 def test_example_retells_substance() -> None:
