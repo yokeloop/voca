@@ -379,6 +379,10 @@ class Mocks:
                     }
                 ]
             }
+        if name == "skill_write":
+            if args.get("op") == "remove":
+                return {"ok": True, "op": "remove", "name": args.get("name")}
+            return {"ok": True, "op": args.get("op"), "event": "started"}
         if name == "memory_read":
             return {"entries": MEMORY_ENTRIES, "chars": 96, "max_chars": 2200}
         if name == "memory_write":
