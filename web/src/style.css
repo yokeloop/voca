@@ -389,8 +389,42 @@ html[data-screen="offline"] .status-actions > .open-chat:not([hidden]) {
   gap: 12px;
   padding: 16px 16px 12px;
 }
-.chat-head {
+.chat-head,
+.tabs,
+.feed-head > .expand {
   display: none;
+}
+.tabs {
+  gap: 4px;
+  padding: 4px;
+  border-radius: 22px;
+  background: var(--inset);
+}
+.tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 0 18px;
+  border-radius: 18px;
+  font: 500 14px var(--font);
+  color: var(--label);
+}
+.tab[aria-pressed="true"] {
+  background: var(--card);
+  color: var(--white);
+}
+.tabs .tab-badge:not([hidden]) {
+  position: static;
+}
+.feed-head > .expand {
+  width: 44px;
+  height: 44px;
+  border-radius: 22px;
+  align-items: center;
+  justify-content: center;
+  color: var(--label);
 }
 .feed[data-view="chat"] .chat-head {
   display: flex;
@@ -947,4 +981,180 @@ html[data-screen="main"] #app[data-open="tasks"] .feed,
 html[data-screen="main"] #app[data-open="history"] .feed,
 html[data-screen="offline"] #app[data-open="history"] .feed {
   display: flex;
+}
+@media (min-width: 700px) and (min-height: 561px) and (orientation: portrait),
+  (min-width: 900px) and (min-height: 561px) and (orientation: landscape) {
+  html[data-screen="main"] #app .top {
+    grid-area: top;
+  }
+  html[data-screen="main"] #app .stage {
+    grid-area: stage;
+  }
+  html[data-screen="main"] #app .subs {
+    grid-area: subs;
+  }
+  html[data-screen="main"] #app .dock {
+    grid-area: dock;
+    justify-self: center;
+  }
+  html[data-screen="main"] #app .feed {
+    grid-area: feed;
+    display: flex;
+    position: static;
+    min-height: 0;
+    padding: 0;
+    overflow: hidden;
+    border-radius: 28px;
+    border: 1px solid rgba(185, 195, 240, 0.12);
+    background: var(--sheet);
+  }
+  html[data-screen="main"] #app .dock > .history,
+  html[data-screen="main"] #app .dock > .requests,
+  html[data-screen="main"] #app:not([data-open="history"]) .feed-head > .handle,
+  html[data-screen="main"] #app:not([data-open="history"]) .tasks-head,
+  html[data-screen="main"] #app:not([data-open="history"]) .chat-head,
+  html[data-screen="main"] #app:not([data-open="history"]) .feed-head > .close {
+    display: none;
+  }
+  html[data-screen="main"] #app:not([data-open="history"]) .tabs {
+    display: flex;
+  }
+  html[data-screen="main"] #app .feed-tasks {
+    padding: 16px;
+  }
+  html[data-screen="main"] #app .state-word {
+    font-size: 15px;
+  }
+  html[data-screen="main"] #app .mode-pill {
+    min-height: 38px;
+    padding: 0 16px;
+    border-radius: 19px;
+    font-size: 14px;
+  }
+  html[data-screen] #app[data-open="history"] .feed {
+    position: fixed;
+    inset: 0;
+    z-index: 4;
+    margin: 0;
+    padding: env(safe-area-inset-top) 0
+      calc(max(28px, env(safe-area-inset-bottom)) + 62px);
+    border: 0;
+    border-radius: 0;
+    background: var(--bg);
+    align-items: center;
+  }
+  html[data-screen] #app[data-open="history"] .feed > * {
+    width: min(100%, 760px);
+    box-sizing: border-box;
+  }
+  .sheet {
+    left: 50%;
+    right: auto;
+    width: 100%;
+    max-width: 480px;
+    transform: translateX(-50%);
+  }
+  .status-actions {
+    align-self: center;
+    width: 100%;
+    max-width: 420px;
+    box-sizing: border-box;
+  }
+}
+@media (min-width: 700px) and (min-height: 561px) and (orientation: portrait) {
+  html[data-screen="main"] #app {
+    display: grid;
+    grid-template-areas: "top" "stage" "subs" "feed" "dock";
+    grid-template-rows: auto auto auto 1fr auto;
+  }
+  html[data-screen="main"] #app .feed {
+    margin: 24px 24px 0;
+  }
+  html[data-screen="main"] #app:not([data-open="history"]) .feed-head {
+    padding: 14px 16px 0 20px;
+    justify-content: space-between;
+  }
+  html[data-screen="main"]
+    #app:not([data-open="history"])
+    .feed-head
+    > .expand {
+    display: flex;
+  }
+  html[data-screen="main"] #app .dock {
+    gap: 22px;
+    padding: 10px 20px;
+    margin: 20px auto max(32px, env(safe-area-inset-bottom));
+  }
+  html[data-screen="main"] #app .stage {
+    padding: 8px 48px 0;
+  }
+  html[data-screen="main"] #app .eye {
+    width: min(440px, calc(100vw - 96px), 45dvh);
+  }
+  html[data-screen="main"] #app .top {
+    padding: 24px 28px 0 32px;
+  }
+}
+@media (min-width: 900px) and (min-height: 561px) and (orientation: landscape) {
+  html[data-screen="main"] #app {
+    display: grid;
+    grid-template-columns: 1fr 420px;
+    grid-template-areas: "top feed" "stage feed" "subs feed" "dock feed";
+    grid-template-rows: auto 1fr auto auto;
+  }
+  html[data-screen="main"] #app .feed {
+    margin: 16px 16px 16px 0;
+  }
+  html[data-screen="main"] #app:not([data-open="history"]) .feed-head {
+    padding: 16px 16px 0;
+  }
+  html[data-screen="main"] #app:not([data-open="history"]) .tabs {
+    display: grid;
+    flex-grow: 1;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  html[data-screen="main"] #app .dock {
+    gap: 18px;
+    padding: 10px 18px;
+    margin: 0 auto max(28px, env(safe-area-inset-bottom));
+  }
+  html[data-screen="main"] #app .dock > button:not([hidden]) {
+    width: 48px;
+    height: 48px;
+    border-radius: 24px;
+  }
+  html[data-screen="main"] #app .dock > button.mic {
+    width: 64px;
+    height: 64px;
+    border-radius: 32px;
+  }
+  html[data-screen="main"] #app .dock > button.mic svg {
+    width: 24px;
+    height: 24px;
+  }
+  html[data-screen="main"] #app .eye {
+    width: min(430px, calc(100dvh - 370px));
+  }
+  html[data-screen="main"] #app .top {
+    padding: 24px 32px 0 36px;
+  }
+  html[data-screen="main"] #app .subs {
+    justify-self: center;
+    max-width: 620px;
+    font-size: 24px;
+  }
+  html[data-screen="main"] #app[data-here] .here {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--ok);
+  }
+  html[data-screen="main"] #app[data-here] .here::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 4px;
+    background: var(--ok);
+  }
 }

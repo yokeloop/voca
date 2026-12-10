@@ -44,6 +44,9 @@ let openChatButton: HTMLButtonElement;
 let microphoneButton: HTMLButtonElement;
 let tasksButton: HTMLButtonElement;
 let badge: HTMLSpanElement;
+let tabBadge: HTMLSpanElement;
+let chatTab: HTMLButtonElement;
+let tasksTab: HTMLButtonElement;
 let leaveButton: HTMLButtonElement;
 let leaveRoomButton: HTMLButtonElement;
 let feed: HTMLElement;
@@ -164,11 +167,17 @@ function setOpen(kind: Open | undefined): void {
     root.dataset.open = kind;
   }
   if (kind === "tasks" || kind === "history") {
-    feed.dataset.view = kind === "tasks" ? "tasks" : "chat";
+    setView(kind === "tasks" ? "tasks" : "chat");
   }
   if (kind === "history") {
     scrollChatToBottom();
   }
+}
+
+function setView(view: "chat" | "tasks"): void {
+  feed.dataset.view = view;
+  chatTab.setAttribute("aria-pressed", String(view === "chat"));
+  tasksTab.setAttribute("aria-pressed", String(view === "tasks"));
 }
 
 function toggleOpen(kind: Open): void {
@@ -314,7 +323,17 @@ export function render(app: HTMLElement): {
   const chatHead = element("div", "chat-head");
   chatHead.append(element("span", "chat-title", "Чат"), chatState);
   const head = element("div", "feed-head");
-  head.append(handle, tasksHead, chatHead, close);
+  chatTab = button("tab", "Чат");
+  chatTab.addEventListener("click", () => setView("chat"));
+  tabBadge = element("span", "badge tab-badge");
+  tasksTab = button("tab", "Запросы");
+  tasksTab.append(tabBadge);
+  tasksTab.addEventListener("click", () => setView("tasks"));
+  const tabs = element("div", "tabs");
+  tabs.append(chatTab, tasksTab);
+  const expand = iconButton("expand", "Развернуть чат", "expand", 18, 1.8);
+  expand.addEventListener("click", () => openPanel("history"));
+  head.append(handle, tasksHead, chatHead, tabs, expand, close);
   swipeClose(head, true);
   const chat = element("div", "feed-chat");
   mountChat(chat);
@@ -322,7 +341,7 @@ export function render(app: HTMLElement): {
   mountRequests(requests);
   feed = element("section", "feed");
   feed.setAttribute("aria-label", "Чат и запросы");
-  feed.dataset.view = "chat";
+  setView("chat");
   feed.append(head, chat, requests);
   swipeClose(feed, false);
 
@@ -472,8 +491,10 @@ export function setHint(text: string | null): void {
 }
 
 export function setPendingCount(count: number): void {
-  badge.textContent = String(count);
-  badge.hidden = count === 0;
+  for (const item of [badge, tabBadge]) {
+    item.textContent = String(count);
+    item.hidden = count === 0;
+  }
   tasksButton.setAttribute(
     "aria-label",
     count === 0 ? "Запросы" : `Запросы: ${count}`,
