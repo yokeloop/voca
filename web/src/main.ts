@@ -652,6 +652,11 @@ if (app) {
       setConnected(true);
       unlockSignals();
       pending = await captureMicrophone();
+      if (!wanted) {
+        pending.stop();
+        pending = undefined;
+        return;
+      }
       await open();
     } catch (error) {
       failed(error);
