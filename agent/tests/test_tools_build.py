@@ -7,14 +7,16 @@ from livekit.agents import llm
 
 from voca.app.wiring import make_tools
 from voca.config import Settings, ToolsConfig
+from voca.conversation.skills import SkillLimits
 from voca.tools.build import own_tools, read_secret
 from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
+from voca.tools.skills import SkillsTool
 from voca.tools.turn import Turns
 from voca.tools.weather import Weather
 
-TIME = ["get_time", "memory_read", "memory_write"]
+TIME = ["get_time", "memory_read", "memory_write", "skill_read"]
 ALL = [
     *TIME,
     "get_weather",
@@ -37,6 +39,7 @@ def test_own_tools_order_and_schema(tmp_path: Path) -> None:
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
         memory=MemoryTool(tmp_path / "memory.md", 2200),
+        skills=SkillsTool(tmp_path / "skills", SkillLimits()),
     )
     assert names(tools) == ALL
     schemas = {
@@ -56,6 +59,7 @@ def test_own_tools_order_and_schema(tmp_path: Path) -> None:
     assert write["properties"]["op"]["enum"] == ["add", "replace", "remove"]
     assert write["properties"]["section"]["enum"] == ["user", "notes"]
     assert schemas["memory_read"]["properties"] == {}
+    assert schemas["skill_read"]["required"] == ["name"]
 
 
 def test_own_tools_time_only(tmp_path: Path) -> None:
@@ -65,6 +69,7 @@ def test_own_tools_time_only(tmp_path: Path) -> None:
         search=None,
         mypi=None,
         memory=MemoryTool(tmp_path / "memory.md", 2200),
+        skills=SkillsTool(tmp_path / "skills", SkillLimits()),
     )
     assert names(tools) == TIME
 

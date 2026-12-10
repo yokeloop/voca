@@ -1,6 +1,7 @@
 from pathlib import Path
 
 import pytest
+from livekit.agents import ToolError
 
 from voca.conversation.skills import (
     HEADER,
@@ -12,6 +13,7 @@ from voca.conversation.skills import (
     parse,
     skipped_rows,
 )
+from voca.tools.skills import SkillsTool
 
 LIMITS = SkillLimits()
 
@@ -168,3 +170,30 @@ def test_skipped_rows(tmp_path: Path) -> None:
     assert skipped_rows(collect(tmp_path, LIMITS).skipped) == [
         {"path": str(empty.absolute()), "reason": "нет SKILL.md"}
     ]
+
+
+def test_tool_reads_listed(tmp_path: Path) -> None:
+    write_skill(tmp_path / "alpha", skill_text("alpha", "Описание альфа.", "Шаг."))
+    assert SkillsTool(tmp_path, LIMITS).read("alpha") == {
+        "name": "alpha",
+        "description": "Описание альфа.",
+        "body": "Шаг.",
+    }
+
+
+def test_tool_refuses_unlisted(tmp_path: Path) -> None:
+    write_skill(tmp_path / "alpha", skill_text("alpha"))
+    write_skill(tmp_path / "beta", skill_text("beta"))
+    write_skill(tmp_path / "broken", "без frontmatter")
+    tool = SkillsTool(tmp_path, SkillLimits(max_listed=1))
+    for name in ("missing", "broken", "beta"):
+        with pytest.raises(ToolError, match=f"Скилла {name} нет в перечне"):
+            tool.read(name)
+
+
+def test_tool_reads_fresh_body(tmp_path: Path) -> None:
+    write_skill(tmp_path / "alpha", skill_text("alpha", body="Старое."))
+    tool = SkillsTool(tmp_path, LIMITS)
+    assert tool.read("alpha")["body"] == "Старое."
+    write_skill(tmp_path / "alpha", skill_text("alpha", body="Новое."))
+    assert tool.read("alpha")["body"] == "Новое."
