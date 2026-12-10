@@ -67,6 +67,7 @@ from voca.conversation.compaction import (
     due,
     estimate,
     plan,
+    render,
     summary_budget,
     wrap,
 )
@@ -89,7 +90,16 @@ from voca.conversation.route import (
     read_check,
     task_input,
 )
-from voca.conversation.skills import skipped_rows
+from voca.conversation.skills import (
+    AGENT_DIR,
+    NAME,
+    Written,
+    failure_text,
+    parse_written,
+    ready_text,
+    skipped_rows,
+    writer_prompt,
+)
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import (
     Answer,
@@ -134,6 +144,7 @@ from voca.speech.calls import TextCall, finish_calls, scan_calls
 from voca.speech.ids import cut_ids, finish_ids
 from voca.speech.markup import scan
 from voca.telemetry.jsonl import JsonlLog
+from voca.tools.skills import SkillChanged, SkillsTool, SkillTaken
 
 REFUSALS = {"stt": "не расслышал", "llm": "не могу ответить сейчас"}
 
@@ -146,6 +157,15 @@ OnArchive = Callable[[list[llm.ChatItem]], None]
 BLOCK_STRIKES = 2
 BLOCK_RETRY_S = 300
 DELEGATE_UNAVAILABLE = "Делегирование сейчас недоступно"
+SKILLS_UNAVAILABLE = "Скиллы сейчас недоступны"
+SKILL_NEEDS_HERMES = "Создавать и править скиллы можно, только когда подключён Hermes"
+SKILL_OP_UNKNOWN = "Неизвестная операция {op}: нужна create, update или remove"
+SKILL_NAME_NEEDED = "Назови имя скилла агента из перечня"
+SKILL_REQUEST_NEEDED = "Скажи, какой скилл составить или что поправить"
+SKILL_SYSTEM = "Системный скилл менять нельзя"
+SKILL_UNKNOWN = "Нет такого скилла агента: назови имя из перечня"
+SKILL_BUSY = "Прошлый скилл ещё составляется, скажу, когда будет готов"
+SKILL_REMOVE_FAILED = "Скилл не удалён: ошибка файла"
 SPEECH_LIMIT = 300
 UNHEARD_RETRY_S = 2.0
 RECENT_LIMIT = 5
@@ -188,6 +208,7 @@ APPROVAL_KEY = "approval:"
 REMIND_KEY = "remind:"
 BUTTON_KEY = "button:"
 QUESTION_KEY = "question:"
+SKILL_KEY = "skill:"
 QUESTION_MARK = "voca_question"
 STEERABLE = frozenset({TaskStatus.RUNNING})
 APPROVAL_TIMEOUT_S = 300.0
@@ -211,6 +232,22 @@ class Pending:
     plan: Plan
     task: asyncio.Task[Summary | Failure]
     trigger: str
+
+
+@dataclass
+class SkillJob:
+    op: str
+    name: str | None
+
+
+@dataclass
+class SkillOutcome:
+    op: str
+    name: str | None
+    ok: bool
+    text: str
+    output: dict[str, Any]
+    noted: bool = False
 
 
 def refusal(component: str, *, tts_down: bool) -> str | None:
@@ -246,6 +283,10 @@ def result_outcome(task: Task, denied: bool = False) -> str:
 
 def submitted_text(task: str) -> str:
     return f"Поручил Hermes: «{clip(task)}». Сообщу результат."
+
+
+def writing_text(request: str) -> str:
+    return f"Составляю скилл: «{clip(request)}». Скажу, когда будет готов."
 
 
 def short_id(key: str) -> str:
@@ -532,6 +573,9 @@ class VocaAgent(Agent):
         idle_s: float = 30.0,
         end_threshold: float = 1.0,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
+        skills: SkillsTool | None = None,
+        skill_model: Summarizer | None = None,
+        skill_context_items: int = 20,
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -629,6 +673,11 @@ class VocaAgent(Agent):
         self.mode: Mode = "wait" if activation else "off"
         self.idle_task: asyncio.Task[None] | None = None
         self.waited: stt.SpeechEvent | None = None
+        self.skills = skills
+        self.skill_model = skill_model
+        self.skill_context_items = skill_context_items
+        self.skill_job: SkillJob | None = None
+        self.skill_outcomes: dict[str, SkillOutcome] = {}
 
     def set_present(self, present: bool) -> None:
         if present:
@@ -2656,6 +2705,162 @@ class VocaAgent(Agent):
         return llm.ToolResult(
             json.dumps(output, ensure_ascii=False), reply_required=not spoken
         )
+
+    @function_tool
+    async def skill_write(
+        self,
+        context: RunContext[Any],
+        op: str,
+        name: str | None = None,
+        request: str | None = None,
+    ) -> llm.ToolResult:
+        """Создать, поправить или удалить скилл агента. op: create — новый скилл по просьбе request из только что сделанного в разговоре; update — поправить скилл агента name по просьбе request; remove — удалить скилл агента name. Создание и правка идут в фоне: о готовом скилле агент скажет сам. Системные скиллы не меняются."""
+        if op not in ("create", "update", "remove"):
+            raise ToolError(SKILL_OP_UNKNOWN.format(op=op))
+        if self.skills is None:
+            raise ToolError(SKILLS_UNAVAILABLE)
+        if op != "remove":
+            if self.delegation is None:
+                raise ToolError(SKILL_NEEDS_HERMES)
+            if self.skill_model is None:
+                raise ToolError(SKILLS_UNAVAILABLE)
+            if not (request or "").strip():
+                raise ToolError(SKILL_REQUEST_NEEDED)
+        if op != "create":
+            if not name or not NAME.fullmatch(name) or name == AGENT_DIR:
+                raise ToolError(SKILL_NAME_NEEDED)
+            if self.skills.is_system(name):
+                raise ToolError(SKILL_SYSTEM)
+            if not self.skills.agent_file(name).is_file():
+                raise ToolError(SKILL_UNKNOWN)
+        if not await self._hold(context.speech_handle):
+            return llm.ToolResult(
+                json.dumps({"op": op, "event": "not_sent"}, ensure_ascii=False),
+                reply_required=False,
+            )
+        if self.skill_job is not None and (
+            op != "remove" or self.skill_job.name == name
+        ):
+            raise ToolError(SKILL_BUSY)
+        if op == "remove":
+            assert name is not None
+            try:
+                self.skills.remove(name)
+            except OSError:
+                raise ToolError(SKILL_REMOVE_FAILED) from None
+            self.log.write("skill_removed", name=name)
+            output = {"ok": True, "op": "remove", "name": name}
+            return llm.ToolResult(
+                json.dumps(output, ensure_ascii=False), reply_required=True
+            )
+        assert request is not None
+        items = records(self.chat_ctx.copy())[-self.skill_context_items :]
+        tools = [
+            (tool.info.name, tool.info.description or "")
+            for tool in self.tools
+            if isinstance(tool, llm.FunctionTool)
+        ]
+        current: str | None = None
+        sha: str | None = None
+        if op == "update":
+            assert name is not None
+            try:
+                current, sha = self.skills.current(name)
+            except (OSError, UnicodeDecodeError):
+                raise ToolError(SKILL_UNKNOWN) from None
+        prompt = writer_prompt(
+            request,
+            render(items),
+            tools,
+            self.skills.taken(),
+            self.skills.limits,
+            current,
+            name,
+        )
+        target = name if op == "update" else None
+        key = f"{SKILL_KEY}{uuid.uuid4().hex[:8]}"
+        self.skill_job = SkillJob(op, target)
+        self._spawn(self._write_skill(key, op, target, prompt, sha))
+        self.log.write("skill_started", op=op, name=target)
+        spoken = False
+        if self.speaker is not None:
+            try:
+                self._say_code(self.speaker, writing_text(request))
+                spoken = True
+            except RuntimeError:
+                pass
+        if not spoken:
+            logging.getLogger("voca.tasks").warning(
+                "skill acknowledgement not spoken: %s", key
+            )
+        output = {"ok": True, "op": op, "event": "started"}
+        return llm.ToolResult(
+            json.dumps(output, ensure_ascii=False), reply_required=not spoken
+        )
+
+    async def _write_skill(
+        self, key: str, op: str, name: str | None, prompt: str, sha: str | None
+    ) -> None:
+        assert self.skills is not None and self.skill_model is not None
+        started = time.monotonic()
+
+        def ms() -> int:
+            return round((time.monotonic() - started) * 1000)
+
+        written: Written | None = None
+        reason = ""
+        detail = ""
+        try:
+            result = await self.skill_model.summarize(prompt)
+            if isinstance(result, Failure):
+                reason = result.reason
+            else:
+                parsed = parse_written(
+                    result.body, self.skills.limits, self.skills.taken(), name
+                )
+                if isinstance(parsed, Written):
+                    try:
+                        self.skills.write(parsed.name, parsed.text, sha)
+                        written = parsed
+                    except SkillTaken:
+                        reason = "taken"
+                    except SkillChanged:
+                        reason = "changed"
+                    except OSError:
+                        reason = "write"
+                else:
+                    reason, detail = parsed.reason, parsed.detail
+        except asyncio.CancelledError:
+            self.log.write("skill_failed", op=op, reason="cancelled", ms=ms())
+            self.skill_job = None
+            raise
+        if written is not None:
+            self.log.write("skill_written", op=op, name=written.name, ms=ms())
+            outcome = SkillOutcome(
+                op,
+                written.name,
+                True,
+                ready_text(written.name, written.description),
+                {
+                    "event": "written",
+                    "op": op,
+                    "name": written.name,
+                    "description": written.description,
+                },
+            )
+        else:
+            self.log.write("skill_failed", op=op, reason=reason, ms=ms())
+            text = failure_text(reason, detail)
+            outcome = SkillOutcome(
+                op,
+                name,
+                False,
+                text,
+                {"event": "failed", "op": op, "reason": reason, "text": text},
+            )
+        self.skill_job = None
+        self.skill_outcomes[key] = outcome
+        self._put(key)
 
     @function_tool
     async def list_tasks(self) -> str:

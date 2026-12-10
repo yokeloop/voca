@@ -73,6 +73,7 @@ def test_tool_names(tmp_path: Path) -> None:
         "load_models",
         "mute_microphone",
         "leave_room",
+        "skill_write",
     }
     assert not any("approve" in name for name in names)
 

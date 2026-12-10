@@ -53,6 +53,7 @@ from voca.conversation.route import (
     PHRASES,
     QUESTION_UNKNOWN,
 )
+from voca.conversation.skills import SkillLimits
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import Answer, Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
@@ -69,6 +70,7 @@ from voca.delegation.service import DelegationService
 from voca.delegation.sse import STEPS_KEPT
 from voca.session.store import SessionRecorder, SessionStore
 from voca.telemetry.jsonl import JsonlLog
+from voca.tools.skills import SkillsTool
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "instructions.example"
 NOW = 10.0
@@ -481,6 +483,7 @@ class Stand:
         action_silence_s: float = 0.5,
         sorter: "RouteSorter | None" = None,
         route_threshold: float | None = None,
+        skill_model: Summarizer | None = None,
     ) -> None:
         directory = tmp_path / "instructions"
         shutil.copytree(EXAMPLE, directory, dirs_exist_ok=True)
@@ -508,6 +511,8 @@ class Stand:
             sorter=sorter,
             sorter_prompt=DecisionConfig().sorter_prompt(),
             route_threshold=route_threshold,
+            skills=SkillsTool(directory / "skills", SkillLimits()),
+            skill_model=skill_model,
         )
         self.service.on_change = self.agent.on_task_change
         self.history = asyncio.Event()

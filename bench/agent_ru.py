@@ -107,6 +107,7 @@ TOOL_NAMES = frozenset(
         "memory_read",
         "memory_write",
         "skill_read",
+        "skill_write",
     }
 )
 SILENT_TOOLS = frozenset({"unload_models", "mute_microphone", "leave_room"})
