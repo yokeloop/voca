@@ -142,6 +142,7 @@ async def bench_delegate(settings: Settings, args: argparse.Namespace) -> int:
 async def models_command(settings: Settings, args: argparse.Namespace) -> int:
     from voca.models.control import ModelControl
     from voca.models.model import ModelError, UnknownModel, model_line, resolve
+    from voca.telemetry.jsonl import append_event
 
     if args.action != "status" and not args.names:
         print("voca models: назовите модели или all", file=sys.stderr)
@@ -152,6 +153,7 @@ async def models_command(settings: Settings, args: argparse.Namespace) -> int:
         print(f"voca models: {error}", file=sys.stderr)
         return 2
     control = ModelControl.from_settings(settings)
+    events = settings.state_dir / "events.jsonl"
     code = 0
     try:
         if args.action == "unload":
@@ -162,8 +164,29 @@ async def models_command(settings: Settings, args: argparse.Namespace) -> int:
             states = await control.status(names)
     except ModelError as error:
         print(f"voca models: {error}", file=sys.stderr)
+        if args.action in ("unload", "load"):
+            append_event(
+                events,
+                "cli",
+                "models",
+                action=args.action,
+                by="cli",
+                names=list(names),
+                error=str(error),
+            )
         states = await control.status(names)
         code = 1
+    else:
+        if args.action in ("unload", "load"):
+            append_event(
+                events,
+                "cli",
+                "models",
+                action=args.action,
+                by="cli",
+                names=list(names),
+                error=None,
+            )
     for state in states:
         print(model_line(state))
     return code
