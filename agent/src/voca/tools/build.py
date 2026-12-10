@@ -7,6 +7,7 @@ from voca.tools.clock import now_in
 from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
+from voca.tools.skills import SkillsTool
 from voca.tools.turn import Turns
 from voca.tools.weather import Weather
 
@@ -17,6 +18,7 @@ TASK_LIST_DESCRIPTION = "Задачи проектов mypi с ключами в
 TASK_SHOW_DESCRIPTION = "Одна задача mypi по ключу, например VOCA-63: название, статус, проект, родитель, когда обновлена."
 MEMORY_READ_DESCRIPTION = "Память о пользователе: все пункты с id, разделом (user — о пользователе, notes — заметки) и текстом, сколько символов занято и предел. Вызывай, когда спрашивают, что ты помнишь, просят проверить, записалось ли, и перед replace или remove: id меняются после каждой записи."
 MEMORY_WRITE_DESCRIPTION = "Изменить память о пользователе сразу: op add — новый пункт text в раздел section (user — факты о пользователе, notes — прочее); replace — заменить текст пункта id; remove — удалить пункт id. id бери из последнего ответа memory_read или memory_write. Пиши коротко, в третьем лице, например «Живёт в Нови-Саде». Пароли, ключи, токены и номера карт не записывай."
+SKILL_READ_DESCRIPTION = "Тело скилла name из перечня скиллов в инструкциях: короткая инструкция, как выполнить просьбу имеющимися инструментами. Загрузи, когда просьба подходит под описание скилла или пользователь назвал скилл, затем действуй по телу. Чтобы перечислить скиллы, не вызывай: перескажи перечень."
 INBOX_DESCRIPTION = "Непрочитанные сообщения mypi для получателя to: global, организация, код проекта или ключ задачи; без to — получатель из настроек; limit — сколько показать, до 20."
 
 
@@ -27,6 +29,7 @@ def own_tools(
     search: Search | None,
     mypi: Mypi | None,
     memory: MemoryTool,
+    skills: SkillsTool,
 ) -> list[llm.Tool]:
     async def get_time(context: RunContext[Any], timezone: str | None = None) -> str:
         async def call() -> dict[str, Any]:
@@ -60,6 +63,12 @@ def own_tools(
             call,
         )
 
+    async def skill_read(context: RunContext[Any], name: str) -> str:
+        async def call() -> dict[str, Any]:
+            return skills.read(name)
+
+        return await turns.run(context, "skill_read", "skill", {"name": name}, call)
+
     tools: list[llm.Tool] = [
         function_tool(get_time, name="get_time", description=TIME_DESCRIPTION),
         function_tool(
@@ -67,6 +76,9 @@ def own_tools(
         ),
         function_tool(
             memory_write, name="memory_write", description=MEMORY_WRITE_DESCRIPTION
+        ),
+        function_tool(
+            skill_read, name="skill_read", description=SKILL_READ_DESCRIPTION
         ),
     ]
     if weather is not None:

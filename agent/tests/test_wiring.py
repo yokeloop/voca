@@ -29,6 +29,7 @@ from voca.app.wiring import (
     make_decider,
     make_llm,
     make_memory_model,
+    make_skill_model,
     make_stt,
     make_summarizer,
     make_tts,
@@ -356,6 +357,20 @@ def test_make_memory_model(monkeypatch: pytest.MonkeyPatch) -> None:
     assert summarizer.model == "glm-5.3-flash"
     asyncio.run(model.close())
     asyncio.run(summarizer.close())
+
+
+def test_make_skill_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert make_skill_model(Settings()).ready is False
+    monkeypatch.setenv("VOCA_LITELLM_KEY", "abc")
+    monkeypatch.setenv("VOCA_SKILLS__MODEL__MODEL", "m-y")
+    model = make_skill_model(Settings())
+    assert model.ready is True
+    assert model.client is not None
+    assert str(model.client.base_url) == "https://litellm.priney.com/v1/"
+    assert model.client.max_retries == 0
+    assert model.client.timeout == 60
+    assert model.model == "m-y"
+    asyncio.run(model.close())
 
 
 def test_make_decider_disabled(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -90,6 +90,27 @@ model = "glm-5.3-flash"
 # Request timeout in seconds.
 timeout_s = 60
 
+[skills]
+# Skills live in the instructions directory: skills/<name>/SKILL.md (system) and skills/agent/<name>/SKILL.md (the agent's).
+# A description over max_description_chars skips the skill (a skill_skipped row).
+max_description_chars = 200
+# A body over max_body_chars skips the skill (a skill_skipped row).
+max_body_chars = 4000
+# The listing holds the first max_listed skills, system skills first; the rest are skipped.
+max_listed = 20
+# The last items of the live history (messages, calls and results) the skill writer sees as the snapshot.
+context_items = 20
+
+[skills.model]
+# The key is not written here: VOCA_LITELLM_KEY in .env only (the same key as the summariser).
+# The skill writer runs only when delegation is on (Hermes keys set).
+# LiteLLM on the rpi, the route works only in the tailnet.
+url = "https://litellm.priney.com/v1"
+# Model name in LiteLLM.
+model = "glm-5.3-flash"
+# Request timeout in seconds.
+timeout_s = 60
+
 [delegation]
 # Hermes URL and key are not written here: VOCA_HERMES_URL and VOCA_HERMES_KEY in .env only.
 # Tasks given to Hermes (voca bench delegate, later the agent's delegate tool).
@@ -205,8 +226,8 @@ other = "говорит о другом и не отвечает на запро
 [decision.sorter_route_criteria]
 # Exactly these five; work gives the reply to Hermes, quick, talk and steer go to the main model; end returns the
 # agent to waiting in wait mode ([activation].end_threshold) and goes to the main model otherwise.
-work = "поручить Hermes или агенту новую долгую работу (код, репозитории, PR, зависимости, переводы, проверки на серверах), запустить агента"
-quick = "быстрое действие самому или вопрос об уже запущенном поручении"
+work = "поручить Hermes или агенту новую долгую работу (посмотреть коммиты или код, репозитории, заняться PR, зависимости, переводы, проверки на серверах), запустить агента"
+quick = "быстрое действие самому (в том числе команды о скиллах агента: создать, поправить, удалить, перечислить скилл) или вопрос об уже запущенном поручении"
 talk = "просто ответить словами"
 steer = "поправка к поручению, которое Hermes уже выполняет: «пусть ещё и…», «скажи ему, чтобы…», «передай тому, что…»"
 end = "пользователь заканчивает разговор, прощается или отпускает ассистента и больше ничего не просит: «отбой», «спасибо, всё», «пока», «можешь отдыхать», «больше ничего не надо», «на сегодня всё»; не конец: благодарность и сразу новая просьба («спасибо, а теперь погода»), «отбой тревоги», «всё понятно, а теперь…»"

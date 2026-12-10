@@ -174,6 +174,7 @@ def test_fillers_pools() -> None:
         "mypi",
         "memory",
         "memory_write",
+        "skill",
     }
     for pool in FILLERS.values():
         assert len(set(pool)) >= 6

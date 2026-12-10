@@ -33,8 +33,10 @@ from voca.app.wiring import (
     make_complete,
     make_decider,
     make_memory_model,
+    make_skill_model,
     make_summarizer,
     make_tools,
+    skill_limits,
 )
 from voca.clientio.actions import bind_actions, bind_activation, bind_claim
 from voca.clientio.browser import BrowserRpc
@@ -45,6 +47,7 @@ from voca.config import Settings, config_path
 from voca.conversation.agent import VocaAgent, records
 from voca.conversation.instructions import InstructionError, InstructionLoader
 from voca.conversation.memory_keeper import MemoryKeeper
+from voca.conversation.skills import skipped_rows
 from voca.delegation.hermes import HermesBackend
 from voca.delegation.service import DelegationService
 from voca.delegation.sqlite import SqliteTaskRepository, TaskStoreError
@@ -52,6 +55,7 @@ from voca.models.control import ModelControl
 from voca.session.model import ArchiveRow
 from voca.session.store import SessionRecorder, SessionStore, StoreError
 from voca.telemetry.jsonl import JsonlLog, TurnTracker
+from voca.tools.skills import SkillsTool
 from voca.tools.turn import Turns
 
 
@@ -63,7 +67,7 @@ def prewarm(proc: JobProcess) -> None:
 
 async def entrypoint(ctx: JobContext) -> None:
     settings = Settings()
-    loader = InstructionLoader(settings.instructions_dir)
+    loader = InstructionLoader(settings.instructions_dir, limits=skill_limits(settings))
     instructions = loader.load()
     await ctx.connect()
     log = JsonlLog(settings.state_dir / "events.jsonl", session=ctx.job.id)
@@ -73,6 +77,8 @@ async def entrypoint(ctx: JobContext) -> None:
         source=instructions.source,
         error=None,
     )
+    if instructions.skipped:
+        log.write("skill_skipped", skipped=skipped_rows(instructions.skipped))
     await check_context(settings, log)
     store = SessionStore.open(settings.session.path)
     current = store.open_session()
@@ -117,6 +123,7 @@ async def entrypoint(ctx: JobContext) -> None:
     bind_metrics(ctx.room, log.write)
     summarizer = make_summarizer(settings)
     memory_model = make_memory_model(settings)
+    skill_model = make_skill_model(settings)
     decider = make_decider(settings)
     models = ModelControl.from_settings(settings)
     turns = Turns()
@@ -164,6 +171,9 @@ async def entrypoint(ctx: JobContext) -> None:
         stop_phrases=settings.activation.stop_words(),
         idle_s=settings.activation.idle_s,
         end_threshold=settings.activation.end_threshold,
+        skills=SkillsTool(settings.instructions_dir / "skills", skill_limits(settings)),
+        skill_model=skill_model,
+        skill_context_items=settings.skills.context_items,
     )
     active = ActiveDevice(
         ctx.room,
@@ -274,6 +284,7 @@ async def entrypoint(ctx: JobContext) -> None:
         keeper.cancel()
         await summarizer.close()
         await memory_model.close()
+        await skill_model.close()
         save()
         if backend is not None:
             await backend.aclose()
@@ -344,7 +355,9 @@ def run(mode: str, rest: list[str]) -> None:
         )
         sys.exit(1)
     try:
-        InstructionLoader(settings.instructions_dir).load()
+        InstructionLoader(
+            settings.instructions_dir, limits=skill_limits(settings)
+        ).load()
     except InstructionError as error:
         print(
             f"voca agent: инструкции не загружены: {error}; "

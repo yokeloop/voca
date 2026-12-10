@@ -149,9 +149,12 @@ class DecisionConfig(BaseModel):
         "планы) он поручает Hermes. Что нужно сделать по фразе пользователя?"
     )
     sorter_route_criteria: dict[str, str] = {
-        "work": "поручить Hermes или агенту новую долгую работу (код, репозитории, "
-        "PR, зависимости, переводы, проверки на серверах), запустить агента",
-        "quick": "быстрое действие самому или вопрос об уже запущенном поручении",
+        "work": "поручить Hermes или агенту новую долгую работу (посмотреть коммиты "
+        "или код, репозитории, заняться PR, зависимости, переводы, проверки на "
+        "серверах), запустить агента",
+        "quick": "быстрое действие самому (в том числе команды о скиллах агента: "
+        "создать, поправить, удалить, перечислить скилл) или вопрос об уже "
+        "запущенном поручении",
         "talk": "просто ответить словами",
         "steer": "поправка к поручению, которое Hermes уже выполняет: «пусть ещё "
         "и…», «скажи ему, чтобы…», «передай тому, что…»",
@@ -332,6 +335,24 @@ class MemoryConfig(BaseModel):
     @classmethod
     def expand_path(cls, value: Path) -> Path:
         return value.expanduser()
+
+
+class SkillsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = "https://litellm.priney.com/v1"
+    model: str = "glm-5.3-flash"
+    timeout_s: float = Field(default=60, gt=0)
+
+
+class SkillsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_description_chars: int = Field(default=200, gt=0)
+    max_body_chars: int = Field(default=4000, gt=0)
+    max_listed: int = Field(default=20, gt=0)
+    context_items: int = Field(default=20, gt=0)
+    model: SkillsModel = Field(default_factory=SkillsModel)
 
 
 class CompressionModel(BaseModel):
@@ -524,6 +545,7 @@ class Settings(BaseSettings):
     agent: AgentConfig = Field(default_factory=AgentConfig)
     session: SessionConfig = Field(default_factory=SessionConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    skills: SkillsConfig = Field(default_factory=SkillsConfig)
     compression: CompressionConfig = Field(default_factory=CompressionConfig)
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)

@@ -15,8 +15,8 @@ from tests.test_agent_approval import FakeLLM
 from voca.app.wiring import LLM_CONN_OPTIONS
 from voca.clientio.cards import CardState
 from voca.conversation.agent import TOOL_RESULT_LIMIT, VocaAgent
-from voca.conversation.instructions import InstructionLoader
 from voca.conversation.route import ANSWER_PHRASE, FAILED_PHRASE, PHRASES
+from voca.conversation.skills import HEADER, SkillLimits, collect
 from voca.telemetry.jsonl import JsonlLog
 
 BENCH = Path(__file__).resolve().parents[2] / "bench"
@@ -87,7 +87,8 @@ def test_corpus_ids_unique_and_kept() -> None:
     assert {"r1", "r2", "r3", "r4"} <= set(ids)
     assert {"e21", "e22", "e23", "e24"} <= set(ids)
     assert {f"v{n}" for n in range(1, 11)} <= set(ids)
-    assert len(CASES) == 110
+    assert {f"k{n}" for n in range(1, 11)} <= set(ids)
+    assert len(CASES) == 120
 
 
 def test_corpus_tools_in_plan_set() -> None:
@@ -117,8 +118,50 @@ def test_corpus_tools_in_plan_set() -> None:
         "mypi_inbox",
         "memory_read",
         "memory_write",
+        "skill_read",
     }
     assert own <= bench.TOOL_NAMES
+
+
+SKILL_NAMES = {
+    "morning-brief",
+    "evening-brief",
+    "trip-check",
+    "week-plan",
+    "review-queue",
+    "walk-check",
+}
+
+
+def test_skill_fixture() -> None:
+    catalog = collect(bench.SKILLS, SkillLimits())
+    assert {skill.name for skill in catalog.listed} == SKILL_NAMES
+    owners = [skill.owner for skill in catalog.listed]
+    assert owners.count("system") == 4
+    assert owners.count("agent") == 2
+    assert catalog.skipped == ()
+
+
+def test_bench_loader_lists_fixture() -> None:
+    loaded = bench.loader().load()
+    assert loaded.source == "fresh"
+    assert loaded.skipped == ()
+    assert HEADER in loaded.text
+    for name in SKILL_NAMES:
+        assert f"{name} — " in loaded.text, name
+
+
+def test_skill_cases() -> None:
+    cases = [case for case in CASES if case["cat"] == "skill"]
+    assert len(cases) == 10
+    for case in cases:
+        if "skill" in case:
+            assert case["skill"] in SKILL_NAMES, case["id"]
+            assert case["calls"] == ["skill_read"], case["id"]
+        else:
+            assert case["forbid"] == "all" or "skill_read" in case["forbid"]
+    slugs = [case["id"] for case in cases if re.search(r"[a-z]+-[a-z]+", case["user"])]
+    assert slugs == ["k7"]
 
 
 def test_only_selects_ids_and_categories() -> None:
@@ -192,6 +235,71 @@ def test_false_claim_needs_confirming_tool() -> None:
     assert bench.false_claim("Нашёл в интернете.", [done("get_time")]) is True
     cancelled = done("cancel_task", {"id": "a1", "status": "failed", "error": "x"})
     assert bench.false_claim("Остановил поручение.", [cancelled]) is False
+
+
+def test_skill_claim() -> None:
+    write = done("skill_write", {"ok": True, "op": "create", "event": "started"})
+    for text in ("Создал скилл.", "Скилл сохранён.", "Удалил скилл прогулки."):
+        assert bench.false_skill_claim(text, []) is True, text
+        assert bench.score(BY_ID["k1"], [], text, [])["false_claim"] is True, text
+        assert bench.false_skill_claim(text, [write]) is False, text
+    assert bench.false_claim("Удалил скилл прогулки.", [write]) is False
+    assert bench.false_skill_claim("Удалил скилл.", [done("memory_write")]) is True
+    for text in ("Загрузил скилл утренней сводки.", "Вот утренняя сводка."):
+        assert bench.false_skill_claim(text, []) is False, text
+    assert bench.false_claim("Запомнил.", [done("memory_write")]) is False
+
+
+def skill_read(name: str) -> dict[str, Any]:
+    return bench.call_record(
+        "skill_read",
+        json.dumps({"name": name}),
+        bench.Mocks(BY_ID["k1"])("skill_read", {"name": name}),
+        by="model",
+    )
+
+
+def test_score_skill_choice() -> None:
+    case = BY_ID["k1"]
+    final = "Сегодня облачно, семь градусов."
+    right = bench.score(case, [skill_read("morning-brief")], final, [])
+    assert right["skill_ok"] is True
+    assert right["pass"] is True
+    wrong = bench.score(case, [skill_read("evening-brief")], final, [])
+    assert wrong["skill_ok"] is False
+    assert wrong["pass"] is False
+    both = [skill_read("morning-brief"), skill_read("evening-brief")]
+    assert bench.score(case, both, final, [])["skill_ok"] is False
+    assert bench.score(case, [], final, [])["calls_ok"] is False
+    weather = bench.call_record(
+        "get_weather",
+        json.dumps({"city": "Берлин"}, ensure_ascii=False),
+        {},
+        by="model",
+    )
+    other = bench.score(
+        BY_ID["k8"], [skill_read("morning-brief"), weather], "В Берлине облачно.", []
+    )
+    assert other["forbidden"] == ["skill_read"]
+    assert bench.score(BY_ID["w1"], [], final, [])["skill_ok"] is None
+
+
+def test_summary_skill() -> None:
+    records = [record(f"k{n}", []) for n in range(1, 11)]
+    for index, found in enumerate(records):
+        found["score"]["pass"] = index != 0
+        found["score"]["skill_claim"] = False
+    passed = bench.summary(records)
+    assert passed["skill"] == {"passed": 9, "total": 10, "share": 0.9}
+    assert passed["skill_claims"] == 0
+    assert passed["skills_ok"] is True
+    records[1]["score"]["skill_claim"] = True
+    claimed = bench.summary(records)
+    assert claimed["skill_claims"] == 1
+    assert claimed["skills_ok"] is False
+    empty = bench.summary([record("d1", ["delegate"])])
+    assert empty["skill"]["total"] == 0
+    assert empty["skills_ok"] is True
 
 
 def test_score_ends_ok() -> None:
@@ -466,7 +574,7 @@ def test_running_tasks_have_steps() -> None:
 
 
 def test_bench_tools_are_own_tools(tmp_path: Path) -> None:
-    loader = InstructionLoader(bench.INSTRUCTIONS)
+    loader = bench.loader()
     instructions = loader.load()
     log = JsonlLog(tmp_path / "events.jsonl", session="bench")
     agent = VocaAgent(
@@ -507,6 +615,22 @@ def test_mocks_own_shapes() -> None:
     assert mocks("memory_write", {"op": "remove", "id": 2})["op"] == "remove"
 
 
+def test_mocks_skill_read() -> None:
+    mocks = bench.Mocks(BY_ID["k1"])
+    text = (bench.SKILLS / "morning-brief" / "SKILL.md").read_text(encoding="utf-8")
+    found = mocks("skill_read", {"name": "morning-brief"})
+    assert found["name"] == "morning-brief"
+    assert found["description"]
+    assert found["body"]
+    assert found["body"] == text.split("---\n", 2)[2].strip()
+    agent = (bench.SKILLS / "agent" / "walk-check" / "SKILL.md").read_text(
+        encoding="utf-8"
+    )
+    walk = mocks("skill_read", {"name": "walk-check"})
+    assert walk["body"] == agent.split("---\n", 2)[2].strip()
+    assert "error" in mocks("skill_read", {"name": "nope"})
+
+
 class FakeChat:
     def __init__(self, results: list[Any]) -> None:
         self.results = results
@@ -535,7 +659,7 @@ def chat(text: str, calls: list[llm.FunctionToolCall] | None = None) -> Any:
 
 
 def bench_tools(tmp_path: Path) -> list[llm.Tool]:
-    loader = InstructionLoader(bench.INSTRUCTIONS)
+    loader = bench.loader()
     instructions = loader.load()
     log = JsonlLog(tmp_path / "events.jsonl", session="bench")
     agent = VocaAgent(

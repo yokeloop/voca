@@ -75,6 +75,29 @@ def test_error_repeated() -> None:
     assert calls == [1]
 
 
+def test_skill_read_repeat_cached() -> None:
+    turns = Turns()
+    reader = Counter({"name": "alpha", "description": "Описание.", "body": "Тело."})
+    first = run(turns, "h1", "skill_read", "skill", {"name": "alpha"}, reader)
+    second = run(turns, "h1", "skill_read", "skill", {"name": "alpha"}, reader)
+    assert reader.calls == 1
+    assert json.loads(second) == {**json.loads(first), "repeated": True}
+
+
+def test_skill_read_unknown_cached() -> None:
+    turns = Turns()
+    calls: list[int] = []
+
+    async def failing() -> dict[str, Any]:
+        calls.append(1)
+        raise ToolError("Скилла beta нет в перечне")
+
+    for _ in range(2):
+        with pytest.raises(ToolError, match="нет в перечне"):
+            run(turns, "h1", "skill_read", "skill", {"name": "beta"}, failing)
+    assert calls == [1]
+
+
 def test_filler_once_per_turn() -> None:
     turns = Turns()
     voiced: list[tuple[object, str, str]] = []

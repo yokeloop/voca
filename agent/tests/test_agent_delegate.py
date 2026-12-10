@@ -34,6 +34,7 @@ from voca.conversation.agent import (
     SPEECH_LIMIT,
     TOOL_RESULT_LIMIT,
     UNHEARD_RETRY_S,
+    SkillOutcome,
     VocaAgent,
     clip,
     events_prompt,
@@ -53,6 +54,7 @@ from voca.conversation.route import (
     PHRASES,
     QUESTION_UNKNOWN,
 )
+from voca.conversation.skills import SkillLimits
 from voca.conversation.summarizer import Failure, Summarizer, Summary
 from voca.conversation.verdict import Answer, Ask, DecisionFailure, Sorted
 from voca.delegation.events import Event, EventKind, EventState, advance, arrival
@@ -69,6 +71,7 @@ from voca.delegation.service import DelegationService
 from voca.delegation.sse import STEPS_KEPT
 from voca.session.store import SessionRecorder, SessionStore
 from voca.telemetry.jsonl import JsonlLog
+from voca.tools.skills import SkillsTool
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "instructions.example"
 NOW = 10.0
@@ -481,6 +484,7 @@ class Stand:
         action_silence_s: float = 0.5,
         sorter: "RouteSorter | None" = None,
         route_threshold: float | None = None,
+        skill_model: Summarizer | None = None,
     ) -> None:
         directory = tmp_path / "instructions"
         shutil.copytree(EXAMPLE, directory, dirs_exist_ok=True)
@@ -508,6 +512,8 @@ class Stand:
             sorter=sorter,
             sorter_prompt=DecisionConfig().sorter_prompt(),
             route_threshold=route_threshold,
+            skills=SkillsTool(directory / "skills", SkillLimits()),
+            skill_model=skill_model,
         )
         self.service.on_change = self.agent.on_task_change
         self.history = asyncio.Event()
@@ -935,6 +941,45 @@ def test_delivery_once_per_task(tmp_path: Path) -> None:
         last = stand.rows("a")[-1]
         assert last["delivered"] is True
         assert last["interrupted"] is False
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_skill_announcement_shares_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        session = FakeSession()
+        stand.start(session)
+        passes: list[str] = []
+        speak = stand.agent._speak_events
+
+        async def counted(session: AgentSession[Any], first: str) -> bool:
+            passes.append(first)
+            return await speak(session, first)
+
+        monkeypatch.setattr(stand.agent, "_speak_events", counted)
+        ready = "Скилл «alpha» готов: Альфа."
+        stand.agent.skill_outcomes["skill:x"] = SkillOutcome(
+            "create",
+            "alpha",
+            True,
+            ready,
+            {"event": "written", "op": "create", "name": "alpha"},
+        )
+        stand.agent._put("skill:x")
+        stand.agent.enqueue(stand.put(finished("a")))
+        stand.open()
+        await until(lambda: stand.repo.tasks["a"].delivered_at is not None)
+        await settle()
+        assert passes == ["skill:x"]
+        spoken = [event for event in session.events if event[0] in ("say", "reply")]
+        assert spoken[0] == ("say", ready)
+        assert spoken[1][0] == "reply"
+        assert len(session.replies) == 1
+        assert stand.agent.skill_outcomes == {}
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

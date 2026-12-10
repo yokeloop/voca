@@ -61,6 +61,9 @@ def make_source(home: Path) -> Path:
     for name in ("SOUL.md", "user.md", "agent.md"):
         (src / "instructions" / name).write_text(f"{name}\n")
     (src / "instructions" / "agent.md.bak-x").write_text("old\n")
+    for name in ("skills/a", "skills/agent/b"):
+        (src / "instructions" / name).mkdir(parents=True)
+        (src / "instructions" / name / "SKILL.md").write_text(f"{name}\n")
     (src / "sessions-backup-x.sqlite3").write_bytes(b"stale")
     wal_db(src / "tasks.sqlite3", 3).close()
     return src
@@ -146,6 +149,8 @@ def test_backup_closed_wal(voca_root: Path, tmp_path: Path) -> None:
         "instructions/SOUL.md",
         "instructions/user.md",
         "instructions/agent.md",
+        "instructions/skills/a/SKILL.md",
+        "instructions/skills/agent/b/SKILL.md",
     ):
         assert (copy / name).read_bytes() == (src / name).read_bytes()
     for name in (
