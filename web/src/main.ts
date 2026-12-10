@@ -1,3 +1,10 @@
+import "@fontsource/inter/latin-400.css";
+import "@fontsource/inter/latin-500.css";
+import "@fontsource/inter/latin-600.css";
+import "@fontsource/inter/cyrillic-400.css";
+import "@fontsource/inter/cyrillic-500.css";
+import "@fontsource/inter/cyrillic-600.css";
+import "./style.css";
 import {
   ConnectionState,
   DisconnectReason,
@@ -6,6 +13,14 @@ import {
 import { type EyeState, mountEye, type Ring } from "./eye/index.ts";
 import { type Level, level } from "./level.ts";
 import { mountModels } from "./models";
+import { replaceTasks, setTaskActions, upsertTask } from "./requests";
+import {
+  replaceChatCards,
+  replaceHistory,
+  setThinking,
+  upsertChatCard,
+  upsertSegment,
+} from "./chat";
 import {
   act,
   captureMicrophone,
@@ -24,24 +39,23 @@ import { audioContext, playSignal, unlockSignals } from "./signals.ts";
 import {
   clearSubtitle,
   errorLine,
+  openPanel,
   render,
-  replaceHistory,
-  replaceTasks,
-  setActive,
+  type ScreenView,
   setCards,
   setConnected,
+  setDevice,
   setErrorLine,
+  setHint,
   setMicrophoneLabel,
   setMicrophoneLevel,
   setMode,
   setModeAction,
   setPendingCount,
+  setScreen,
   setState,
-  setTaskActions,
   showSubtitle,
   stateLabel,
-  upsertSegment,
-  upsertTask,
 } from "./ui";
 
 const DELAYS = [1000, 2000, 4000, 8000, 15000];
@@ -64,9 +78,12 @@ if (app) {
   const {
     connect: button,
     activate: activateButton,
+    retry: retryButton,
+    openChat: openChatButton,
+    leave: leaveButtons,
     microphone: microphoneButton,
     canvas,
-    service,
+    models,
   } = render(app);
   let link: Link | undefined;
   setTaskActions(async ({ kind, card }) => {
@@ -101,6 +118,14 @@ if (app) {
   let active: string | null | undefined;
   let pending: LocalAudioTrack | undefined;
   let published = false;
+  let activeHere: boolean | undefined;
+  let retryText: string | undefined;
+  let device = "—";
+  try {
+    device = deviceName();
+  } catch (error) {
+    console.warn("device", error);
+  }
   let cardsState: CardsState | undefined;
   let endWait: "none" | "window" | "speech" = "none";
   let endTimer: ReturnType<typeof setTimeout> | undefined;
@@ -182,6 +207,54 @@ if (app) {
       micOff: !microphone,
     };
   };
+  const screenView = (state: EyeState): ScreenView => {
+    const kind = !wanted
+      ? "connect"
+      : state === "offline"
+        ? "offline"
+        : state === "inactive" || activeHere === false
+          ? "inactive"
+          : "main";
+    const view: ScreenView = {
+      kind,
+      title: "",
+      sub: "",
+      short: "",
+      canRetry: false,
+      canOpenChat: false,
+    };
+    if (kind === "connect") {
+      view.title = "Агент ждёт подключения";
+      view.sub = "Нажмите «Подключиться» и разрешите микрофон";
+    } else if (kind === "inactive") {
+      view.sub = "Здесь он не слушает и не говорит";
+      if (active === null) {
+        view.title = "Ни одно устройство не активно";
+        view.short = "агент нигде не активен";
+      } else if (
+        active === undefined ||
+        active === link?.room.localParticipant.identity
+      ) {
+        view.title = "Микрофон этой страницы не включён";
+      } else {
+        const where = active.replace(/^user-/, "");
+        view.title = `Агент сейчас на «${where}»`;
+        view.short = `агент на «${where}»`;
+      }
+    } else if (kind === "offline") {
+      view.title = "Ищу агента…";
+      view.sub =
+        retryText ??
+        (connecting
+          ? "Подключаюсь…"
+          : link !== undefined
+            ? "Агента нет в комнате — жду его"
+            : "Переподключусь сам, как только сеть вернётся");
+      view.canRetry = link === undefined && !connecting && wanted;
+      view.canOpenChat = wasMine;
+    }
+    return view;
+  };
   const update = () => {
     const state = eyeState();
     if (state !== "offline") {
@@ -201,6 +274,15 @@ if (app) {
       state === "offline" || state === "inactive" ? 0 : marks.pending,
     );
     setState(stateLabel(state));
+    const view = screenView(state);
+    setScreen(view);
+    setDevice({
+      name: device,
+      here: activeHere === true,
+      where: view.kind === "connect" ? "не подключено" : view.short,
+    });
+    setHint(state === "waiting" ? "Позовите агента по имени" : null);
+    setThinking(state === "thinking");
   };
   const stopLevels = () => {
     micLevel?.stop();
@@ -209,7 +291,7 @@ if (app) {
     agentLevel = undefined;
     eye.level(null);
   };
-  mountModels(service, (value) => {
+  mountModels(models, (value) => {
     if (asleep !== value) {
       asleep = value;
       update();
@@ -245,7 +327,7 @@ if (app) {
         track?.stop();
         console.warn("microphone", error);
         setMicrophoneLabel(false);
-        setErrorLine("микрофон выключен — нажмите «Активировать»");
+        setErrorLine("микрофон выключен — нажмите «Активировать здесь»");
       }
     } else if (!mine) {
       if (published) {
@@ -260,7 +342,7 @@ if (app) {
       pending?.stop();
       pending = undefined;
     }
-    setActive(mine && published);
+    activeHere = mine && published;
     update();
   };
   const applyActive = () => {
@@ -275,29 +357,38 @@ if (app) {
     clearTimeout(timer);
     timer = undefined;
     attempt = 0;
+    retryText = undefined;
     setConnected(false);
   };
   const scheduleReconnect = () => {
     clearTimeout(timer);
     const delay = DELAYS[Math.min(attempt, DELAYS.length - 1)];
     attempt += 1;
-    setState(`переподключение через ${delay / 1000} с (попытка ${attempt})`);
-    timer = setTimeout(async () => {
-      timer = undefined;
-      if (!wanted) {
-        return;
-      }
-      try {
-        await open();
-        attempt = 0;
-      } catch (error) {
-        console.warn("reconnect", error);
-        if (wanted) {
-          scheduleReconnect();
-        }
-      }
+    retryText = `переподключение через ${delay / 1000} с (попытка ${attempt})`;
+    update();
+    timer = setTimeout(() => {
+      void reconnectNow();
     }, delay);
   };
+  async function reconnectNow(): Promise<void> {
+    if (!wanted || connecting || link !== undefined) {
+      return;
+    }
+    clearTimeout(timer);
+    timer = undefined;
+    retryText = undefined;
+    update();
+    try {
+      await open();
+      attempt = 0;
+    } catch (error) {
+      console.warn("reconnect", error);
+      if (wanted) {
+        scheduleReconnect();
+      }
+    }
+    update();
+  }
   const handlersFor = (current: number): Handlers => {
     const live = () => current === generation;
     return {
@@ -361,6 +452,7 @@ if (app) {
             cards.set(card.tool_call_id, card);
           }
           replaceTasks(items);
+          replaceChatCards(items);
           update();
         }
       },
@@ -369,6 +461,7 @@ if (app) {
           const before = cards.get(card.tool_call_id)?.status;
           cards.set(card.tool_call_id, card);
           upsertTask(card);
+          upsertChatCard(card);
           if (
             isMine() &&
             before !== card.status &&
@@ -429,7 +522,7 @@ if (app) {
           link = undefined;
           active = undefined;
           published = false;
-          setActive(undefined);
+          activeHere = undefined;
           cardsState = undefined;
           setCards(undefined);
           stopLevels();
@@ -506,7 +599,7 @@ if (app) {
     pending?.stop();
     pending = undefined;
     setMode(undefined);
-    setActive(undefined);
+    activeHere = undefined;
     cardsState = undefined;
     setCards(undefined);
     stopLevels();
@@ -524,10 +617,12 @@ if (app) {
     generation += 1;
     const current = generation;
     connecting = true;
+    update();
     try {
       const opened = await connect(deviceName(), handlersFor(current));
       if (current === generation && wanted) {
         link = opened;
+        retryText = undefined;
         applyActive();
       } else {
         await disconnect(opened.room);
@@ -538,28 +633,52 @@ if (app) {
       }
     }
   }
+  const failed = (error: unknown) => {
+    stop();
+    link = undefined;
+    pending?.stop();
+    pending = undefined;
+    update();
+    const message = error instanceof Error ? error.message : String(error);
+    setErrorLine(`ошибка: ${message}`);
+  };
   button.addEventListener("click", async () => {
+    if (wanted) {
+      return;
+    }
     button.disabled = true;
     try {
+      wanted = true;
+      setConnected(true);
+      unlockSignals();
+      pending = await captureMicrophone();
       if (!wanted) {
-        wanted = true;
-        setConnected(true);
-        unlockSignals();
-        pending = await captureMicrophone();
-        await open();
-      } else {
-        await leave();
+        pending.stop();
+        pending = undefined;
+        return;
       }
+      await open();
     } catch (error) {
-      stop();
-      link = undefined;
-      pending?.stop();
-      pending = undefined;
-      setState(error instanceof Error ? error.message : String(error));
+      failed(error);
     } finally {
       button.disabled = false;
     }
   });
+  for (const leaveButton of leaveButtons) {
+    leaveButton.addEventListener("click", async () => {
+      if (!wanted) {
+        return;
+      }
+      leaveButton.disabled = true;
+      try {
+        await leave();
+      } catch (error) {
+        failed(error);
+      } finally {
+        leaveButton.disabled = false;
+      }
+    });
+  }
   activateButton.addEventListener("click", async () => {
     const current = link;
     if (current === undefined) {
@@ -585,6 +704,10 @@ if (app) {
       activateButton.disabled = false;
     }
   });
+  retryButton.addEventListener("click", () => {
+    void reconnectNow();
+  });
+  openChatButton.addEventListener("click", () => openPanel("history"));
   microphoneButton.addEventListener("click", () => {
     setMicrophone(!microphone);
   });
