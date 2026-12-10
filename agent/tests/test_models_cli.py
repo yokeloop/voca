@@ -1,3 +1,4 @@
+import json
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -6,6 +7,20 @@ import pytest
 import voca.__main__
 from voca.config import Settings
 from voca.models.model import NAMES, ModelError, ModelState
+
+
+@pytest.fixture(autouse=True)
+def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "state"
+    monkeypatch.setenv("VOCA_STATE_DIR", str(path))
+    return path
+
+
+def events(state: Path) -> list[dict[str, object]]:
+    path = state / "events.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 class FakeModels:
@@ -51,7 +66,9 @@ def run_cli(monkeypatch: pytest.MonkeyPatch, *args: str) -> int | str | None:
 
 
 def test_status_default(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state_dir: Path,
 ) -> None:
     models = FakeModels()
     install(monkeypatch, models)
@@ -59,13 +76,35 @@ def test_status_default(
     assert models.calls == [("status", NAMES)]
     lines = capsys.readouterr().out.splitlines()
     assert [line.split("\t")[0] for line in lines] == list(NAMES)
+    assert events(state_dir) == []
 
 
-def test_unload_all(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_unload_all(monkeypatch: pytest.MonkeyPatch, state_dir: Path) -> None:
     models = FakeModels()
     install(monkeypatch, models)
     assert run_cli(monkeypatch, "unload", "all") == 0
     assert models.calls == [("unload", NAMES)]
+    rows = events(state_dir)
+    assert len(rows) == 1
+    assert rows[0]["kind"] == "models"
+    assert rows[0]["action"] == "unload"
+    assert rows[0]["by"] == "cli"
+    assert rows[0]["session"] == "cli"
+    assert rows[0]["names"] == list(NAMES)
+    assert rows[0]["error"] is None
+
+
+def test_load_all_writes_event(
+    monkeypatch: pytest.MonkeyPatch, state_dir: Path
+) -> None:
+    models = FakeModels()
+    install(monkeypatch, models)
+    assert run_cli(monkeypatch, "load", "all") == 0
+    rows = events(state_dir)
+    assert len(rows) == 1
+    assert rows[0]["action"] == "load"
+    assert rows[0]["names"] == list(NAMES)
+    assert rows[0]["error"] is None
 
 
 def test_load_one(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -76,27 +115,35 @@ def test_load_one(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_unload_needs_names(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state_dir: Path,
 ) -> None:
     models = FakeModels()
     install(monkeypatch, models)
     assert run_cli(monkeypatch, "unload") == 2
     assert "назовите модели или all" in capsys.readouterr().err
     assert models.calls == []
+    assert events(state_dir) == []
 
 
 def test_unknown_model(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state_dir: Path,
 ) -> None:
     models = FakeModels()
     install(monkeypatch, models)
     assert run_cli(monkeypatch, "unload", "gpu") == 2
     assert "voca models: неизвестная модель gpu" in capsys.readouterr().err
     assert models.calls == []
+    assert events(state_dir) == []
 
 
 def test_model_error(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    state_dir: Path,
 ) -> None:
     models = FakeModels(ModelError("llm: scripts/up.sh вернул 1: нет ответа"))
     install(monkeypatch, models)
@@ -104,6 +151,24 @@ def test_model_error(
     captured = capsys.readouterr()
     assert "voca models: llm: scripts/up.sh вернул 1: нет ответа" in captured.err
     assert captured.out.startswith("llm\tunloaded")
+    rows = events(state_dir)
+    assert len(rows) == 1
+    assert rows[0]["action"] == "load"
+    assert rows[0]["names"] == ["llm"]
+    assert rows[0]["error"] == "llm: scripts/up.sh вернул 1: нет ответа"
+
+
+def test_event_failure_keeps_exit_code(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    monkeypatch.setenv("VOCA_STATE_DIR", str(tmp_path / "file" / "state"))
+    models = FakeModels()
+    install(monkeypatch, models)
+    assert run_cli(monkeypatch, "unload", "all") == 0
+    captured = capsys.readouterr()
+    assert "событие models не записано" in captured.err
+    assert len(captured.out.splitlines()) == 4
 
 
 def test_bad_config(

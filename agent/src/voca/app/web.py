@@ -9,6 +9,7 @@ from voca.app.dispatch import AGENT_NAME, ROOM
 from voca.config import Settings
 from voca.models.control import ModelControl
 from voca.models.model import ModelError, Models, UnknownModel, resolve, view
+from voca.telemetry.jsonl import append_event
 
 DEVICE_RE = re.compile(r"^[a-z0-9-]{1,32}$")
 ROOT_FILES = (
@@ -35,6 +36,7 @@ def create_app(
             f"{dist_dir}/index.html not found; build the page: pnpm --dir web build"
         )
     control = models if models is not None else ModelControl.from_settings(settings)
+    events = settings.state_dir / "events.jsonl"
 
     async def healthz(request: web.Request) -> web.Response:
         return web.json_response({"status": "ok"})
@@ -78,9 +80,27 @@ def create_app(
             else:
                 states = await control.load(names)
         except ModelError as error:
+            append_event(
+                events,
+                "web",
+                "models",
+                action=action,
+                by="web",
+                names=list(names),
+                error=str(error),
+            )
             return web.json_response(
                 {"error": str(error), **view(await control.status(names))}, status=502
             )
+        append_event(
+            events,
+            "web",
+            "models",
+            action=action,
+            by="web",
+            names=list(names),
+            error=None,
+        )
         return web.json_response(view(states))
 
     async def page(request: web.Request) -> web.FileResponse:

@@ -1,4 +1,5 @@
 import asyncio
+import json
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
@@ -9,6 +10,20 @@ from livekit import api
 from voca.app.web import create_app
 from voca.config import Settings
 from voca.models.model import NAMES, ModelError, Models, ModelState
+
+
+@pytest.fixture(autouse=True)
+def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    path = tmp_path / "state"
+    monkeypatch.setenv("VOCA_STATE_DIR", str(path))
+    return path
+
+
+def events(state: Path) -> list[dict[str, object]]:
+    path = state / "events.jsonl"
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
 def make_dist(tmp_path: Path) -> Path:
@@ -166,7 +181,7 @@ class FakeModels:
         return self.states(names)
 
 
-def test_models_status(tmp_path: Path) -> None:
+def test_models_status(tmp_path: Path, state_dir: Path) -> None:
     async def scenario(client: TestClient[object, object]) -> None:
         response = await client.get("/api/models")
         assert response.status == 200
@@ -174,9 +189,10 @@ def test_models_status(tmp_path: Path) -> None:
         assert [model["name"] for model in body["models"]] == list(NAMES)
 
     run(Settings(), make_dist(tmp_path), scenario, FakeModels())
+    assert events(state_dir) == []
 
 
-def test_models_unload_all(tmp_path: Path) -> None:
+def test_models_unload_all(tmp_path: Path, state_dir: Path) -> None:
     models = FakeModels()
 
     async def scenario(client: TestClient[object, object]) -> None:
@@ -186,6 +202,14 @@ def test_models_unload_all(tmp_path: Path) -> None:
 
     run(Settings(), make_dist(tmp_path), scenario, models)
     assert models.calls == [("unload", NAMES)]
+    rows = events(state_dir)
+    assert len(rows) == 1
+    assert rows[0]["kind"] == "models"
+    assert rows[0]["action"] == "unload"
+    assert rows[0]["by"] == "web"
+    assert rows[0]["session"] == "web"
+    assert rows[0]["names"] == list(NAMES)
+    assert rows[0]["error"] is None
 
 
 def test_models_load_one(tmp_path: Path) -> None:
@@ -199,7 +223,7 @@ def test_models_load_one(tmp_path: Path) -> None:
     assert models.calls == [("load", ("decision",))]
 
 
-def test_models_unknown_name(tmp_path: Path) -> None:
+def test_models_unknown_name(tmp_path: Path, state_dir: Path) -> None:
     models = FakeModels()
 
     async def scenario(client: TestClient[object, object]) -> None:
@@ -209,9 +233,10 @@ def test_models_unknown_name(tmp_path: Path) -> None:
 
     run(Settings(), make_dist(tmp_path), scenario, models)
     assert models.calls == []
+    assert events(state_dir) == []
 
 
-def test_models_error_is_502(tmp_path: Path) -> None:
+def test_models_error_is_502(tmp_path: Path, state_dir: Path) -> None:
     models = FakeModels(ModelError("llm: scripts/up.sh вернул 1: нет ответа"))
 
     async def scenario(client: TestClient[object, object]) -> None:
@@ -222,3 +247,27 @@ def test_models_error_is_502(tmp_path: Path) -> None:
         assert [model["name"] for model in body["models"]] == ["llm"]
 
     run(Settings(), make_dist(tmp_path), scenario, models)
+    rows = events(state_dir)
+    assert len(rows) == 1
+    assert rows[0]["action"] == "load"
+    assert rows[0]["names"] == ["llm"]
+    assert rows[0]["error"] == "llm: scripts/up.sh вернул 1: нет ответа"
+
+
+def test_models_event_failure_keeps_response(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    (tmp_path / "file").write_text("", encoding="utf-8")
+    monkeypatch.setenv("VOCA_STATE_DIR", str(tmp_path / "file" / "state"))
+    dist = tmp_path / "dist"
+    dist.mkdir()
+    models = FakeModels()
+
+    async def scenario(client: TestClient[object, object]) -> None:
+        response = await client.post("/api/models/unload")
+        assert response.status == 200
+        assert len((await response.json())["models"]) == 4
+
+    run(Settings(), make_dist(dist), scenario, models)
+    assert models.calls == [("unload", NAMES)]
+    assert "событие models не записано" in capsys.readouterr().err
