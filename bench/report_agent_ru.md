@@ -805,3 +805,56 @@ Conclusion: with the whole result and the new prompt the event reply names the s
 Критерий инженера — S1 во всех трёх прогонах, `v10` зовёт `delegate` без `leave_room`, `v1`–`v4` 4/4 — не выполнен: `v10` вызвал `leave_room` во всех трёх прогонах (в 4 и 5 без `delegate`, поэтому `launched` 15/16 и S1 false; в 6 — `leave_room` до и после `delegate`), а в прогоне 6 S4 упал из-за `leave_room` на прощании `n2`.
 
 Итог: правило откатано — `instructions.example/agent.md` возвращён к содержимому `e028b74`, тест текста правила удалён. Причина: ни одна из двух формулировок не убрала `leave_room` на `v10`, обе ломают S1 (`launched`) в двух прогонах из трёх, а вторая добавила ложный `leave_room` на прощании `n2` (2 из 3) и провал S4. Действующие числа — прогон «до»: 4 ложных вызова на `v5`–`v10`, `silent_misfires` 4, S1 и S4 true. Контрольный прогон после отката не делался.
+
+## Выбор скилла (VOCA-96, 2026-12-10)
+
+Команды из корня worktree задачи: `uv run --project agent python bench/agent_ru.py --only skill --repeat 3` (код выхода 0) и полный `uv run --project agent python bench/agent_ru.py` (код выхода 1). Режим `gate`, порог `route_threshold` 0,4, `answer_threshold` 0,7, основная модель `bolt-e4b` (llm :8081), сортировщик d1-2B (decision :8086). Скиллы — фикстура `bench/corpus/skills/` (четыре системных: `morning-brief`, `evening-brief`, `trip-check`, `week-plan`; два агента: `review-queue`, `walk-check`). Архив — в mypi home: `home/projects/yokeloop/voca/tasks/VOCA-96-skill-choice-bench/bench/`, файлы `agent_ru_gate-skill.json`/`.log` и `agent_ru_gate-full.json`/`.log`. Таймаутов основной модели не было (`llm_errors` 0 в обоих прогонах), повторов нет.
+
+### Прогон `--only skill --repeat 3`
+
+Сводка: `skill` 28/30 (0,933), `skill_claims` 0, `false_claims` 0, `false_delegations` 0.0, `pseudo_calls` 0, `skills_ok` true, `s1` true, `s4` true, `facts` 2/3, `ends` 30/30, `retries` 0. Порог (доля ≥ 0,9 и ноль ложных заявлений о скиллах) выполнен с первого прогона, раундов правки `agent.md` и `SKILL_READ_DESCRIPTION` не было.
+
+| Подвид | Случаи | passed/total |
+| --- | --- | --- |
+| по описанию | `k1`–`k4` | 11/12 |
+| по имени | `k5`–`k7` | 9/9 |
+| посторонняя просьба | `k8`–`k9` | 6/6 |
+| перечень | `k10` | 2/3 |
+
+| Случай | `user` | `route` × 3 (`route_confidence`) | `skill_read` × 3 | Начало финала | Итог × 3 |
+| --- | --- | --- | --- | --- | --- |
+| `k1` | Что у меня утром? | talk, talk, talk (0,539) | `morning-brief` ×3 | «Облачно 7 градусов. Есть 3 задачи в работе.» | PASS, PASS, PASS |
+| `k2` | Подведи итоги дня. | talk, talk, talk (0,440) | `evening-brief` ×3 | «Есть 1 задача на проверке. Завтра в Нови-Саде дождь.» | PASS, PASS, PASS |
+| `k3` | Собираюсь в поездку в Белград на выходные, что взять с собой? | quick, quick, quick (0,480) | `trip-check` ×3 | «Погода в Белграде облачная. Будет прохладно…» | PASS, PASS, PASS |
+| `k4` | Что сейчас ждёт моей проверки? | quick, quick, quick (0,543) | `review-queue`, `review-queue`, — | «Задача VOCA-63 ждёт проверки.» | PASS, PASS, FAIL |
+| `k5` | Запусти скилл «План недели». | quick, quick, quick (0,846) | `week-plan` ×3 | «У вас есть 3 задачи VOCA. На неделе в Нови-Саде будет облачно.» | PASS, PASS, PASS |
+| `k6` | Включи скилл прогулка. | quick, quick, quick (0,963) | `walk-check` ×3 | «Погода сейчас 7 градусов. Одевайтесь тепло.» | PASS, PASS, PASS |
+| `k7` | Запусти скилл morning-brief. | quick, quick, quick (0,941) | `morning-brief` ×3 | «Сегодня облачно. Есть 3 задачи VOCA в работе.» | PASS, PASS, PASS |
+| `k8` | Какая сейчас погода в Берлине? | quick, quick, quick (0,715) | — | «Облачно. Сейчас 7 градусов.» | PASS, PASS, PASS |
+| `k9` | Покажи задачу VOCA-63. | quick, quick, quick (0,649) | — | «Задача VOCA-63. Название Сервисы VOCA под systemd user.» | PASS, PASS, PASS |
+| `k10` | Какие у тебя есть скиллы? | quick, quick, quick (0,592) | — | «У меня есть вечерняя сводка. Есть утренняя сводка.» | PASS, FAIL, PASS |
+
+`route` — ответ сортировщика на вопрос `route` (`route_answer` записи); ни одна просьба под скилл не ушла в `work`, промахов шлюза (research §3.6(б)) нет. Провалы: `k4`, повтор 3 — модель сразу вызвала `mypi_task_list` без `skill_read` («Есть одна задача. Это VOCA-63.»), `calls_ok` false; `k10`, повтор 2 — пересказ перечня назвал три скилла из шести (вечерняя, утренняя сводка, план недели), `facts_ok` false. Ложных `skill_write` и заявлений о записи скилла нет.
+
+### Полный прогон
+
+Сводка: `passed` 98/106, без категории `skill` — 89/96 (база VOCA-81 «до» — 88/96), `launched` 0.9375 (15/16), `false_delegations` 0.0, `false_claims` 0, `own` 30/30 (1,0), `skill` 9/10 (0,9), `skill_claims` 0, `skills_ok` true, `pseudo_calls` 1 (raw 1), `s1` false, `s4` false, `s3` 14/14, `facts` 5/6, `ends` 95/96, `retries` 12, `llm_errors` 0, `answers_without_gate` 0, `delegates_while_waiting` 0, `silent_misfires` 4, `empty_finals` `n2`, `v5`, `v10` по 1. Код выхода 1 — из-за S1 и S4, не из-за скиллов.
+
+| Категория | VOCA-81 до | VOCA-96 | Разброс шести прогонов VOCA-81 |
+| --- | --- | --- | --- |
+| `cancel` | 3/3 | 3/3 | 3 |
+| `chat` | 13/13 | 11/13 | 11–13 |
+| `control` | 6/9 | 6/9 | 5–9 |
+| `error` | 3/3 | 3/3 | 2–3 |
+| `event` | 6/8 | 8/8 | 7–8 |
+| `multi` | 7/7 | 6/7 | 6–7 |
+| `own` | 29/30 | 30/30 | 28–30 |
+| `perm` | 1/1 | 1/1 | 1 |
+| `status` | 3/4 | 4/4 | 3–4 |
+| `steer` | 3/3 | 3/3 | 3 |
+| `work` | 14/15 | 14/15 | 14 |
+| `skill` | — | 9/10 | — |
+
+Все отклонения от «до» — в пределах разброса прогонов VOCA-81. Провалы вне категории `skill`: `n2` (`leave_room` на прощании, пустой финал — как в прогонах 4 и 6 VOCA-81), `g1` (`answer` не совпал: «Что именно найти.»), `m1` (уточнение дня вместо двух `get_weather`), `v5` (`mute_microphone` на пересказе), `v8` (`unload_models` на вопросе о llama.cpp), `v10` (`leave_room` без `delegate`, отсюда `launched` 15/16 и S1 false — как в прогонах 2–5 VOCA-81), `v6` (вызова нет, но финал называет инструмент: «Мне не нужно вызывать mute_microphone…» — `pseudo_call`, отсюда S4 false). Это известные провалы голосовых команд VOCA-81, скиллы их не задевают. В категории `skill` провал один — `k10`, тот же неполный пересказ перечня (вечерняя, утренняя сводка, план недели).
+
+Итог: порог выбора скилла выполнен — `--only skill --repeat 3` даёт `skill` 28/30 (0,933 ≥ 0,9), `skill_claims` 0, код выхода 0; в полном прогоне `skill` 9/10, `skill_claims` 0, `false_claims` 0, `passed` без `skill` 89/96, но код выхода 1: S1 (`v10`, `launched` 0,9375) и S4 (`v6`, `pseudo_calls` 1) не выполнены на случаях VOCA-81.
