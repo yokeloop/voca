@@ -131,6 +131,7 @@ def test_skills_model_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
     assert "скиллы" not in DecisionConfig().sorter_route_instructions
     assert "команды о скиллах агента" in criteria["quick"]
     assert "посмотреть коммиты или код" in criteria["work"]
+    assert "заняться PR" in criteria["work"]
 
 
 def test_file_overrides_defaults_env_overrides_file(

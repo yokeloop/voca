@@ -211,7 +211,8 @@ a section) are no longer read.
   stream), `sorter_route_instructions` and `sorter_route_criteria` (exactly
   `work`, `quick`, `talk`, `steer`, `end`: asked with every plain and read sort;
   `quick` names the skill commands: create, edit, remove, list; `work` names
-  looking at commits or code),
+  looking at commits or code and taking on a PR; the whole route prompt with the
+  longest phrase must stay within the 512-token batch of d1-2B),
   `route_threshold` (0.4: the confidence of a `work` answer needed to give the
   reply to Hermes in code, without the main model);
   `sorter_answer_instructions` and `sorter_answer_criteria` (exactly `answer`,
