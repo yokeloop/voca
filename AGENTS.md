@@ -21,7 +21,7 @@ Hermes. This file is the working contract for agents and contributors.
   tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record that carries the whole result up to 2000 characters, the tools keep 300, after `[agent].event_silence_s` of silence or at the end of the agent's answer), the notice of approval requests as a fixed phrase in the event speech and the reminder before the expiry, the notification stream in `on_user_turn_completed` (opened by the sorter's `read` answer unless its `route` answer is `work` above the threshold, the requests read by a template, the answers by the `stream` question, thresholds by danger, 0.5 s of silence before the answer to Hermes, a question answered by a side call of the main model outside the session), the fixed phrase after a button, the cut of task ids `call_…` in `llm_node`, the answer to a Hermes question owned by the code: every reply while a task waits and its question is the agent's latest utterance goes to the sorter's `answer` question (`answer` → `/clarify`, `ask` → a side call of the main model and the question repeated, `other` → an ordinary turn and one reminder); `steer_task` refuses a `waiting_answer` task, the own tools from `voca.tools` passed as `tools=`; `say_filler`, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
   summary and the emergency context trim in `on_user_turn_completed`, the threshold trigger `maybe_compact`,
   the idle and daily check `check_due`, failures spoken aloud;
-  `instructions.py`: `InstructionLoader` with the last valid set; `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
+  `instructions.py`: `InstructionLoader` with the last valid set and the skills listing after `agent.md`; `skills.py`: the parse of `SKILL.md`, the name and length checks, the listing and the skipped skills (pure); `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
   `hard_limit`; `approval_stream.py`: the notification stream — the queue, the phrases and the read template, the side-call prompt, the step of an answer by thresholds of danger, the re-ask for `high` (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `read`, `stream`, `route`, `answer` (with three choices `answer`, `ask`, `other`) and the noise rule `drop` (pure); `route.py`: the work route: the decision, the task input, the phrase pool, the Hermes question texts: the gate's last phrase with the choices, the repeat template and the side-call prompt, the filler pools by tool kind with `pick_fresh` (no repeat of the last five) (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
   prompt; `memory_keeper.py`: the memory extraction every `every_turns` user turns — the turn count, the batch from the archive, the operations applied, the over-limit retry, the file and cursor writes, `memory_updated`/`memory_failed`; `summarizer.py`: the call to `[compression.model]` and `[memory.model]`), `clientio/`
   (the `voca.cards` and `voca.history` channels, the `tasks` list on join, `actions.py`: the page's RPC, `browser.py`: the agent's RPC to the page), `telemetry/` (`.local/events.jsonl`), `session/`
@@ -44,7 +44,7 @@ Hermes. This file is the working contract for agents and contributors.
   read token, GET only), `memory.py` (`MemoryTool`: `memory_read` and `memory_write` over
   `[memory].path`, atomic write, the `max_chars` limit), `turn.py` (`Turns`: the per-turn
   cache of repeats with `"repeated": true` (never for `memory_write`; a successful
-  `memory_write` drops the cached `memory_read`), and the filler on the first own call), `build.py` (`own_tools`,
+  `memory_write` drops the cached `memory_read`), and the filler on the first own call), `skills.py` (`SkillsTool`: `skill_read` of a listed skill by name), `build.py` (`own_tools`,
   `read_secret`); `app/wiring.py` `make_tools` builds them from `[tools]`), `config.py`
   (`Settings`: the environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
@@ -52,13 +52,15 @@ Hermes. This file is the working contract for agents and contributors.
   `“”›` → `»`), numbers as words; stress (`stress.py`) and the first fragment
   (`fragments.py`) are bench only.
   `markup`, `ids`, `calls`, `numbers`, `prepare`, `conversation/context`,
-  `conversation/compaction`, `conversation/memory`, `conversation/approval_stream`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/route`, `conversation/instructions`, `session/model`, `models/model`,
+  `conversation/compaction`, `conversation/memory`, `conversation/approval_stream`, `conversation/descriptions`, `conversation/verdict`, `conversation/glue`, `conversation/route`, `conversation/instructions`, `conversation/skills`, `session/model`, `models/model`,
   `delegation/model`, `delegation/ports`, `delegation/service`,
   `delegation/events`, `delegation/danger` and `delegation/sse` are pure
   modules, which
   `tests/test_import_boundaries.py` checks.
-- `instructions.example/` — a sample `SOUL.md`, `user.md` and `agent.md`; the
-  real files live outside the repository, in `VOCA_INSTRUCTIONS_DIR`.
+- `instructions.example/` — a sample `SOUL.md`, `user.md` and `agent.md` and the
+  sample skill `skills/morning-brief/SKILL.md`; the real files live outside the
+  repository, in `VOCA_INSTRUCTIONS_DIR`, which also holds `skills/` (system
+  skills) and `skills/agent/` (the agent's skills).
 - `config.example.toml` — a sample agent config; the real file is
   `~/.voca/config.toml` (`VOCA_CONFIG`), outside the repository.
 - `web/` — the page (Vite + TypeScript, `livekit-client`); `pnpm --dir web build`
@@ -183,6 +185,9 @@ a section) are no longer read.
 - `[session]` — the session history file and how much of it a client gets.
 - `[memory]` — the memory file `path`, `every_turns` (10: user turns between extraction runs; 0 — off) and `max_chars` (2200: the hard limit of the file).
 - `[memory.model]` — the memory model.
+- `[skills]` — `max_description_chars` (200) and `max_body_chars` (4000): a
+  skill over either is skipped with a `skill_skipped` row; `max_listed` (20):
+  the listing holds the first skills, system skills first.
 - `[compression]` — the compression triggers and the trim.
 - `[compression.model]` — the summariser.
 - `[delegation]` — the task file, the run deadline, `approval_timeout_s`

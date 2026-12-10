@@ -90,6 +90,15 @@ model = "glm-5.3-flash"
 # Request timeout in seconds.
 timeout_s = 60
 
+[skills]
+# Skills live in the instructions directory: skills/<name>/SKILL.md (system) and skills/agent/<name>/SKILL.md (the agent's).
+# A description over max_description_chars skips the skill (a skill_skipped row).
+max_description_chars = 200
+# A body over max_body_chars skips the skill (a skill_skipped row).
+max_body_chars = 4000
+# The listing holds the first max_listed skills, system skills first; the rest are skipped.
+max_listed = 20
+
 [delegation]
 # Hermes URL and key are not written here: VOCA_HERMES_URL and VOCA_HERMES_KEY in .env only.
 # Tasks given to Hermes (voca bench delegate, later the agent's delegate tool).

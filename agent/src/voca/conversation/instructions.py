@@ -3,7 +3,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from voca.conversation.skills import SkillLimits, Skipped, collect, listing
+
 FILES = ("SOUL.md", "user.md", "agent.md")
+DEFAULT_LIMITS = SkillLimits()
 
 
 class InstructionError(Exception):
@@ -16,11 +19,20 @@ class InstructionSet:
     sha256: str
     source: Literal["fresh", "last_valid"]
     error: str | None
+    skipped: tuple[Skipped, ...] = ()
 
 
 class InstructionLoader:
-    def __init__(self, directory: Path) -> None:
+    def __init__(
+        self,
+        directory: Path,
+        *,
+        skills_dir: Path | None = None,
+        limits: SkillLimits = DEFAULT_LIMITS,
+    ) -> None:
         self.directory = directory
+        self.skills_dir = skills_dir if skills_dir is not None else directory / "skills"
+        self.limits = limits
         self.last: InstructionSet | None = None
 
     def read(self) -> list[str]:
@@ -45,10 +57,20 @@ class InstructionLoader:
             if self.last is None:
                 raise
             return InstructionSet(
-                self.last.text, self.last.sha256, "last_valid", str(error)
+                self.last.text,
+                self.last.sha256,
+                "last_valid",
+                str(error),
+                self.last.skipped,
             )
-        text = "\n\n".join(parts)
+        catalog = collect(self.skills_dir, self.limits)
+        block = listing(catalog.listed)
+        text = "\n\n".join(parts if block == "" else [*parts, block])
         self.last = InstructionSet(
-            text, hashlib.sha256(text.encode()).hexdigest(), "fresh", None
+            text,
+            hashlib.sha256(text.encode()).hexdigest(),
+            "fresh",
+            None,
+            catalog.skipped,
         )
         return self.last

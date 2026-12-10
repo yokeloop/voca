@@ -35,6 +35,7 @@ from pydantic import SecretStr
 from voca.config import CompressionModel, MemoryModel, Settings
 from voca.conversation.compaction import Limits
 from voca.conversation.decision import DecisionClient
+from voca.conversation.skills import SkillLimits
 from voca.conversation.summarizer import Summarizer
 from voca.speech.markup import strip_latex_and_tables
 from voca.speech.prepare import Prepared, prepare
@@ -43,6 +44,7 @@ from voca.tools.build import own_tools, read_secret
 from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import FIRECRAWL_URL, Search
+from voca.tools.skills import SkillsTool
 from voca.tools.turn import Turns
 from voca.tools.weather import Weather
 
@@ -295,11 +297,22 @@ def make_decider(settings: Settings) -> DecisionClient:
     )
 
 
+def skill_limits(settings: Settings) -> SkillLimits:
+    return SkillLimits(
+        settings.skills.max_description_chars,
+        settings.skills.max_body_chars,
+        settings.skills.max_listed,
+    )
+
+
 def make_tools(settings: Settings, turns: Turns) -> list[llm.Tool]:
     config = settings.tools
     memory = MemoryTool(settings.memory.path, settings.memory.max_chars)
+    skills = SkillsTool(settings.instructions_dir / "skills", skill_limits(settings))
     if config is None:
-        return own_tools(turns, weather=None, search=None, mypi=None, memory=memory)
+        return own_tools(
+            turns, weather=None, search=None, mypi=None, memory=memory, skills=skills
+        )
     log = logging.getLogger("voca.tools")
     weather = Weather(httpx.AsyncClient(timeout=config.timeout_s), config.weather_city)
     search: Search | None = None
@@ -337,7 +350,9 @@ def make_tools(settings: Settings, turns: Turns) -> list[llm.Tool]:
                 ),
                 config.mypi_inbox_to,
             )
-    return own_tools(turns, weather=weather, search=search, mypi=mypi, memory=memory)
+    return own_tools(
+        turns, weather=weather, search=search, mypi=mypi, memory=memory, skills=skills
+    )
 
 
 async def check_context(

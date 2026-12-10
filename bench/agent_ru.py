@@ -54,6 +54,7 @@ from voca.conversation.route import (
     question_ask_prompt,
     read_check,
 )
+from voca.conversation.skills import SkillLimits
 from voca.conversation.verdict import (
     Ask,
     DecisionFailure,
@@ -75,6 +76,7 @@ from voca.tools.clock import ZONE_UNKNOWN, time_view
 from voca.tools.memory import MemoryTool
 from voca.tools.mypi import Mypi
 from voca.tools.search import Search
+from voca.tools.skills import SkillsTool
 from voca.tools.turn import Turns
 from voca.tools.weather import CITY_NEEDED, Weather
 
@@ -104,6 +106,7 @@ TOOL_NAMES = frozenset(
         "mypi_inbox",
         "memory_read",
         "memory_write",
+        "skill_read",
     }
 )
 SILENT_TOOLS = frozenset({"unload_models", "mute_microphone", "leave_room"})
@@ -194,6 +197,7 @@ def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
         memory=MemoryTool(Path("memory.md"), 2200),
+        skills=SkillsTool(INSTRUCTIONS / "skills", SkillLimits()),
     )
 
 

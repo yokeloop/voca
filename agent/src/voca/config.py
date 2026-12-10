@@ -334,6 +334,14 @@ class MemoryConfig(BaseModel):
         return value.expanduser()
 
 
+class SkillsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    max_description_chars: int = Field(default=200, gt=0)
+    max_body_chars: int = Field(default=4000, gt=0)
+    max_listed: int = Field(default=20, gt=0)
+
+
 class CompressionModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -524,6 +532,7 @@ class Settings(BaseSettings):
     agent: AgentConfig = Field(default_factory=AgentConfig)
     session: SessionConfig = Field(default_factory=SessionConfig)
     memory: MemoryConfig = Field(default_factory=MemoryConfig)
+    skills: SkillsConfig = Field(default_factory=SkillsConfig)
     compression: CompressionConfig = Field(default_factory=CompressionConfig)
     delegation: DelegationConfig = Field(default_factory=DelegationConfig)
     decision: DecisionConfig = Field(default_factory=DecisionConfig)

@@ -117,6 +117,7 @@ def test_corpus_tools_in_plan_set() -> None:
         "mypi_inbox",
         "memory_read",
         "memory_write",
+        "skill_read",
     }
     assert own <= bench.TOOL_NAMES
 

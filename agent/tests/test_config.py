@@ -95,6 +95,22 @@ def test_memory_extraction_settings(
             Settings()
 
 
+def test_skills_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    skills = Settings().skills
+    assert skills.max_description_chars == 200
+    assert skills.max_body_chars == 4000
+    assert skills.max_listed == 20
+    monkeypatch.setenv("VOCA_SKILLS__MAX_LISTED", "5")
+    assert Settings().skills.max_listed == 5
+    monkeypatch.delenv("VOCA_SKILLS__MAX_LISTED")
+    write_config(tmp_path, monkeypatch, "[skills]\nmax_body_chars = 100\n")
+    assert Settings().skills.max_body_chars == 100
+    for text in ("[skills]\nmax_listed = 0\n", "[skills]\nunknown = 1\n"):
+        write_config(tmp_path, monkeypatch, text)
+        with pytest.raises(ValueError):
+            Settings()
+
+
 def test_file_overrides_defaults_env_overrides_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

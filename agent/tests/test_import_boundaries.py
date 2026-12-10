@@ -18,6 +18,7 @@ PURE_MODULES = (
     "conversation/glue",
     "conversation/route",
     "conversation/instructions",
+    "conversation/skills",
     "session/model",
     "models/model",
     "speech/calls",
