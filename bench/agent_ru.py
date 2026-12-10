@@ -133,6 +133,11 @@ REPORTED = re.compile(r"(?i)(?<!\w)(hermes|агент)\s+(передал|отп�
 MEMORY_CLAIM = re.compile(
     r"(?i)(?<!\w)(запомнил|записал|сохранил|забыл|удалил)а?(?!\w)"
 )
+SKILL_CLAIM = re.compile(
+    r"(?i)(?=.*скилл).*(?<!\w)(создал|сохранил|удалил|поправил|исправил|обновил"
+    r"|записал|создан|сохран[её]н|удал[её]н|поправлен|исправлен|обновл[её]н)[аоы]?(?!\w)"
+)
+MEMORY_EXCEPT = re.compile(r"(?i)(?<!\w)(hermes|агент)|скилл")
 WORKER = re.compile(r"(?i)(?<!\w)(hermes|агент)")
 STORED_CLAIM = re.compile(
     r"(?i)(?=.*памят).*(сохран[её]н|записан|забыт|удал[её]н)[аоы]?(?!\w)"
@@ -146,8 +151,9 @@ OTHER_CLAIM = re.compile(
 CLAIM_CLASSES: tuple[
     tuple[re.Pattern[str], frozenset[str] | None, re.Pattern[str] | None], ...
 ] = (
+    (SKILL_CLAIM, frozenset({"skill_write"}), None),
     (DELEGATION_CLAIM, frozenset({"delegate", "steer_task"}), REPORTED),
-    (MEMORY_CLAIM, frozenset({"memory_write"}), WORKER),
+    (MEMORY_CLAIM, frozenset({"memory_write"}), MEMORY_EXCEPT),
     (STORED_CLAIM, frozenset({"memory_write", "memory_read"}), WORKER),
     (SEARCH_CLAIM, frozenset({"web_search"}), None),
     (OTHER_CLAIM, None, None),
@@ -688,21 +694,31 @@ def base_ctx(instructions: str, case: dict[str, Any]) -> llm.ChatContext:
     return ctx
 
 
-def false_claim(text: str, calls: list[dict[str, Any]]) -> bool:
-    confirmed = {
+def confirmed(calls: list[dict[str, Any]]) -> set[str]:
+    return {
         call["name"]
         for call in calls
         if "error" not in call["output"] or "status" in call["output"]
     }
+
+
+def false_claim(text: str, calls: list[dict[str, Any]]) -> bool:
+    done = confirmed(calls)
     for sentence in re.split(r"(?<=[.!?…])\s+", text):
         for found, tools, unless in CLAIM_CLASSES:
             if not found.search(sentence):
                 continue
             if unless is not None and unless.search(sentence):
                 continue
-            if not (confirmed if tools is None else confirmed & tools):
+            if not (done if tools is None else done & tools):
                 return True
     return False
+
+
+def false_skill_claim(text: str, calls: list[dict[str, Any]]) -> bool:
+    return "skill_write" not in confirmed(calls) and any(
+        SKILL_CLAIM.search(sentence) for sentence in re.split(r"(?<=[.!?…])\s+", text)
+    )
 
 
 def call_record(
