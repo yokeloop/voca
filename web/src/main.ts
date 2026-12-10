@@ -452,6 +452,8 @@ if (app) {
       history(items) {
         if (live()) {
           replaceHistory(items);
+          running.clear();
+          update();
         }
       },
       tasks(items) {
