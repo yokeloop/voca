@@ -545,6 +545,30 @@ html[data-screen="offline"] .status-actions > .open-chat:not([hidden]) {
   color: var(--ink-btn);
   overflow-wrap: anywhere;
 }
+.msg.tool {
+  align-self: flex-start;
+  flex-direction: row;
+  gap: 6px;
+  max-width: 85%;
+  font-size: 12px;
+  color: var(--faint);
+}
+.tool-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+.msg.tool.skill .tool-text {
+  color: var(--question);
+  font-weight: 500;
+}
+.msg.tool[data-status="error"] .tool-status {
+  color: var(--danger);
+}
+.msg.tool[data-status="running"] .tool-status {
+  color: var(--label);
+}
 .typing:not([hidden]) {
   align-self: flex-start;
   display: flex;
