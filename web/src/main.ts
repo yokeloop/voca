@@ -44,6 +44,7 @@ import {
   type ScreenView,
   setCards,
   setConnected,
+  setDevice,
   setErrorLine,
   setHint,
   setMicrophoneLabel,
@@ -119,6 +120,12 @@ if (app) {
   let published = false;
   let activeHere: boolean | undefined;
   let retryText: string | undefined;
+  let device = "—";
+  try {
+    device = deviceName();
+  } catch (error) {
+    console.warn("device", error);
+  }
   let cardsState: CardsState | undefined;
   let endWait: "none" | "window" | "speech" = "none";
   let endTimer: ReturnType<typeof setTimeout> | undefined;
@@ -267,7 +274,13 @@ if (app) {
       state === "offline" || state === "inactive" ? 0 : marks.pending,
     );
     setState(stateLabel(state));
-    setScreen(screenView(state));
+    const view = screenView(state);
+    setScreen(view);
+    setDevice({
+      name: device,
+      here: activeHere === true,
+      where: view.kind === "connect" ? "не подключено" : view.short,
+    });
     setHint(state === "waiting" ? "Позовите агента по имени" : null);
     setThinking(state === "thinking");
   };

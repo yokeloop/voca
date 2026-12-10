@@ -8,6 +8,7 @@ interface Note {
 }
 
 const SIGNAL_GAIN = 0.12;
+const SIGNALS_KEY = "voca-signals";
 
 const SIGNALS: Record<Signal, Note[]> = {
   listen: [
@@ -40,7 +41,18 @@ export function unlockSignals(): void {
   void audio.resume();
 }
 
+export function signalsEnabled(): boolean {
+  return localStorage.getItem(SIGNALS_KEY) !== "off";
+}
+
+export function setSignalsEnabled(on: boolean): void {
+  localStorage.setItem(SIGNALS_KEY, on ? "on" : "off");
+}
+
 export function playSignal(signal: Signal): void {
+  if (!signalsEnabled()) {
+    return;
+  }
   if (audio === undefined || audio.state !== "running") {
     return;
   }

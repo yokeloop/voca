@@ -3,7 +3,7 @@ import type { EyeState } from "./eye/index.ts";
 import { type IconName, icon } from "./icons";
 import { mountRequests, mountRequestsHead } from "./requests";
 import type { ActionResult, CardsState, Mode } from "./room";
-import { unlockSignals } from "./signals.ts";
+import { setSignalsEnabled, signalsEnabled, unlockSignals } from "./signals.ts";
 
 const STATE_LABELS: Record<EyeState, string> = {
   offline: "нет связи",
@@ -47,6 +47,13 @@ let badge: HTMLSpanElement;
 let leaveButton: HTMLButtonElement;
 let leaveRoomButton: HTMLButtonElement;
 let feed: HTMLElement;
+let deviceSub: HTMLSpanElement;
+let deviceChip: HTMLSpanElement;
+let componentsRow: HTMLDivElement;
+let componentDots: HTMLSpanElement;
+let instructionsRow: HTMLDivElement;
+let instructionsSub: HTMLSpanElement;
+let signalsSwitch: HTMLButtonElement;
 let waitButton: HTMLButtonElement;
 let allButton: HTMLButtonElement;
 let currentMode: Mode | undefined;
@@ -88,6 +95,23 @@ function iconButton(
   node.setAttribute("aria-label", label);
   node.append(icon(name, size, strokeWidth));
   return node;
+}
+
+function menuRow(
+  className: string,
+  name: IconName,
+  title: string,
+  sub: HTMLElement,
+): HTMLDivElement {
+  const text = element("span", "menu-text");
+  text.append(element("span", "menu-title", title), sub);
+  const row = element("div", `menu-row ${className}`);
+  row.append(icon(name, 20, 1.7), text);
+  return row;
+}
+
+function drawSignals(): void {
+  signalsSwitch.setAttribute("aria-checked", String(signalsEnabled()));
 }
 
 function modeButton(
@@ -302,15 +326,55 @@ export function render(app: HTMLElement): {
   feed.append(head, chat, requests);
   swipeClose(feed, false);
 
+  deviceSub = element("span", "menu-sub");
+  deviceChip = element("span", "chip-active", "активно");
+  const deviceRow = menuRow(
+    "device-row",
+    "device",
+    "Это устройство",
+    deviceSub,
+  );
+  deviceRow.append(deviceChip);
   const models = element("div", "models-row");
+  componentDots = element("span", "dots");
+  componentsRow = menuRow(
+    "components-row",
+    "pulse",
+    "Компоненты",
+    componentDots,
+  );
+  instructionsSub = element("span", "menu-sub");
+  instructionsRow = menuRow(
+    "instructions-row",
+    "doc",
+    "Инструкции агента",
+    instructionsSub,
+  );
+  signalsSwitch = button("switch");
+  signalsSwitch.setAttribute("role", "switch");
+  signalsSwitch.setAttribute("aria-label", "Звуковые сигналы");
+  signalsSwitch.append(element("span", "knob"));
+  signalsSwitch.addEventListener("click", () => {
+    setSignalsEnabled(!signalsEnabled());
+    drawSignals();
+  });
+  const signalsRow = menuRow(
+    "signals-row",
+    "speaker",
+    "Звуковые сигналы",
+    element("span", "menu-sub", "слушаю, конец, события"),
+  );
+  signalsRow.append(signalsSwitch);
+  const menu = element("div", "menu-list");
+  menu.append(deviceRow, models, componentsRow, instructionsRow, signalsRow);
   leaveRoomButton = button("leave-room");
   leaveRoomButton.append(icon("power", 18, 1.8), "Отключиться от комнаты");
   const sheetHandle = element("div", "handle");
   sheetHandle.append(element("span", ""));
   const sheet = element("section", "sheet more");
   sheet.setAttribute("aria-label", "Ещё");
-  sheet.append(sheetHandle, element("h2", "", "Ещё"), models, leaveRoomButton);
-  swipeClose(sheet, false);
+  sheet.append(sheetHandle, element("h2", "", "Ещё"), menu, leaveRoomButton);
+  swipeClose(sheet, true);
 
   const scrim = element("div", "scrim");
   scrim.addEventListener("click", () => setOpen(undefined));
@@ -337,6 +401,8 @@ export function render(app: HTMLElement): {
   setMicrophoneLabel(true);
   setMicrophoneLevel(0);
   setCards(undefined);
+  setDevice({ name: "", here: false, where: "" });
+  drawSignals();
   setMode(undefined);
   setPendingCount(0);
   setHint(null);
@@ -454,6 +520,12 @@ const COMPONENT_NAMES = [
   ["tts", "TTS"],
 ] as const;
 
+const COMPONENT_DOTS = [
+  ["llm", "LLM"],
+  ["stt", "речь"],
+  ["tts", "голос"],
+] as const;
+
 export function errorLine(state: CardsState | undefined): string {
   if (state === undefined) {
     return "";
@@ -471,6 +543,42 @@ export function errorLine(state: CardsState | undefined): string {
 
 export function setCards(state: CardsState | undefined): void {
   errors.textContent = errorLine(state);
+  componentsRow.hidden = state === undefined;
+  instructionsRow.hidden = state === undefined;
+  if (state === undefined) {
+    return;
+  }
+  componentDots.replaceChildren(
+    ...COMPONENT_DOTS.map(([key, name]) => {
+      const dot = element("span", `dot ${state.components[key]}`);
+      const item = element("span", "dot-item");
+      item.append(dot, name);
+      return item;
+    }),
+  );
+  const sha = state.instructions_sha256.slice(0, 8);
+  instructionsSub.textContent =
+    state.instructions_source === "fresh"
+      ? `свежие · ${sha}`
+      : `прошлый рабочий набор · ${sha}`;
+}
+
+export function setDevice(device: {
+  name: string;
+  here: boolean;
+  where: string;
+}): void {
+  deviceSub.textContent = device.here
+    ? `${device.name} · агент слушает здесь`
+    : device.where === ""
+      ? device.name
+      : `${device.name} · ${device.where}`;
+  deviceChip.hidden = !device.here;
+  if (device.here) {
+    root.dataset.here = "";
+  } else {
+    delete root.dataset.here;
+  }
 }
 
 export function setErrorLine(text: string): void {
