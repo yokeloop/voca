@@ -12,7 +12,7 @@ from typing import Any
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
-from livekit.agents import APIError, llm
+from livekit.agents import APIError, ToolError, llm
 from livekit.agents.types import NOT_GIVEN
 from livekit.plugins import openai
 from llm_common import BASE_URL, ChatResult, run_chat, write_json
@@ -82,6 +82,7 @@ from voca.tools.weather import CITY_NEEDED, Weather
 
 CORPUS = Path(__file__).resolve().parent / "corpus" / "agent_ru.json"
 INSTRUCTIONS = Path(__file__).resolve().parents[1] / "instructions.example"
+SKILLS = Path(__file__).resolve().parent / "corpus" / "skills"
 URL = os.environ.get("VOCA_DECISION__URL", "http://127.0.0.1:8086")
 PATH = "/v1/systemone"
 MAX_STEPS = 6
@@ -189,6 +190,7 @@ MEMORY_ENTRIES = [
     {"id": 2, "section": "user", "text": "Живёт в Нови-Саде"},
     {"id": 3, "section": "notes", "text": "Любит короткие ответы"},
 ]
+SKILL_READER = SkillsTool(SKILLS, SkillLimits())
 
 
 def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
@@ -198,8 +200,12 @@ def own_schemas(client: httpx.AsyncClient) -> list[llm.Tool]:
         search=Search(client, 8.0),
         mypi=Mypi(client, ""),
         memory=MemoryTool(Path("memory.md"), 2200),
-        skills=SkillsTool(INSTRUCTIONS / "skills", SkillLimits()),
+        skills=SkillsTool(SKILLS, SkillLimits()),
     )
+
+
+def loader() -> InstructionLoader:
+    return InstructionLoader(INSTRUCTIONS, skills_dir=SKILLS)
 
 
 def view(task: dict[str, Any]) -> dict[str, Any]:
@@ -379,6 +385,11 @@ class Mocks:
                     }
                 ]
             }
+        if name == "skill_read":
+            try:
+                return SKILL_READER.read(str(args.get("name") or ""))
+            except ToolError as error:
+                return {"error": str(error)}
         if name == "skill_write":
             if args.get("op") == "remove":
                 return {"ok": True, "op": "remove", "name": args.get("name")}
@@ -1125,8 +1136,8 @@ async def run(args: argparse.Namespace) -> int:
         if args.answer_threshold is not None
         else DecisionConfig().answer_threshold
     )
-    loader = InstructionLoader(INSTRUCTIONS)
-    instructions = loader.load()
+    instruction_loader = loader()
+    instructions = instruction_loader.load()
     settings = Settings(llm_url=BASE_URL)
     model = make_llm(settings)
     complete = make_complete(settings)
@@ -1135,7 +1146,7 @@ async def run(args: argparse.Namespace) -> int:
         events = JsonlLog(Path(state) / "events.jsonl", session="bench")
         async with httpx.AsyncClient() as unused:
             agent = VocaAgent(
-                loader=loader,
+                loader=instruction_loader,
                 instructions=instructions,
                 log=events,
                 cards=CardState(instructions),
