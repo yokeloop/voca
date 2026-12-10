@@ -19,6 +19,7 @@ import {
   replaceHistory,
   setThinking,
   upsertChatCard,
+  upsertChatTool,
   upsertSegment,
 } from "./chat";
 import {
@@ -34,6 +35,7 @@ import {
   setTrackMuted,
   type TaskCard,
   type TaskStatus,
+  type ToolCall,
 } from "./room";
 import { audioContext, playSignal, unlockSignals } from "./signals.ts";
 import {
@@ -134,6 +136,7 @@ if (app) {
   let micChain: Promise<void> = Promise.resolve();
   let asleep = false;
   const cards = new Map<string, TaskCard>();
+  const running = new Map<string, string>();
   let agentLevel: Level | undefined;
   let micLevel: Level | undefined;
   let subtitleTimer: ReturnType<typeof setTimeout> | undefined;
@@ -281,7 +284,13 @@ if (app) {
       here: activeHere === true,
       where: view.kind === "connect" ? "не подключено" : view.short,
     });
-    setHint(state === "waiting" ? "Позовите агента по имени" : null);
+    setHint(
+      state === "waiting"
+        ? "Позовите агента по имени"
+        : state === "offline" || state === "inactive"
+          ? null
+          : ([...running.values()].at(-1) ?? null),
+    );
     setThinking(state === "thinking");
   };
   const stopLevels = () => {
@@ -443,6 +452,8 @@ if (app) {
       history(items) {
         if (live()) {
           replaceHistory(items);
+          running.clear();
+          update();
         }
       },
       tasks(items) {
@@ -468,6 +479,17 @@ if (app) {
             EVENT_STATUSES.has(card.status)
           ) {
             playSignal("event");
+          }
+          update();
+        }
+      },
+      tool(call: ToolCall) {
+        if (live()) {
+          upsertChatTool(call);
+          if (call.status === "running") {
+            running.set(call.call_id, call.text);
+          } else {
+            running.delete(call.call_id);
           }
           update();
         }
@@ -525,6 +547,7 @@ if (app) {
           activeHere = undefined;
           cardsState = undefined;
           setCards(undefined);
+          running.clear();
           stopLevels();
           clearTimeout(subtitleTimer);
           clearSubtitle();

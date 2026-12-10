@@ -4,12 +4,18 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from livekit.agents import APIConnectionError
+from livekit.agents import APIConnectionError, llm
 from livekit.agents.llm import LLMError
 from livekit.agents.metrics import LLMMetrics
 from livekit.agents.stt import STTError
 from livekit.agents.tts import TTSError
-from livekit.agents.voice import ErrorEvent, MetricsCollectedEvent
+from livekit.agents.voice import (
+    ErrorEvent,
+    MetricsCollectedEvent,
+    ToolCallEnded,
+    ToolCallStarted,
+    ToolExecutionUpdatedEvent,
+)
 
 from voca.clientio.cards import (
     CardState,
@@ -373,3 +379,78 @@ def test_no_tasks_without_store() -> None:
 
     sent = asyncio.run(main())
     assert [json.loads(text)["type"] for text, _, _ in sent] == ["state"]
+
+
+def started(call_id: str, name: str, arguments: str) -> ToolExecutionUpdatedEvent:
+    return ToolExecutionUpdatedEvent(
+        update=ToolCallStarted(
+            function_call=llm.FunctionCall(
+                call_id=call_id, name=name, arguments=arguments
+            )
+        )
+    )
+
+
+def ended(call_id: str, status: Any = "done") -> ToolExecutionUpdatedEvent:
+    return ToolExecutionUpdatedEvent(
+        update=ToolCallEnded(id=call_id, call_id=call_id, status=status)
+    )
+
+
+def tool_run(*events: ToolExecutionUpdatedEvent) -> tuple[CardState, Sent]:
+    async def main() -> tuple[CardState, Sent]:
+        room = FakeRoom()
+        cards = CardState(INSTRUCTIONS)
+        cards.bind(room)  # type: ignore[arg-type]
+        cards.publish()
+        for ev in events:
+            cards.on_tool(ev)
+        assert cards.sending is not None
+        await cards.sending
+        return cards, room.local_participant.sent
+
+    return asyncio.run(main())
+
+
+def test_tool_message_order() -> None:
+    _, sent = tool_run(
+        started("c1", "skill_read", '{"name": "morning-brief"}'), ended("c1")
+    )
+    assert all(topic == "voca.cards" for _, topic, _ in sent)
+    messages = [json.loads(text) for text, _, _ in sent]
+    assert [m["type"] for m in messages] == ["state", "tool", "tool"]
+    first, second = messages[1], messages[2]
+    assert first == {
+        "type": "tool",
+        "call_id": "c1",
+        "name": "skill_read",
+        "text": "Скилл · morning-brief",
+        "skill": True,
+        "status": "running",
+        "at": first["at"],
+    }
+    assert isinstance(first["at"], float)
+    assert second == {**first, "status": "done"}
+
+
+def test_tool_skips_delegate() -> None:
+    cards, sent = tool_run(started("c1", "delegate", '{"task": "x"}'), ended("c1"))
+    assert [json.loads(text)["type"] for text, _, _ in sent] == ["state"]
+    assert cards.calls == {}
+
+
+def test_tool_unknown_end() -> None:
+    _, sent = tool_run(ended("c9"))
+    assert [json.loads(text)["type"] for text, _, _ in sent] == ["state"]
+
+
+def test_tool_error_status() -> None:
+    _, sent = tool_run(started("c1", "get_time", "{}"), ended("c1", "error"))
+    assert json.loads(sent[-1][0])["status"] == "error"
+
+
+def test_tool_unbound() -> None:
+    cards = CardState(INSTRUCTIONS)
+    cards.on_tool(started("c1", "get_time", "{}"))
+    cards.on_tool(ended("c1"))
+    assert cards.sending is None

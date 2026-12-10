@@ -19,6 +19,7 @@ PURE_MODULES = (
     "conversation/route",
     "conversation/instructions",
     "conversation/skills",
+    "clientio/toolcalls",
     "session/model",
     "models/model",
     "speech/calls",
