@@ -498,3 +498,40 @@ def test_interrupted_announcement_repeated_once_in_history(tmp_path: Path) -> No
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
+
+
+class BrokenSummarizer(FakeSummarizer):
+    async def summarize(self, prompt: str) -> Summary | Failure:
+        self.prompts.append(prompt)
+        raise RuntimeError("сломался")
+
+
+@pytest.mark.parametrize(
+    ("model", "reason"),
+    [
+        (
+            FakeSummarizer(Summary(skill_text("alpha", body="шаг \ud800"), 1, 1)),
+            "write",
+        ),
+        (BrokenSummarizer(Summary(ALPHA, 1, 1)), "error"),
+    ],
+)
+def test_writer_exception_announced(
+    tmp_path: Path, model: FakeSummarizer, reason: str
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path, skill_model=model)
+        stand.start(FakeSession())
+        await stand.agent.skill_write(ctx("c1"), "create", request="сводка")
+        await until(lambda: bool(stand.agent.skill_outcomes))
+        assert stand.agent.skill_job is None
+        failed = skill_rows(stand.events)[-1]
+        assert (failed["kind"], failed["reason"]) == ("skill_failed", reason)
+        [outcome] = stand.agent.skill_outcomes.values()
+        assert outcome.text == failure_text(reason)
+        assert any(key.startswith(SKILL_KEY) for key in stand.agent.queued)
+        reply = await stand.agent.skill_write(ctx("c2"), "create", request="ещё")
+        assert json.loads(reply.output)["event"] == "started"
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())

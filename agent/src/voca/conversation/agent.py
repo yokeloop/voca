@@ -2860,8 +2860,10 @@ class VocaAgent(Agent):
         written: Written | None = None
         reason = ""
         detail = ""
+        answered = False
         try:
             result = await self.skill_model.summarize(prompt)
+            answered = True
             if isinstance(result, Failure):
                 reason = result.reason
             else:
@@ -2882,8 +2884,13 @@ class VocaAgent(Agent):
                     reason, detail = parsed.reason, parsed.detail
         except asyncio.CancelledError:
             self.log.write("skill_failed", op=op, reason="cancelled", ms=ms())
-            self.skill_job = None
             raise
+        except Exception:
+            logging.getLogger("voca.tasks").exception("skill writer failed: %s", key)
+            written = None
+            reason = "write" if answered else "error"
+        finally:
+            self.skill_job = None
         if written is not None:
             self.log.write("skill_written", op=op, name=written.name, ms=ms())
             outcome = SkillOutcome(
@@ -2908,7 +2915,6 @@ class VocaAgent(Agent):
                 text,
                 {"event": "failed", "op": op, "reason": reason, "text": text},
             )
-        self.skill_job = None
         self.skill_outcomes[key] = outcome
         self._put(key)
 
