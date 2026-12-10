@@ -127,8 +127,10 @@ def test_skills_model_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) 
         write_config(tmp_path, monkeypatch, text)
         with pytest.raises(ValueError):
             Settings()
-    assert "скиллы" in DecisionConfig().sorter_route_instructions
-    assert "скиллы" in DecisionConfig().sorter_route_criteria["quick"]
+    criteria = DecisionConfig().sorter_route_criteria
+    assert "скиллы" not in DecisionConfig().sorter_route_instructions
+    assert "команды о скиллах агента" in criteria["quick"]
+    assert "посмотреть коммиты или код" in criteria["work"]
 
 
 def test_file_overrides_defaults_env_overrides_file(
