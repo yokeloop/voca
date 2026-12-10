@@ -30,6 +30,7 @@ let root: HTMLElement;
 let stateText: HTMLSpanElement;
 let stateExtra: HTMLSpanElement;
 let modePill: HTMLButtonElement;
+let modeLabel: HTMLSpanElement;
 let modeMenu: HTMLDivElement;
 let statusTitle: HTMLParagraphElement;
 let statusSub: HTMLParagraphElement;
@@ -88,8 +89,18 @@ function iconButton(
   return node;
 }
 
-function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
-  const node = button("mode-item", label);
+function modeButton(
+  label: string,
+  description: string,
+  target: "off" | "wait",
+): HTMLButtonElement {
+  const node = button("mode-item");
+  const text = element("span", "mode-text");
+  text.append(
+    element("span", "mode-title", label),
+    element("span", "mode-desc", description),
+  );
+  node.append(element("span", "mode-mark"), text);
   node.addEventListener("click", async () => {
     unlockSignals();
     waitButton.disabled = true;
@@ -102,12 +113,23 @@ function modeButton(label: string, target: "off" | "wait"): HTMLButtonElement {
       setErrorLine(`ошибка: ${result.error}`);
     }
     applyModeButtons();
+    setModeOpen(false);
   });
   return node;
 }
 
 function setModeOpen(open: boolean): void {
   modeMenu.hidden = !open;
+  if (open) {
+    root.dataset.modeOpen = "";
+  } else {
+    delete root.dataset.modeOpen;
+  }
+  modePill.setAttribute("aria-expanded", String(open));
+  modePill.replaceChildren(
+    modeLabel,
+    icon(open ? "chevronUp" : "chevronDown", 12, 2),
+  );
 }
 
 function setOpen(kind: Open | undefined): void {
@@ -182,6 +204,8 @@ export function render(app: HTMLElement): {
   word.append(stateIcon, stateText, stateExtra);
   const here = element("span", "here", "это устройство активно");
   modePill = button("mode-pill");
+  modePill.setAttribute("aria-haspopup", "true");
+  modeLabel = element("span", "");
   modePill.addEventListener("click", () => {
     unlockSignals();
     setModeOpen(modeMenu.hidden);
@@ -193,10 +217,28 @@ export function render(app: HTMLElement): {
   const top = element("header", "top");
   top.append(word, right);
 
-  waitButton = modeButton("Жду имени", "wait");
-  allButton = modeButton("Слушаю всё", "off");
+  waitButton = modeButton(
+    "Жду имени",
+    "Агент молчит, пока вы не позовёте его по имени",
+    "wait",
+  );
+  allButton = modeButton(
+    "Слушаю всё",
+    "Агент отвечает на любую обращённую к нему фразу",
+    "off",
+  );
   modeMenu = element("div", "mode-menu");
   modeMenu.append(waitButton, allButton);
+  document.addEventListener("click", (event) => {
+    const path = event.composedPath();
+    if (
+      !modeMenu.hidden &&
+      !path.includes(modeMenu) &&
+      !path.includes(modePill)
+    ) {
+      setModeOpen(false);
+    }
+  });
 
   const canvas = document.createElement("canvas");
   const eye = element("div", "eye");
@@ -374,7 +416,17 @@ export function setMode(mode: Mode | undefined): void {
   currentMode = mode;
   applyModeButtons();
   modePill.hidden = mode === undefined;
-  modePill.textContent = mode === "off" ? "Слушаю всё" : "Жду имени";
+  modeLabel.textContent = mode === "off" ? "Слушаю всё" : "Жду имени";
+  const marks: [HTMLButtonElement, boolean][] = [
+    [waitButton, mode === "wait" || mode === "talk"],
+    [allButton, mode === "off"],
+  ];
+  for (const [item, current] of marks) {
+    item.setAttribute("aria-pressed", String(current));
+    item
+      .querySelector(".mode-mark")
+      ?.replaceChildren(...(current ? [icon("check", 20, 2)] : []));
+  }
   if (mode === undefined) {
     setModeOpen(false);
   }

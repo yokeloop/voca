@@ -119,6 +119,11 @@ button:disabled {
   background: rgba(185, 195, 240, 0.1);
   color: var(--ink-btn);
 }
+.mode-pill[aria-expanded="true"] {
+  border-color: rgba(185, 195, 240, 0.5);
+  background: rgba(185, 195, 240, 0.12);
+  color: var(--white);
+}
 .mode-menu:not([hidden]) {
   position: absolute;
   top: 66px;
@@ -132,6 +137,44 @@ button:disabled {
   box-sizing: border-box;
   border-radius: 22px;
   background: var(--card);
+  border: 1px solid rgba(185, 195, 240, 0.18);
+  box-shadow: 0 18px 40px rgba(0, 5, 30, 0.55);
+}
+.mode-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 16px;
+  text-align: left;
+  color: var(--white);
+}
+.mode-item[aria-pressed="true"] {
+  background: rgba(185, 195, 240, 0.12);
+}
+.mode-item[aria-pressed="true"]:disabled {
+  opacity: 1;
+}
+.mode-mark {
+  display: flex;
+  flex-shrink: 0;
+  width: 20px;
+  margin-top: 1px;
+  color: var(--accent);
+}
+.mode-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.mode-title {
+  font-size: 15px;
+  font-weight: 500;
+}
+.mode-desc {
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--muted);
 }
 .stage {
   flex-grow: 1;
@@ -229,7 +272,7 @@ button:disabled {
   justify-content: center;
   color: var(--ink-btn);
 }
-.dock > .mic {
+.dock > button.mic {
   width: 72px;
   height: 72px;
   border-radius: 36px;
@@ -237,7 +280,7 @@ button:disabled {
   color: var(--accent-ink);
   box-shadow: 0 0 0 calc(6px + var(--level, 0) * 14px) rgba(230, 221, 235, 0.14);
 }
-.dock > .mic.off {
+.dock > button.mic.off {
   background: rgba(185, 195, 240, 0.12);
   border: 1px solid rgba(185, 195, 240, 0.3);
   color: var(--ink-btn);
@@ -458,4 +501,8 @@ html[data-screen="inactive"] .more-top {
 }
 html[data-screen="offline"] .state-word {
   color: var(--warn);
+}
+#app[data-mode-open] .stage,
+#app[data-mode-open] .dock {
+  opacity: 0.6;
 }
