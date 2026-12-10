@@ -1,7 +1,7 @@
 import { mountChat, scrollChatToBottom } from "./chat";
 import type { EyeState } from "./eye/index.ts";
 import { type IconName, icon } from "./icons";
-import { mountRequests } from "./requests";
+import { mountRequests, mountRequestsHead } from "./requests";
 import type { ActionResult, CardsState, Mode } from "./room";
 import { unlockSignals } from "./signals.ts";
 
@@ -163,7 +163,7 @@ function closeAll(): void {
   setOpen(undefined);
 }
 
-function swipeAside(target: HTMLElement): void {
+function swipeClose(target: HTMLElement, down: boolean): void {
   let start: { x: number; y: number } | undefined;
   target.addEventListener("pointerdown", (event) => {
     start = { x: event.clientX, y: event.clientY };
@@ -175,7 +175,9 @@ function swipeAside(target: HTMLElement): void {
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
     start = undefined;
-    if (Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy)) {
+    const aside = Math.abs(dx) >= 60 && Math.abs(dx) > Math.abs(dy);
+    const downward = down && dy >= 60 && Math.abs(dy) > Math.abs(dx);
+    if (aside || downward) {
       setOpen(undefined);
     }
   });
@@ -279,8 +281,13 @@ export function render(app: HTMLElement): {
 
   const close = iconButton("close", "Закрыть", "close", 18, 1.9);
   close.addEventListener("click", () => openPanel(undefined));
+  const handle = element("div", "handle");
+  handle.append(element("span", ""));
+  const tasksHead = element("div", "tasks-head");
+  mountRequestsHead(tasksHead);
   const head = element("div", "feed-head");
-  head.append(close);
+  head.append(handle, tasksHead, close);
+  swipeClose(head, true);
   const chat = element("div", "feed-chat");
   mountChat(chat);
   const requests = element("div", "feed-tasks");
@@ -289,17 +296,17 @@ export function render(app: HTMLElement): {
   feed.setAttribute("aria-label", "Чат и запросы");
   feed.dataset.view = "chat";
   feed.append(head, chat, requests);
-  swipeAside(feed);
+  swipeClose(feed, false);
 
   const models = element("div", "models-row");
   leaveRoomButton = button("leave-room");
   leaveRoomButton.append(icon("power", 18, 1.8), "Отключиться от комнаты");
-  const handle = element("div", "handle");
-  handle.append(element("span", ""));
+  const sheetHandle = element("div", "handle");
+  sheetHandle.append(element("span", ""));
   const sheet = element("section", "sheet more");
   sheet.setAttribute("aria-label", "Ещё");
-  sheet.append(handle, element("h2", "", "Ещё"), models, leaveRoomButton);
-  swipeAside(sheet);
+  sheet.append(sheetHandle, element("h2", "", "Ещё"), models, leaveRoomButton);
+  swipeClose(sheet, false);
 
   const scrim = element("div", "scrim");
   scrim.addEventListener("click", () => setOpen(undefined));

@@ -8,6 +8,7 @@ export type TaskAction = {
 
 let tasks: HTMLOListElement;
 let empty: HTMLParagraphElement;
+let count: HTMLSpanElement | undefined;
 const taskRows = new Map<string, HTMLLIElement>();
 let onTaskAction: ((action: TaskAction) => Promise<ActionResult>) | undefined;
 
@@ -25,59 +26,91 @@ export function mountRequests(parent: HTMLElement): void {
   empty.textContent = "Запросов нет";
   parent.append(tasks, empty);
   syncEmpty();
+  setInterval(() => {
+    for (const age of tasks.querySelectorAll<HTMLElement>(".request-age")) {
+      age.textContent = ageLabel(Number(age.dataset.created));
+    }
+  }, 30000);
 }
 
-const TASK_LABELS: Record<TaskCard["status"], string> = {
-  queued: "в очереди",
-  running: "выполняется",
-  waiting_approval: "ждёт подтверждения",
-  waiting_answer: "ждёт ответа",
-  unknown: "статус неизвестен",
-  succeeded: "готово",
-  failed: "не выполнено",
-};
+export function mountRequestsHead(parent: HTMLElement): void {
+  const title = document.createElement("h2");
+  title.textContent = "Запросы";
+  count = document.createElement("span");
+  count.className = "tasks-count";
+  parent.append(title, count);
+}
 
 export function isPending(card: TaskCard): boolean {
   return card.status === "waiting_approval" || card.status === "waiting_answer";
 }
 
-function paragraph(text: string): HTMLParagraphElement {
-  const element = document.createElement("p");
-  element.textContent = text;
-  return element;
+function ageLabel(createdAt: number): string {
+  const minutes = Math.floor((Date.now() / 1000 - createdAt) / 60);
+  if (minutes < 1) {
+    return "только что";
+  }
+  if (minutes < 60) {
+    return `${minutes} мин назад`;
+  }
+  return `${Math.floor(minutes / 60)} ч назад`;
+}
+
+function part<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  node.className = className;
+  if (text !== undefined) {
+    node.textContent = text;
+  }
+  return node;
 }
 
 function fillTask(row: HTMLLIElement, card: TaskCard): void {
-  const status = paragraph(TASK_LABELS[card.status]);
-  status.className = "task-status";
-  const text = paragraph(card.text);
-  text.className = "task-text";
-  const parts: HTMLElement[] = [status, text];
-  if (card.status === "waiting_approval" && card.approval !== null) {
-    parts.push(paragraph(`Hermes просит: ${card.approval.description ?? ""}`));
-    const command = card.approval.command;
-    if (command !== null) {
-      const element = document.createElement("pre");
-      element.className = "task-command";
-      element.textContent =
-        command.length > 120 ? `${command.slice(0, 120)}…` : command;
-      parts.push(element);
-    }
-  }
-  if (card.status === "waiting_answer" && card.question !== null) {
-    parts.push(paragraph(`Hermes спрашивает: ${card.question.question}`));
-    if (card.question.choices.length > 0) {
-      parts.push(paragraph(`Варианты: ${card.question.choices.join(", ")}`));
-    }
-    const hint = paragraph("ответьте голосом");
-    hint.className = "task-hint";
-    parts.push(hint);
+  const approval = card.status === "waiting_approval";
+  const kind = part(
+    "span",
+    approval ? "request-kind approval" : "request-kind question",
+    approval ? "Подтверждение" : "Вопрос Hermes",
+  );
+  const age = part("span", "request-age", ageLabel(card.created_at));
+  age.dataset.created = String(card.created_at);
+  const meta = part("div", "request-meta");
+  meta.append(kind, age);
+  const title = part(
+    "div",
+    "request-title",
+    approval
+      ? (card.approval?.description ?? card.text)
+      : (card.question?.question ?? card.text),
+  );
+  const article = part("article", "request");
+  article.append(meta, title);
+  const command = approval ? (card.approval?.command ?? null) : null;
+  if (command !== null) {
+    article.append(
+      part(
+        "code",
+        "request-command",
+        command.length > 120 ? `${command.slice(0, 120)}…` : command,
+      ),
+    );
   }
   const buttons: HTMLButtonElement[] = [];
-  const action = (kind: TaskAction["kind"], label: string) => {
-    const element = document.createElement("button");
+  const action = (
+    kind: TaskAction["kind"],
+    className: string,
+    label: string,
+    aria?: string,
+  ) => {
+    const element = part("button", className, label);
     element.type = "button";
-    element.textContent = label;
+    if (aria !== undefined) {
+      element.setAttribute("aria-label", aria);
+    }
     element.addEventListener("click", async () => {
       for (const item of buttons) {
         item.disabled = true;
@@ -94,24 +127,49 @@ function fillTask(row: HTMLLIElement, card: TaskCard): void {
       }
     });
     buttons.push(element);
+    return element;
   };
-  if (
-    card.status === "waiting_approval" &&
-    card.approval !== null &&
-    card.approval.request_id !== null
-  ) {
-    action("approve", "Подтвердить");
-    action("deny", "Отклонить");
+  if (approval && card.approval !== null && card.approval.request_id !== null) {
+    const actions = part("div", "request-actions three");
+    actions.append(
+      action("approve", "request-yes", "Да", "Подтвердить"),
+      action("deny", "request-no", "Нет", "Отклонить"),
+      action("cancel", "request-cancel", "Отменить"),
+    );
+    article.append(actions);
+  } else if (approval) {
+    const actions = part("div", "request-actions");
+    actions.append(action("cancel", "request-cancel", "Отменить"));
+    article.append(actions);
+  } else {
+    const choices = card.question?.choices ?? [];
+    const answer = part("div", "request-answer");
+    answer.append(
+      part(
+        "span",
+        "request-hint",
+        choices.length > 0
+          ? `${choices.join(" или ")} — ответьте голосом`
+          : "Ответьте голосом",
+      ),
+      action("cancel", "request-cancel", "Отменить"),
+    );
+    article.append(answer);
   }
-  action("cancel", "Отменить");
-  const actions = document.createElement("p");
-  actions.append(...buttons);
-  parts.push(actions);
-  row.replaceChildren(...parts);
+  row.replaceChildren(article);
 }
 
 function syncEmpty(): void {
-  empty.hidden = tasks.childElementCount > 0;
+  const total = tasks.childElementCount;
+  empty.hidden = total > 0;
+  if (count !== undefined) {
+    count.textContent =
+      total === 0
+        ? ""
+        : total === 1
+          ? "1 ждёт решения"
+          : `${total} ждут решения`;
+  }
 }
 
 export function replaceTasks(cards: TaskCard[]): void {
