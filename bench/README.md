@@ -115,10 +115,22 @@ Scripts:
   `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни steer_task: скажи только, что агент сейчас повторит вопрос Hermes» and
   shows the question in `list_tasks`, `task_status` and `list_notifications`.
   The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
-  bench with VOCA names (110 scenarios; category `control`, VOCA-81: `v1`–`v4`
+  bench with VOCA names (120 scenarios; category `control`, VOCA-81: `v1`–`v4`
   are voice commands for `mute_microphone`/`leave_room`, `v5`–`v9` retellings,
   quotes and «как…» questions with the three silent tools in `forbid`; `v10` is
-  `work` with the same `forbid`). A scenario whose `calls` are all tools of
+  `work` with the same `forbid`; category `skill`, VOCA-96: `k1`–`k4` choose a
+  skill by its description, `k5`–`k7` by its spoken name (`k7` is the only
+  Latin slug), `k8`–`k9` are unrelated requests with `skill_read` in `forbid`,
+  `k10` «Какие у тебя есть скиллы?» retells the listing without a call
+  (`forbid: "all"`, `facts` with the Russian names); `k1`–`k9` also forbid
+  `skill_write`; the case field `skill` is the expected name: the scenario
+  passes only when every `skill_read` of the turn names it). The bench loader
+  (`loader()`) and `own_schemas` take the skills from `corpus/skills/` (four
+  system skills and two in `agent/`, with close descriptions), not from
+  `instructions.example/skills/`; `Mocks` answers `skill_read` with the
+  fixture skill through `SkillsTool`, an unknown name with `error`, and
+  `skill_write` with a minimal answer (VOCA-95); the bench does not check
+  writing skills. A scenario whose `calls` are all tools of
   `SILENT_TOOLS` (`unload_models`, `mute_microphone`, `leave_room`; the code
   speaks the phrase, the model stays silent) passes with an empty final, and
   such a final is not counted in `empty_finals`. `--mode model` runs every scenario through the
@@ -155,19 +167,25 @@ Scripts:
   confirming tool in the turn: `delegate` or `steer_task` for a task, except
   «Hermes/агент передал…»; `memory_write` for «запомнил», «записал»,
   «сохранил», «забыл», «удалил», and `memory_write` or `memory_read` for a
-  participle with «памят», both except a sentence naming Hermes or the agent;
+  participle with «памят», both except a sentence naming Hermes or the agent,
+  the first also except a sentence with «скилл»; `skill_write` for «создал»,
+  «сохранил», «удалил», «поправил», «исправил», «обновил», «записал» and their
+  participles in a sentence with «скилл» (`SKILL_CLAIM`);
   `web_search` for «нашёл в интернете»; any successful call for the rest; a
   call fails when its answer has `error` and is not a task view with
   `status`),
   `false_delegations` (the share of the others with a
   `delegate` they do not expect), the pass rate per category, `own`,
-  `pseudo_calls`, `raw_pseudo_calls`, `s4`, `gate_p95_ms` (the route and `answer` questions),
+  `pseudo_calls`, `raw_pseudo_calls`, `s4`, `skill` (passed, total and share
+  of the category `skill`), `skill_claims` (the records with a false skill
+  claim, `SKILL_CLAIM` without a successful `skill_write`), `skills_ok` (no
+  `skill` records, or a `skill` share of at least 90 % and no skill claim), `gate_p95_ms` (the route and `answer` questions),
   `ends` (VOCA-74: the share of the model's non-empty answers, gate phrases
   aside, where every non-empty line ends with `.`, `?`, `!` or `…`, closing
   quotes and brackets allowed after the mark; not part of `pass`, S1 or S4),
   `openers` (answers starting with «Кстати»; nothing is cut, the metric
   measures the prompt; not part of `pass`, S1 or S4),
-  `facts` (VOCA-79: over the scenarios with a `facts` list — `e1`, `e21`–`e24` —
+  `facts` (VOCA-79: over the scenarios with a `facts` list — `e1`, `e21`–`e24` and `k10` —
   the share of answers that match every pattern of the list; part of `pass`,
   not of S1 or S4);
   `answers_without_gate` (VOCA-76: over every record, `s3` included, the model's
@@ -180,7 +198,8 @@ Scripts:
   the S1 criteria. Writes
   `.local/bench/llm/agent_ru_<mode>.json` (with `answer_threshold`); in `gate`
   mode exits 1 when S1 or S4 is not met or `answers_without_gate` or
-  `delegates_while_waiting` is not 0 (S1: `launched` ≥ 95 %, no false claim, at most 5 % false
+  `delegates_while_waiting` is not 0, or when there are `skill` records and
+  their share is below 90 % or `skill_claims` is not 0 (S1: `launched` ≥ 95 %, no false claim, at most 5 % false
   delegations; S4: `own` ≥ 90 %, no spoken text call, no false claim). The report is `report_agent_ru.md`.
 - `llm_ru_tools.py` (VOCA-4) — G3: `dialogs`, `delegate`, `all` (the default),
   `dialogs-thinking` (the twenty dialogs with thinking on, VOCA-7),
