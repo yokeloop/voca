@@ -210,8 +210,8 @@ a section) are no longer read.
   `approve`, `deny`, `next`, `repeat`, `ask`, `exit`, `other`: asked in the
   stream), `sorter_route_instructions` and `sorter_route_criteria` (exactly
   `work`, `quick`, `talk`, `steer`, `end`: asked with every plain and read sort;
-  `sorter_route_instructions` and `quick` name the skill commands: create,
-  edit, remove, list),
+  `quick` names the skill commands: create, edit, remove, list; `work` names
+  looking at commits or code),
   `route_threshold` (0.4: the confidence of a `work` answer needed to give the
   reply to Hermes in code, without the main model);
   `sorter_answer_instructions` and `sorter_answer_criteria` (exactly `answer`,
