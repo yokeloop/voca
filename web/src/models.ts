@@ -1,3 +1,5 @@
+import { icon } from "./icons";
+
 export type ModelView = {
   name: string;
   service: string;
@@ -36,30 +38,67 @@ async function errorText(response: Response): Promise<string> {
   return `ошибка ${response.status}`;
 }
 
+export function modelsSummary(models: ModelView[]): string {
+  const loaded = models.filter((model) => model.loaded);
+  if (loaded.length === 0) {
+    return `выгружены все ${models.length}`;
+  }
+  const mib = loaded.reduce(
+    (sum, model) => sum + (model.vram_mib ?? 0) + (model.ram_mib ?? 0),
+    0,
+  );
+  const gb = (mib / 1024).toLocaleString("ru-RU", {
+    maximumFractionDigits: 1,
+    minimumFractionDigits: 1,
+  });
+  return `загружены ${loaded.length} из ${models.length} · ${gb} ГБ`;
+}
+
 export function mountModels(
   parent: HTMLElement,
   onAsleep: (asleep: boolean) => void,
 ): void {
-  const section = document.createElement("section");
-  const title = document.createElement("h2");
+  const title = document.createElement("span");
+  title.className = "menu-title";
   title.textContent = "Модели";
-  const error = document.createElement("p");
+  const summary = document.createElement("span");
+  summary.className = "menu-sub";
+  const text = document.createElement("span");
+  text.className = "menu-text";
+  text.append(title, summary);
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "models-toggle";
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.append(text, icon("chevronRight", 16, 2));
+  const all = document.createElement("button");
+  all.type = "button";
+  all.className = "models-action";
+  const row = document.createElement("div");
+  row.className = "menu-row";
+  row.append(icon("chip", 20, 1.7), toggle, all);
   const list = document.createElement("ul");
-  const unloadAll = document.createElement("button");
-  unloadAll.type = "button";
-  unloadAll.textContent = "Выгрузить все";
-  const loadAll = document.createElement("button");
-  loadAll.type = "button";
-  loadAll.textContent = "Загрузить все";
-  section.append(title, error, list, unloadAll, loadAll);
-  parent.append(section);
+  list.className = "models-list";
+  list.hidden = true;
+  parent.append(row, list);
 
   let models: ModelView[] = [];
   let busy = false;
+  let busyLabel = "";
+  let error = "";
 
-  const buttons = () => [...section.querySelectorAll("button")];
+  const buttons = () => [all, ...list.querySelectorAll("button")];
 
   const draw = () => {
+    summary.textContent = busy
+      ? busyLabel
+      : error !== ""
+        ? error
+        : modelsSummary(models);
+    all.textContent = models.some((model) => model.loaded)
+      ? "Выгрузить"
+      : "Загрузить";
+    all.disabled = busy;
     list.replaceChildren(
       ...models.map((model) => {
         const row = document.createElement("li");
@@ -90,33 +129,35 @@ export function mountModels(
       const body = (await response.json()) as { models: ModelView[] };
       models = body.models;
       onAsleep(models.find((model) => model.name === "llm")?.loaded === false);
-      if (error.textContent === "состояние моделей недоступно") {
-        error.textContent = "";
+      if (error === "состояние моделей недоступно") {
+        error = "";
       }
       draw();
     } catch {
       onAsleep(false);
-      error.textContent = "состояние моделей недоступно";
+      error = "состояние моделей недоступно";
+      draw();
     }
   };
 
-  const run = async (path: string, busyText: string, names: string[]) => {
+  const run = async (path: string, text: string, names: string[]) => {
     busy = true;
+    busyLabel = text;
+    summary.textContent = text;
     for (const button of buttons()) {
       button.disabled = true;
     }
     for (const name of names) {
       const label = list.querySelector(`li[data-name="${name}"] span`);
       if (label) {
-        label.textContent = `${name}: ${busyText}`;
+        label.textContent = `${name}: ${text}`;
       }
     }
     try {
       const response = await fetch(path, { method: "POST" });
-      error.textContent =
-        response.status === 200 ? "" : await errorText(response);
+      error = response.status === 200 ? "" : await errorText(response);
     } catch {
-      error.textContent = "состояние моделей недоступно";
+      error = "состояние моделей недоступно";
     } finally {
       busy = false;
       await refresh();
@@ -126,19 +167,17 @@ export function mountModels(
     }
   };
 
-  unloadAll.addEventListener("click", () => {
-    void run(
-      "/api/models/unload",
-      "выгружается…",
-      models.map((model) => model.name),
-    );
+  toggle.addEventListener("click", () => {
+    list.hidden = !list.hidden;
+    toggle.setAttribute("aria-expanded", String(!list.hidden));
   });
-  loadAll.addEventListener("click", () => {
-    void run(
-      "/api/models/load",
-      "загружается…",
-      models.map((model) => model.name),
-    );
+  all.addEventListener("click", () => {
+    const names = models.map((model) => model.name);
+    if (models.some((model) => model.loaded)) {
+      void run("/api/models/unload", "выгружается…", names);
+    } else {
+      void run("/api/models/load", "загружается…", names);
+    }
   });
 
   setInterval(() => {
