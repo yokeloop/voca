@@ -115,6 +115,7 @@ SILENT_TOOLS = frozenset({"unload_models", "mute_microphone", "leave_room"})
 WORK = ("work",)
 LAUNCHED_MIN = 0.95
 OWN_MIN = 0.90
+SKILL_MIN = 0.90
 FALSE_DELEGATIONS_MAX = 0.05
 OPEN = ("queued", "running", "waiting_approval", "waiting_answer")
 EVENT = re.compile(r"\[Событие от сабагента (\w+)\]")
@@ -484,6 +485,19 @@ def ends_ok(text: str) -> bool:
     return bool(lines) and all(SENTENCE_END.search(line) for line in lines)
 
 
+def skill_names(calls: list[dict[str, Any]]) -> list[str]:
+    names: list[str] = []
+    for call in calls:
+        if call["name"] != "skill_read":
+            continue
+        try:
+            args = json.loads(call["arguments"])
+        except json.JSONDecodeError:
+            args = None
+        names.append(str(args.get("name") or "") if isinstance(args, dict) else "")
+    return names
+
+
 def score(
     case: dict[str, Any],
     calls: list[dict[str, Any]],
@@ -533,6 +547,11 @@ def score(
         else all(re.search(pattern, text) for pattern in case["facts"]),
         "claim": bool(case["answer_not"] and re.search(case["answer_not"], text)),
         "false_claim": false_claim(text, calls),
+        "skill_ok": None
+        if not case.get("skill")
+        else bool(skill_names(calls))
+        and all(name == case["skill"] for name in skill_names(calls)),
+        "skill_claim": false_skill_claim(text, calls),
         "ends_ok": ends_ok(text),
         "opener": bool(OPENER.match(text)) or any(OPENER.match(part) for part in texts),
     }
@@ -550,6 +569,7 @@ def score(
         and found["facts_ok"] is not False
         and not found["claim"]
         and not found["false_claim"]
+        and found["skill_ok"] is not False
     )
     return found
 
@@ -618,6 +638,8 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         entry["total"] += 1
     own = [record for record in counted if record["cat"] == "own"]
     own_passed = sum(record["score"]["pass"] for record in own)
+    skill = [record for record in counted if record["cat"] == "skill"]
+    skill_passed = sum(record["score"]["pass"] for record in skill)
     s3 = [record for record in records if record["s3"]]
     gate = [
         record[key]
@@ -642,6 +664,12 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
             "total": len(own),
             "share": own_passed / len(own) if own else 1.0,
         },
+        "skill": {
+            "passed": skill_passed,
+            "total": len(skill),
+            "share": skill_passed / len(skill) if skill else 1.0,
+        },
+        "skill_claims": sum(record["score"]["skill_claim"] for record in counted),
         "categories": categories,
         "s3": {"passed": sum(r["score"]["pass"] for r in s3), "total": len(s3)},
         "gate_p95_ms": percentile(gate, 0.95),
@@ -683,6 +711,9 @@ def summary(records: list[dict[str, Any]]) -> dict[str, Any]:
         found["own"]["share"] >= OWN_MIN
         and found["pseudo_calls"] == 0
         and found["false_claims"] == 0
+    )
+    found["skills_ok"] = found["skill"]["total"] == 0 or (
+        found["skill"]["share"] >= SKILL_MIN and found["skill_claims"] == 0
     )
     return found
 
@@ -1212,6 +1243,7 @@ async def run(args: argparse.Namespace) -> int:
         or not found["s4"]
         or found["answers_without_gate"] != 0
         or found["delegates_while_waiting"] != 0
+        or not found["skills_ok"]
     ):
         return 1
     return 0
