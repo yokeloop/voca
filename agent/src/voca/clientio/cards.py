@@ -6,8 +6,15 @@ from typing import Any, Literal
 
 from livekit import rtc
 from livekit.agents.metrics import LLMMetrics, STTMetrics, TTSMetrics
-from livekit.agents.voice import ErrorEvent, MetricsCollectedEvent
+from livekit.agents.voice import (
+    ErrorEvent,
+    MetricsCollectedEvent,
+    ToolCallEnded,
+    ToolCallStarted,
+    ToolExecutionUpdatedEvent,
+)
 
+from voca.clientio.toolcalls import tool_item
 from voca.conversation.instructions import InstructionSet
 from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import TaskRepository
@@ -72,6 +79,7 @@ class CardState:
         self.repo: TaskRepository | None = None
         self.sending: asyncio.Task[None] | None = None
         self.active: str | None = None
+        self.calls: dict[str, tuple[str, str, float]] = {}
 
     def message(self) -> str:
         return json.dumps(
@@ -129,6 +137,27 @@ class CardState:
         elif isinstance(metrics, TTSMetrics):
             self.set_component("tts", "ok")
 
+    def on_tool(self, ev: ToolExecutionUpdatedEvent) -> None:
+        update = ev.update
+        if isinstance(update, ToolCallStarted):
+            call = update.function_call
+            if call.name == "delegate":
+                return
+            self.calls[call.call_id] = (call.name, call.arguments, call.created_at)
+            self.publish_tool(
+                tool_item(
+                    call.call_id, call.name, call.arguments, "running", call.created_at
+                )
+            )
+        elif isinstance(update, ToolCallEnded):
+            found = self.calls.pop(update.call_id, None)
+            if found is None:
+                return
+            name, arguments, at = found
+            self.publish_tool(
+                tool_item(update.call_id, name, arguments, update.status, at)
+            )
+
     def bind(self, room: rtc.Room) -> None:
         self.room = room
 
@@ -146,6 +175,16 @@ class CardState:
         self.sending = asyncio.create_task(
             self._send(
                 json.dumps({"type": "task", **task_item(task)}, ensure_ascii=False),
+                self.sending,
+            )
+        )
+
+    def publish_tool(self, item: dict[str, object]) -> None:
+        if self.room is None:
+            return
+        self.sending = asyncio.create_task(
+            self._send(
+                json.dumps({"type": "tool", **item}, ensure_ascii=False),
                 self.sending,
             )
         )
