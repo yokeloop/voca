@@ -19,7 +19,7 @@ from voca.conversation.skills import (
     skipped_rows,
     writer_prompt,
 )
-from voca.tools.skills import SkillsTool
+from voca.tools.skills import SkillChanged, SkillsTool, SkillTaken
 
 LIMITS = SkillLimits()
 
@@ -299,3 +299,60 @@ def test_failure_texts() -> None:
         assert failure_text(reason) == silent
     assert failure_text("refusal") == silent
     assert ready_text("alpha", "Альфа.") == "Скилл «alpha» готов: Альфа."
+
+
+def test_write_creates_agent_skill(tmp_path: Path) -> None:
+    text = skill_text("alpha", "Альфа.", "Шаг.")
+    SkillsTool(tmp_path, LIMITS).write("alpha", text, None)
+    path = tmp_path / "agent" / "alpha" / "SKILL.md"
+    assert path.read_text(encoding="utf-8") == text
+    assert path.stat().st_mode & 0o777 == 0o600
+    assert path.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_write_create_taken(tmp_path: Path) -> None:
+    tool = SkillsTool(tmp_path, LIMITS)
+    agent = write_skill(tmp_path / "agent" / "alpha", skill_text("alpha", body="Был."))
+    system = write_skill(tmp_path / "beta", skill_text("beta", body="Был."))
+    for name in ("alpha", "beta"):
+        with pytest.raises(SkillTaken):
+            tool.write(name, skill_text(name, body="Новый."), None)
+    assert agent.read_text(encoding="utf-8") == skill_text("alpha", body="Был.")
+    assert system.read_text(encoding="utf-8") == skill_text("beta", body="Был.")
+    assert not (tmp_path / "agent" / "beta").exists()
+
+
+def test_write_update_checks_sha(tmp_path: Path) -> None:
+    tool = SkillsTool(tmp_path, LIMITS)
+    path = write_skill(tmp_path / "agent" / "alpha", skill_text("alpha", body="Был."))
+    text, sha = tool.current("alpha")
+    assert text == skill_text("alpha", body="Был.")
+    tool.write("alpha", skill_text("alpha", body="Стал."), sha)
+    assert path.read_text(encoding="utf-8") == skill_text("alpha", body="Стал.")
+    path.write_text(skill_text("alpha", body="Руками."), encoding="utf-8")
+    with pytest.raises(SkillChanged):
+        tool.write("alpha", skill_text("alpha", body="Модель."), sha)
+    assert path.read_text(encoding="utf-8") == skill_text("alpha", body="Руками.")
+    with pytest.raises(SkillChanged):
+        tool.write("gamma", skill_text("gamma"), sha)
+
+
+def test_remove_agent_skill(tmp_path: Path) -> None:
+    write_skill(tmp_path / "agent" / "alpha", skill_text("alpha"))
+    system = write_skill(tmp_path / "alpha", skill_text("alpha"))
+    SkillsTool(tmp_path, LIMITS).remove("alpha")
+    assert not (tmp_path / "agent" / "alpha").exists()
+    assert system.is_file()
+
+
+def test_taken_and_system(tmp_path: Path) -> None:
+    tool = SkillsTool(tmp_path, LIMITS)
+    assert tool.taken() == []
+    write_skill(tmp_path / "alpha", skill_text("alpha"))
+    write_skill(tmp_path / "agent" / "beta", skill_text("beta"))
+    write_skill(tmp_path / "agent" / "aardvark", skill_text("aardvark"))
+    assert tool.taken() == ["aardvark", "alpha", "beta"]
+    assert tool.is_system("alpha") is True
+    assert tool.is_system("beta") is False
+    assert tool.is_system("agent") is False
+    assert tool.agent_file("beta") == tmp_path / "agent" / "beta" / "SKILL.md"
