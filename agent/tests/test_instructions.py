@@ -71,3 +71,86 @@ def test_example_retells_substance() -> None:
     assert "числа, имена, выводы" in text
     assert "как есть" in text
     assert "не зачитывай результат целиком" not in text
+
+
+def write_skill(
+    directory: Path, name: str, description: str, body: str = "Тело."
+) -> Path:
+    folder = directory / name
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / "SKILL.md"
+    path.write_text(
+        f"---\nname: {name.rsplit('/', 1)[-1]}\ndescription: {description}\n---\n{body}\n",
+        encoding="utf-8",
+    )
+    return path
+
+
+def test_skills_listed_after_agent(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    write_skill(tmp_path / "skills", "alpha", "Описание альфа.")
+    loaded = InstructionLoader(tmp_path).load()
+    assert loaded.text == (
+        "Душа.\n\nПользователь.\n\nАгент.\n\n"
+        "[СКИЛЛЫ — тело по skill_read]\nalpha — Описание альфа."
+    )
+    assert loaded.skipped == ()
+
+
+def test_skills_change_sha(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    skills = tmp_path / "skills"
+    write_skill(skills, "alpha", "Описание альфа.")
+    loader = InstructionLoader(tmp_path)
+    first = loader.load().sha256
+    beta = write_skill(skills, "beta", "Описание бета.")
+    added = loader.load().sha256
+    assert added != first
+    write_skill(skills, "beta", "Другое описание.")
+    edited = loader.load().sha256
+    assert edited not in (first, added)
+    write_skill(skills, "beta", "Другое описание.", "Другое тело.")
+    assert loader.load().sha256 == edited
+    beta.unlink()
+    beta.parent.rmdir()
+    assert loader.load().sha256 == first
+
+
+def test_broken_skill_skipped(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    skills = tmp_path / "skills"
+    write_skill(skills, "alpha", "Описание альфа.")
+    (skills / "plain").mkdir()
+    (skills / "plain" / "SKILL.md").write_text("без frontmatter", encoding="utf-8")
+    write_skill(skills, "Bad", "Описание.")
+    write_skill(skills, "long", "д" * 201)
+    loaded = InstructionLoader(tmp_path).load()
+    assert loaded.source == "fresh"
+    assert "alpha — Описание альфа." in loaded.text
+    assert sorted(s.reason for s in loaded.skipped) == [
+        "неверное имя",
+        "нет frontmatter",
+        "описание длиннее 200",
+    ]
+
+
+def test_system_skill_wins(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    write_skill(tmp_path / "skills", "alpha", "Системный.")
+    write_skill(tmp_path / "skills", "agent/alpha", "Агента.")
+    loaded = InstructionLoader(tmp_path).load()
+    assert "alpha — Системный." in loaded.text
+    assert "Агента." not in loaded.text
+
+
+def test_last_valid_keeps_skipped(tmp_path: Path) -> None:
+    write_set(tmp_path)
+    write_skill(tmp_path / "skills", "Bad", "Описание.")
+    loader = InstructionLoader(tmp_path)
+    first = loader.load()
+    assert len(first.skipped) == 1
+    (tmp_path / "user.md").unlink()
+    missing = loader.load()
+    assert missing.source == "last_valid"
+    assert missing.text == first.text
+    assert missing.skipped == first.skipped
