@@ -32,7 +32,7 @@ from openai.types.chat import (
 )
 from pydantic import SecretStr
 
-from voca.config import CompressionModel, MemoryModel, Settings
+from voca.config import CompressionModel, MemoryModel, Settings, SkillsModel
 from voca.conversation.compaction import Limits
 from voca.conversation.decision import DecisionClient
 from voca.conversation.skills import SkillLimits
@@ -253,7 +253,7 @@ def compaction_limits(settings: Settings) -> Limits:
 
 
 def litellm_model(
-    key: SecretStr | None, section: CompressionModel | MemoryModel
+    key: SecretStr | None, section: CompressionModel | MemoryModel | SkillsModel
 ) -> Summarizer:
     if key is None:
         return Summarizer(None, model=section.model)
@@ -274,6 +274,10 @@ def make_summarizer(settings: Settings) -> Summarizer:
 
 def make_memory_model(settings: Settings) -> Summarizer:
     return litellm_model(settings.litellm_key, settings.memory.model)
+
+
+def make_skill_model(settings: Settings) -> Summarizer:
+    return litellm_model(settings.litellm_key, settings.skills.model)
 
 
 def make_decider(settings: Settings) -> DecisionClient:
