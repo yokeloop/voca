@@ -51,6 +51,7 @@ def row(
     text: str = "",
     call_id: str | None = None,
     name: str | None = None,
+    data: dict[str, Any] | None = None,
 ) -> ArchiveRow:
     return ArchiveRow(
         kind=kind,
@@ -59,7 +60,7 @@ def row(
         call_id=call_id,
         name=name,
         text=text,
-        data={},
+        data=data or {},
     )
 
 
@@ -71,6 +72,23 @@ def archive(tmp_path: Path) -> tuple[SessionStore, Session]:
         row("assistant", "a1", 2.0, "здравствуйте"),
         row("tool_call", "t1", 3.0, call_id="c1", name="delegate"),
         row("tool_result", "r1", 4.0, call_id="c1", name="delegate"),
+        row(
+            "tool_call",
+            "t2",
+            4.5,
+            '{"timezone": "Asia/Tokyo"}',
+            call_id="c2",
+            name="get_time",
+        ),
+        row(
+            "tool_result",
+            "r2",
+            4.6,
+            "{}",
+            call_id="c2",
+            name="get_time",
+            data={"is_error": True},
+        ),
         row("user", "u2", 5.0, "как дела"),
         row("assistant", "a2", 6.0, "хорошо"),
         row("summary", "s1", 5.0 - 1e-6, "пересказ беседы"),
@@ -102,7 +120,10 @@ def test_recent_keeps_last_replies(tmp_path: Path) -> None:
     store, session = archive(tmp_path)
     recent = store.recent(session.id, 5)
     assert [item.item_id for item in recent] == ["u2", "a2", "s1", "u3", "a3"]
-    assert not {item.kind for item in recent} & {"tool_call", "tool_result"}
+    everything = {item.item_id: item for item in store.recent(session.id, 20)}
+    assert "t2" in everything
+    assert not set(everything) & {"t1", "r1", "r2"}
+    assert everything["t2"].data["is_error"] is True
     assert store.recent(session.id, 0) == []
     store.close()
 

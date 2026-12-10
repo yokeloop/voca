@@ -181,24 +181,36 @@ class SessionStore:
 
     def recent(self, session_id: str, limit: int) -> list[ArchiveRow]:
         rows = self.db.execute(
-            "SELECT kind, item_id, at, call_id, name, text, data_json"
-            " FROM messages"
-            " WHERE session_id = ? AND kind IN ('user', 'assistant', 'summary')"
-            " ORDER BY id DESC LIMIT ?",
+            "SELECT m.kind, m.item_id, m.at, m.call_id, m.name, m.text, m.data_json,"
+            " (SELECT r.data_json FROM messages r"
+            " WHERE r.session_id = m.session_id AND r.kind = 'tool_result'"
+            " AND r.call_id = m.call_id ORDER BY r.id DESC LIMIT 1)"
+            " FROM messages m"
+            " WHERE m.session_id = ?"
+            " AND (m.kind IN ('user', 'assistant', 'summary')"
+            " OR (m.kind = 'tool_call' AND m.name IS NOT 'delegate'))"
+            " ORDER BY m.id DESC LIMIT ?",
             (session_id, limit),
         ).fetchall()
-        return [
-            ArchiveRow(
-                kind=kind,
-                item_id=item_id,
-                at=at,
-                call_id=call_id,
-                name=name,
-                text=text,
-                data=json.loads(data_json),
+        result = []
+        for kind, item_id, at, call_id, name, text, data_json, result_json in reversed(
+            rows
+        ):
+            data = json.loads(data_json)
+            if result_json is not None:
+                data["is_error"] = bool(json.loads(result_json).get("is_error"))
+            result.append(
+                ArchiveRow(
+                    kind=kind,
+                    item_id=item_id,
+                    at=at,
+                    call_id=call_id,
+                    name=name,
+                    text=text,
+                    data=data,
+                )
             )
-            for kind, item_id, at, call_id, name, text, data_json in reversed(rows)
-        ]
+        return result
 
     def last_id(self) -> int:
         (last,) = self.db.execute(
