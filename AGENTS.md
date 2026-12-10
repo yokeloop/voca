@@ -24,7 +24,7 @@ Hermes. This file is the working contract for agents and contributors.
   `instructions.py`: `InstructionLoader` with the last valid set and the skills listing after `agent.md`; `skills.py`: the parse of `SKILL.md`, the name and length checks, the listing and the skipped skills, the skill writer's prompt, the parse of its answer (`invalid`, `taken`) and the outcome phrases (pure); `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
   `hard_limit`; `approval_stream.py`: the notification stream — the queue, the phrases and the read template, the side-call prompt, the step of an answer by thresholds of danger, the re-ask for `high` (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `read`, `stream`, `route`, `answer` (with three choices `answer`, `ask`, `other`) and the noise rule `drop` (pure); `route.py`: the work route: the decision, the task input, the phrase pool, the Hermes question texts: the gate's last phrase with the choices, the repeat template and the side-call prompt, the filler pools by tool kind with `pick_fresh` (no repeat of the last five) (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
   prompt; `memory_keeper.py`: the memory extraction every `every_turns` user turns — the turn count, the batch from the archive, the operations applied, the over-limit retry, the file and cursor writes, `memory_updated`/`memory_failed`; `summarizer.py`: the call to `[compression.model]`, `[memory.model]` and `[skills.model]`), `clientio/`
-  (the `voca.cards` and `voca.history` channels, the `tasks` list on join, `actions.py`: the page's RPC, `browser.py`: the agent's RPC to the page), `telemetry/` (`.local/events.jsonl`), `session/`
+  (the `voca.cards` and `voca.history` channels, the `tasks` list on join, `actions.py`: the page's RPC, `browser.py`: the agent's RPC to the page, `toolcalls.py`: the labels of tool calls for the page (pure)), `telemetry/` (`.local/events.jsonl`), `session/`
   (`SessionStore`: the session snapshot and the archive in one SQLite file,
   «Session store»; `voca archive search`), `delegation/` (`DelegationService`:
   tasks given to Hermes through the Runs API, the state machine, polling, the
@@ -553,6 +553,18 @@ classes come from `livekit-api` in the `agent/` environment.
   each time after `state`. When the task file does not open, the agent logs
   `task store not opened` to the worker log (`journalctl --user -u voca-agent` under the units, `.local/logs/agent.log` on the direct path), keeps running and sends
   no `tasks` message.
+- The agent sends a JSON `tool` message on `voca.cards` when a tool call starts
+  and when it ends: `{"type": "tool", "call_id", "name", "text", "skill":
+  bool, "status": "running"|"done"|"error"|"cancelled", "at"}`. The source is
+  livekit's `tool_execution_updated` (`ToolCallStarted`, `ToolCallEnded`); `at`
+  is the start of the call and stays the same in both messages. `delegate` is
+  not sent: its Hermes card shows it. `text` is the label from
+  `clientio/toolcalls.py`: the tool name and a short key argument, at most 120
+  characters, without the free text of the arguments and without the result;
+  `skill` is true for `skill_read` and `skill_write`. `tool` shares the send
+  chain of `state`, `task` and `tasks`. The page updates the chat row of a call
+  by `call_id`, and the latest running label is the `hint` while no subtitle
+  shows.
 - The page replaces its task block with every `tasks` message; a `task`
   message updates one card by `tool_call_id`, and a new one goes on top.
   The page keeps every card, while the requests list shows only
@@ -606,17 +618,22 @@ classes come from `livekit-api` in the `agent/` environment.
 - The agent sends a JSON `history` message on the text stream topic
   `voca.history` to one participant (`destination_identities`):
   `{"type": "history", "session_id", "items": [{"id", "at", "who":
-  "вы"|"агент"|"сжатие", "text"}]}`.
+  "вы"|"агент"|"сжатие"|"инструмент", "text"}]}`; an `инструмент` item also has
+  `name`, `skill` and `status` (`done`|`error`), and its `text` is the label of
+  the `tool` message.
 - `items` are the last `[session].history_on_join` (default 50) `user`,
   `assistant` and `summary` rows of the open session's archive, oldest first;
-  `id` is the archive's `item_id`, a `summary` has an empty `text`. Tool calls
-  and results are not sent.
+  `id` is the archive's `item_id`, a `summary` has an empty `text`. The
+  `tool_call` rows, except `delegate`, count in the same `history_on_join`
+  rows; their `status` is `error` when the paired `tool_result` has
+  `is_error`. The `tool_result` rows are not sent.
 - The message goes out when a participant connects and after
   `ctx.wait_for_participant()` for a participant that joined before the job; a
   first join can therefore get it twice. Sends are chained, the archive is read
   at send time.
 - On every `history` the page clears its transcript, draws the items
-  (`сжатие` as the line «— контекст сжат —») and appends live
+  (`сжатие` as the line «— контекст сжат —», `инструмент` as the row «label ·
+  status») and appends live
   `lk.transcription` segments after them.
 - The page sends the agent JSON on the text stream topic `voca.metrics`:
   `{"type": "client_e2e", "seq", "client_e2e_ms", "speech_ms"}`, one message
