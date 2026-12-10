@@ -307,6 +307,8 @@ button:disabled {
   inset: 0;
   z-index: 4;
   flex-direction: column;
+  box-sizing: border-box;
+  padding-top: env(safe-area-inset-top);
   background: var(--bg);
 }
 .scrim {
@@ -383,8 +385,27 @@ html[data-screen="offline"] .status-actions > .open-chat:not([hidden]) {
 }
 .feed-head {
   display: flex;
-  justify-content: flex-end;
-  padding: max(16px, env(safe-area-inset-top)) 16px 12px;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 16px 12px;
+}
+.chat-head {
+  display: none;
+}
+.feed[data-view="chat"] .chat-head {
+  display: flex;
+  flex-direction: column;
+  flex-grow: 1;
+  gap: 2px;
+}
+.chat-title {
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--white);
+}
+.chat-state {
+  font-size: 13px;
+  color: var(--muted);
 }
 .feed-head .close {
   width: 44px;
@@ -413,6 +434,103 @@ html[data-screen="offline"] .status-actions > .open-chat:not([hidden]) {
   display: flex;
   flex-direction: column;
   gap: 16px;
+}
+.chat-scroll {
+  display: flex;
+  flex-direction: column;
+}
+.transcript {
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 8px 16px 14px;
+}
+.msg {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.msg.user {
+  align-self: flex-end;
+  max-width: min(270px, 80%);
+}
+.msg.agent {
+  align-self: flex-start;
+  max-width: min(290px, 85%);
+}
+.msg .bubble {
+  padding: 10px 14px;
+  overflow-wrap: anywhere;
+}
+.msg.user .bubble {
+  border-radius: 20px 20px 6px 20px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.msg.agent .bubble {
+  border-radius: 20px 20px 20px 6px;
+  background: var(--card);
+  color: var(--white);
+}
+.msg time {
+  padding-left: 6px;
+  font-size: 12px;
+  color: var(--faint);
+}
+.msg.agent:has(+ .msg.agent) time {
+  display: none;
+}
+.msg.marker {
+  align-self: center;
+  padding: 4px 10px;
+  border-radius: 10px;
+  background: rgba(185, 195, 240, 0.07);
+  font-size: 12px;
+  color: var(--faint);
+}
+.msg.task {
+  align-self: flex-start;
+  max-width: min(290px, 85%);
+  gap: 6px;
+  padding: 12px 14px;
+  box-sizing: border-box;
+  border-radius: 20px;
+  border: 1px solid rgba(185, 195, 240, 0.18);
+}
+.task-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--question);
+}
+.task-text {
+  font-size: 14px;
+  color: var(--ink-btn);
+  overflow-wrap: anywhere;
+}
+.typing:not([hidden]) {
+  align-self: flex-start;
+  display: flex;
+  gap: 5px;
+  margin: 0 16px 14px;
+  padding: 14px 16px;
+  border-radius: 20px 20px 20px 6px;
+  background: var(--card);
+}
+.typing span {
+  width: 7px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--label);
+}
+.typing span:nth-child(2) {
+  opacity: 0.7;
+}
+.typing span:nth-child(3) {
+  opacity: 0.4;
 }
 .tasks-head {
   display: none;
@@ -615,6 +733,31 @@ html[data-screen="offline"] .state-word {
 #app[data-mode-open] .stage,
 #app[data-mode-open] .dock {
   opacity: 0.6;
+}
+#app[data-open="history"] .feed {
+  padding-bottom: calc(max(28px, env(safe-area-inset-bottom)) + 62px);
+}
+#app[data-open="history"] .dock {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  z-index: 5;
+  transform: translateX(-50%);
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+#app[data-open="history"] .dock > button:not(.mic) {
+  display: none;
+}
+#app[data-open="history"] .dock > button.mic {
+  width: 48px;
+  height: 48px;
+  border-radius: 24px;
+}
+#app[data-open="history"] .dock > button.mic svg {
+  width: 22px;
+  height: 22px;
 }
 #app[data-open="tasks"] .feed {
   top: 268px;

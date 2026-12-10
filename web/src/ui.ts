@@ -28,6 +28,7 @@ type Open = "tasks" | "history" | "more";
 
 let root: HTMLElement;
 let stateText: HTMLSpanElement;
+let chatState: HTMLSpanElement;
 let stateExtra: HTMLSpanElement;
 let modePill: HTMLButtonElement;
 let modeLabel: HTMLSpanElement;
@@ -285,8 +286,11 @@ export function render(app: HTMLElement): {
   handle.append(element("span", ""));
   const tasksHead = element("div", "tasks-head");
   mountRequestsHead(tasksHead);
+  chatState = element("span", "chat-state");
+  const chatHead = element("div", "chat-head");
+  chatHead.append(element("span", "chat-title", "Чат"), chatState);
   const head = element("div", "feed-head");
-  head.append(handle, tasksHead, close);
+  head.append(handle, tasksHead, chatHead, close);
   swipeClose(head, true);
   const chat = element("div", "feed-chat");
   mountChat(chat);
@@ -412,6 +416,7 @@ export function setPendingCount(count: number): void {
 
 export function setState(text: string): void {
   stateText.textContent = text;
+  chatState.textContent = text;
 }
 
 function applyModeButtons(): void {

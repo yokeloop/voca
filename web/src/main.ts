@@ -14,7 +14,13 @@ import { type EyeState, mountEye, type Ring } from "./eye/index.ts";
 import { type Level, level } from "./level.ts";
 import { mountModels } from "./models";
 import { replaceTasks, setTaskActions, upsertTask } from "./requests";
-import { replaceHistory, upsertSegment } from "./chat";
+import {
+  replaceChatCards,
+  replaceHistory,
+  setThinking,
+  upsertChatCard,
+  upsertSegment,
+} from "./chat";
 import {
   act,
   captureMicrophone,
@@ -263,6 +269,7 @@ if (app) {
     setState(stateLabel(state));
     setScreen(screenView(state));
     setHint(state === "waiting" ? "Позовите агента по имени" : null);
+    setThinking(state === "thinking");
   };
   const stopLevels = () => {
     micLevel?.stop();
@@ -432,6 +439,7 @@ if (app) {
             cards.set(card.tool_call_id, card);
           }
           replaceTasks(items);
+          replaceChatCards(items);
           update();
         }
       },
@@ -440,6 +448,7 @@ if (app) {
           const before = cards.get(card.tool_call_id)?.status;
           cards.set(card.tool_call_id, card);
           upsertTask(card);
+          upsertChatCard(card);
           if (
             isMine() &&
             before !== card.status &&
