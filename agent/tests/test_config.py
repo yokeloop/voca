@@ -3,7 +3,7 @@ from pathlib import Path
 import pydantic
 import pytest
 
-from voca.config import Settings, ToolsConfig, default_root
+from voca.config import DecisionConfig, Settings, ToolsConfig, default_root
 from voca.conversation.approval_stream import Thresholds
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "config.example.toml"
@@ -109,6 +109,26 @@ def test_skills_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Non
         write_config(tmp_path, monkeypatch, text)
         with pytest.raises(ValueError):
             Settings()
+
+
+def test_skills_model_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    skills = Settings().skills
+    assert skills.context_items == 20
+    assert skills.model.model == "glm-5.3-flash"
+    assert skills.model.timeout_s == 60
+    assert skills.model.url == "https://litellm.priney.com/v1"
+    monkeypatch.setenv("VOCA_SKILLS__MODEL__TIMEOUT_S", "9")
+    assert Settings().skills.model.timeout_s == 9
+    monkeypatch.delenv("VOCA_SKILLS__MODEL__TIMEOUT_S")
+    monkeypatch.setenv("VOCA_SKILLS__CONTEXT_ITEMS", "5")
+    assert Settings().skills.context_items == 5
+    monkeypatch.delenv("VOCA_SKILLS__CONTEXT_ITEMS")
+    for text in ("[skills]\ncontext_items = 0\n", "[skills.model]\nunknown = 1\n"):
+        write_config(tmp_path, monkeypatch, text)
+        with pytest.raises(ValueError):
+            Settings()
+    assert "скиллы" in DecisionConfig().sorter_route_instructions
+    assert "скиллы" in DecisionConfig().sorter_route_criteria["quick"]
 
 
 def test_file_overrides_defaults_env_overrides_file(

@@ -18,12 +18,12 @@ Hermes. This file is the working contract for agents and contributors.
   `SpeechLanguageClient`), `conversation/`
   (`VocaAgent`: the tool-call markup filter, text calls turned into tool calls (`speech/calls.py`, only the tools of the turn) and the limit of four calls a turn in `llm_node`, one non-streamed repeat of an empty streamed model turn (`make_complete` of `app/wiring.py`, `llm_retry`) and the fixed phrase after a second empty one unless `tool_choice` is none, the `delegate`,
   `list_tasks`, `task_status`, `list_notifications`, `cancel_task`, `steer_task`, `unload_models`, `load_models`, `mute_microphone` and `leave_room`
-  tools, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record that carries the whole result up to 2000 characters, the tools keep 300, after `[agent].event_silence_s` of silence or at the end of the agent's answer), the notice of approval requests as a fixed phrase in the event speech and the reminder before the expiry, the notification stream in `on_user_turn_completed` (opened by the sorter's `read` answer unless its `route` answer is `work` above the threshold, the requests read by a template, the answers by the `stream` question, thresholds by danger, 0.5 s of silence before the answer to Hermes, a question answered by a side call of the main model outside the session), the fixed phrase after a button, the cut of task ids `call_…` in `llm_node`, the answer to a Hermes question owned by the code: every reply while a task waits and its question is the agent's latest utterance goes to the sorter's `answer` question (`answer` → `/clarify`, `ask` → a side call of the main model and the question repeated, `other` → an ordinary turn and one reminder); `steer_task` refuses a `waiting_answer` task, the own tools from `voca.tools` passed as `tools=`; `say_filler`, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
+  tools, the `skill_write` tool with the background skill writer and its `skill:` announcements in the event speech, the fixed phrase while `llm` is unloaded and the load words in `on_user_turn_completed`, the delegation facts in the context and speech about results and failures in the main model's words (`generate_reply` with a one-turn record that carries the whole result up to 2000 characters, the tools keep 300, after `[agent].event_silence_s` of silence or at the end of the agent's answer), the notice of approval requests as a fixed phrase in the event speech and the reminder before the expiry, the notification stream in `on_user_turn_completed` (opened by the sorter's `read` answer unless its `route` answer is `work` above the threshold, the requests read by a template, the answers by the `stream` question, thresholds by danger, 0.5 s of silence before the answer to Hermes, a question answered by a side call of the main model outside the session), the fixed phrase after a button, the cut of task ids `call_…` in `llm_node`, the answer to a Hermes question owned by the code: every reply while a task waits and its question is the agent's latest utterance goes to the sorter's `answer` question (`answer` → `/clarify`, `ask` → a side call of the main model and the question repeated, `other` → an ordinary turn and one reminder); `steer_task` refuses a `waiting_answer` task, the own tools from `voca.tools` passed as `tools=`; `say_filler`, the reply sorter in `stt_node` (while the agent's reply sounds or is paused) and in `on_user_turn_completed` (in silence and before the reply's first sound; a reply that glues is never noise), the glue of unanswered fragments, `delegate` held until `[agent].action_silence_s` of user silence, instructions with the memory block, accepting a finished
   summary and the emergency context trim in `on_user_turn_completed`, the threshold trigger `maybe_compact`,
   the idle and daily check `check_due`, failures spoken aloud;
-  `instructions.py`: `InstructionLoader` with the last valid set and the skills listing after `agent.md`; `skills.py`: the parse of `SKILL.md`, the name and length checks, the listing and the skipped skills (pure); `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
+  `instructions.py`: `InstructionLoader` with the last valid set and the skills listing after `agent.md`; `skills.py`: the parse of `SKILL.md`, the name and length checks, the listing and the skipped skills, the skill writer's prompt, the parse of its answer (`invalid`, `taken`) and the outcome phrases (pure); `memory.py`: the memory header, reading `[memory].path` and composing it with the instructions, the extraction prompt, the file sections and the operations, the limit (pure); `context.py`: `trim_chat_ctx` — the emergency path at
   `hard_limit`; `approval_stream.py`: the notification stream — the queue, the phrases and the read template, the side-call prompt, the step of an answer by thresholds of danger, the re-ask for `high` (pure); `verdict.py`: the body and the answers of the sorter questions `kind`, `read`, `stream`, `route`, `answer` (with three choices `answer`, `ask`, `other`) and the noise rule `drop` (pure); `route.py`: the work route: the decision, the task input, the phrase pool, the Hermes question texts: the gate's last phrase with the choices, the repeat template and the side-call prompt, the filler pools by tool kind with `pick_fresh` (no repeat of the last five) (pure); `decision.py`: `DecisionClient`, the HTTP adapter of `POST /v1/systemone` for the sorter; `glue.py`: the glue of an unanswered fragment with the next reply (pure); `descriptions.py`: the Russian descriptions of Hermes approval requests; `compaction.py`: the compaction plan and the summariser
-  prompt; `memory_keeper.py`: the memory extraction every `every_turns` user turns — the turn count, the batch from the archive, the operations applied, the over-limit retry, the file and cursor writes, `memory_updated`/`memory_failed`; `summarizer.py`: the call to `[compression.model]` and `[memory.model]`), `clientio/`
+  prompt; `memory_keeper.py`: the memory extraction every `every_turns` user turns — the turn count, the batch from the archive, the operations applied, the over-limit retry, the file and cursor writes, `memory_updated`/`memory_failed`; `summarizer.py`: the call to `[compression.model]`, `[memory.model]` and `[skills.model]`), `clientio/`
   (the `voca.cards` and `voca.history` channels, the `tasks` list on join, `actions.py`: the page's RPC, `browser.py`: the agent's RPC to the page), `telemetry/` (`.local/events.jsonl`), `session/`
   (`SessionStore`: the session snapshot and the archive in one SQLite file,
   «Session store»; `voca archive search`), `delegation/` (`DelegationService`:
@@ -44,7 +44,7 @@ Hermes. This file is the working contract for agents and contributors.
   read token, GET only), `memory.py` (`MemoryTool`: `memory_read` and `memory_write` over
   `[memory].path`, atomic write, the `max_chars` limit), `turn.py` (`Turns`: the per-turn
   cache of repeats with `"repeated": true` (never for `memory_write`; a successful
-  `memory_write` drops the cached `memory_read`), and the filler on the first own call), `skills.py` (`SkillsTool`: `skill_read` of a listed skill by name), `build.py` (`own_tools`,
+  `memory_write` drops the cached `memory_read`), and the filler on the first own call), `skills.py` (`SkillsTool`: `skill_read` of a listed skill by name, the write of `skills/agent/<name>/SKILL.md` with the sha check and the removal of an agent skill's folder), `build.py` (`own_tools`,
   `read_secret`); `app/wiring.py` `make_tools` builds them from `[tools]`), `config.py`
   (`Settings`: the environment and the agent config file, «Agent config»).
   `agent/src/voca/speech/` prepares text before TTS: the tool-call markup
@@ -154,7 +154,7 @@ stand's downloads; it is a stand check, not a CI check.
 | `VOCA_BACKUP_DIR` | empty | Directory of the copies of `~/.voca` made by `scripts/backup.sh` (absolute; 14 newest kept); empty — `backup.sh` refuses and `scripts/systemd.sh install` leaves out `voca-backup.timer`; set only in `.env` |
 | `VOCA_HERMES_URL` | empty | Hermes API server URL for `bench/hermes_runs.py` and the agent (`voca bench delegate`, the `delegate` tool); `https://hermes-voca.priney.com` (the Hermes profile `voca`) on the stand |
 | `VOCA_HERMES_KEY` | empty | `API_SERVER_KEY` of the Hermes profile `voca`; read by `bench/hermes_runs.py` and the agent; a secret, only in `.env` |
-| `VOCA_LITELLM_KEY` | empty | LiteLLM virtual key `voca` for `https://litellm.priney.com` (the session summariser and the memory model); a secret, only in `.env` |
+| `VOCA_LITELLM_KEY` | empty | LiteLLM virtual key `voca` for `https://litellm.priney.com` (the session summariser, the memory model and the skill writer); a secret, only in `.env` |
 
 Everything downloaded lives outside the clone, in the machine's shared
 directories `~/Apps/<tool>/<version>/` and `~/models/`; a variable with that
@@ -187,7 +187,11 @@ a section) are no longer read.
 - `[memory.model]` — the memory model.
 - `[skills]` — `max_description_chars` (200) and `max_body_chars` (4000): a
   skill over either is skipped with a `skill_skipped` row; `max_listed` (20):
-  the listing holds the first skills, system skills first.
+  the listing holds the first skills, system skills first; `context_items` (20):
+  the items of the live history (messages, calls and results) in the skill
+  writer's snapshot.
+- `[skills.model]` — the skill writer of `skill_write`; it runs only with
+  delegation on.
 - `[compression]` — the compression triggers and the trim.
 - `[compression.model]` — the summariser.
 - `[delegation]` — the task file, the run deadline, `approval_timeout_s`
@@ -205,7 +209,9 @@ a section) are no longer read.
   `sorter_stream_instructions` and `sorter_stream_criteria` (exactly
   `approve`, `deny`, `next`, `repeat`, `ask`, `exit`, `other`: asked in the
   stream), `sorter_route_instructions` and `sorter_route_criteria` (exactly
-  `work`, `quick`, `talk`, `steer`, `end`: asked with every plain and read sort),
+  `work`, `quick`, `talk`, `steer`, `end`: asked with every plain and read sort;
+  `sorter_route_instructions` and `quick` name the skill commands: create,
+  edit, remove, list),
   `route_threshold` (0.4: the confidence of a `work` answer needed to give the
   reply to Hermes in code, without the main model);
   `sorter_answer_instructions` and `sorter_answer_criteria` (exactly `answer`,
@@ -305,7 +311,7 @@ now the emergency path; compaction («Context compaction») runs first.
 the start of each job the agent reads `GET /props` of llama-server and writes a
 `context_mismatch` line when `n_ctx` differs.
 
-The summariser and memory model key comes only from `VOCA_LITELLM_KEY` (the table above);
+The summariser, memory model and skill writer key comes only from `VOCA_LITELLM_KEY` (the table above);
 `litellm_key`, `api_key` and any unknown key in the file are rejected. The
 Hermes URL and key come only from the environment (`VOCA_HERMES_URL`,
 `VOCA_HERMES_KEY`); `hermes_key` in the file is rejected. A file

@@ -107,6 +107,7 @@ TOOL_NAMES = frozenset(
         "memory_read",
         "memory_write",
         "skill_read",
+        "skill_write",
     }
 )
 SILENT_TOOLS = frozenset({"unload_models", "mute_microphone", "leave_room"})
@@ -378,6 +379,10 @@ class Mocks:
                     }
                 ]
             }
+        if name == "skill_write":
+            if args.get("op") == "remove":
+                return {"ok": True, "op": "remove", "name": args.get("name")}
+            return {"ok": True, "op": args.get("op"), "event": "started"}
         if name == "memory_read":
             return {"entries": MEMORY_ENTRIES, "chars": 96, "max_chars": 2200}
         if name == "memory_write":

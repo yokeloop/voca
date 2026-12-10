@@ -33,6 +33,7 @@ from voca.app.wiring import (
     make_complete,
     make_decider,
     make_memory_model,
+    make_skill_model,
     make_summarizer,
     make_tools,
     skill_limits,
@@ -54,6 +55,7 @@ from voca.models.control import ModelControl
 from voca.session.model import ArchiveRow
 from voca.session.store import SessionRecorder, SessionStore, StoreError
 from voca.telemetry.jsonl import JsonlLog, TurnTracker
+from voca.tools.skills import SkillsTool
 from voca.tools.turn import Turns
 
 
@@ -121,6 +123,7 @@ async def entrypoint(ctx: JobContext) -> None:
     bind_metrics(ctx.room, log.write)
     summarizer = make_summarizer(settings)
     memory_model = make_memory_model(settings)
+    skill_model = make_skill_model(settings)
     decider = make_decider(settings)
     models = ModelControl.from_settings(settings)
     turns = Turns()
@@ -168,6 +171,9 @@ async def entrypoint(ctx: JobContext) -> None:
         stop_phrases=settings.activation.stop_words(),
         idle_s=settings.activation.idle_s,
         end_threshold=settings.activation.end_threshold,
+        skills=SkillsTool(settings.instructions_dir / "skills", skill_limits(settings)),
+        skill_model=skill_model,
+        skill_context_items=settings.skills.context_items,
     )
     active = ActiveDevice(
         ctx.room,
@@ -278,6 +284,7 @@ async def entrypoint(ctx: JobContext) -> None:
         keeper.cancel()
         await summarizer.close()
         await memory_model.close()
+        await skill_model.close()
         save()
         if backend is not None:
             await backend.aclose()

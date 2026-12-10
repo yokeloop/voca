@@ -143,15 +143,17 @@ class DecisionConfig(BaseModel):
     sorter_route_instructions: str = (
         "Голосовой ассистент умеет сам быстро: погода, время, короткий поиск, задачи "
         "и входящие mypi, память о пользователе: запомнить, забыть, вспомнить, "
-        "проверить запись, а также узнать статус уже запущенного поручения Hermes, "
-        "передать ему сообщение или остановить его. Долгую работу (код, "
-        "репозитории, файлы, серверы, логи, глубокое исследование, длинные тексты, "
-        "планы) он поручает Hermes. Что нужно сделать по фразе пользователя?"
+        "проверить запись, скиллы: создать, поправить, удалить, перечислить, а также "
+        "узнать статус уже запущенного поручения Hermes, передать ему сообщение или "
+        "остановить его. Долгую работу (код, репозитории, файлы, серверы, логи, "
+        "глубокое исследование, длинные тексты, планы) он поручает Hermes. Что нужно "
+        "сделать по фразе пользователя?"
     )
     sorter_route_criteria: dict[str, str] = {
         "work": "поручить Hermes или агенту новую долгую работу (код, репозитории, "
         "PR, зависимости, переводы, проверки на серверах), запустить агента",
-        "quick": "быстрое действие самому или вопрос об уже запущенном поручении",
+        "quick": "быстрое действие самому, в том числе создать, поправить, удалить "
+        "или перечислить скиллы, или вопрос об уже запущенном поручении",
         "talk": "просто ответить словами",
         "steer": "поправка к поручению, которое Hermes уже выполняет: «пусть ещё "
         "и…», «скажи ему, чтобы…», «передай тому, что…»",
@@ -334,12 +336,22 @@ class MemoryConfig(BaseModel):
         return value.expanduser()
 
 
+class SkillsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    url: str = "https://litellm.priney.com/v1"
+    model: str = "glm-5.3-flash"
+    timeout_s: float = Field(default=60, gt=0)
+
+
 class SkillsConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     max_description_chars: int = Field(default=200, gt=0)
     max_body_chars: int = Field(default=4000, gt=0)
     max_listed: int = Field(default=20, gt=0)
+    context_items: int = Field(default=20, gt=0)
+    model: SkillsModel = Field(default_factory=SkillsModel)
 
 
 class CompressionModel(BaseModel):

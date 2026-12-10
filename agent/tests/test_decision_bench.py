@@ -118,6 +118,18 @@ def test_corpus_ids_unique() -> None:
     assert len(ids) == len(set(ids))
 
 
+def test_skill_route_cases() -> None:
+    cases = [case for case in CORPUS["cases"] if case.get("note") == "VOCA-95: скиллы"]
+    assert len(cases) >= 12
+    for case in cases:
+        assert case["route"], case["id"]
+        assert "quick" in case["route"], case["id"]
+        assert "work" not in case["route"], case["id"]
+        assert "call" not in case, case["id"]
+    ids = [case["id"] for case in cases]
+    assert ids == [f"d{number}" for number in range(473, 473 + len(cases))]
+
+
 def test_call_corpus_classes() -> None:
     names = CORPUS["names"]
     cases = [case for case in CORPUS["cases"] if "call" in case]

@@ -76,6 +76,13 @@ def test_example_names_skill_rules() -> None:
     assert "тремя вызовами" in text
 
 
+def test_example_names_skill_write_rules() -> None:
+    text = (EXAMPLE / "agent.md").read_text(encoding="utf-8")
+    assert "skill_write" in text
+    assert "не говори, что скилл готов" in text
+    assert "Системные скиллы не меняй" in text
+
+
 def test_example_retells_substance() -> None:
     text = (EXAMPLE / "agent.md").read_text(encoding="utf-8")
     assert "числа, имена, выводы" in text
