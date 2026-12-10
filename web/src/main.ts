@@ -13,6 +13,8 @@ import {
 import { type EyeState, mountEye, type Ring } from "./eye/index.ts";
 import { type Level, level } from "./level.ts";
 import { mountModels } from "./models";
+import { replaceTasks, setTaskActions, upsertTask } from "./requests";
+import { replaceHistory, upsertSegment } from "./chat";
 import {
   act,
   captureMicrophone,
@@ -32,23 +34,20 @@ import {
   clearSubtitle,
   errorLine,
   render,
-  replaceHistory,
-  replaceTasks,
-  setActive,
+  type ScreenView,
   setCards,
   setConnected,
   setErrorLine,
+  setHint,
   setMicrophoneLabel,
   setMicrophoneLevel,
   setMode,
   setModeAction,
   setPendingCount,
+  setScreen,
   setState,
-  setTaskActions,
   showSubtitle,
   stateLabel,
-  upsertSegment,
-  upsertTask,
 } from "./ui";
 
 const DELAYS = [1000, 2000, 4000, 8000, 15000];
@@ -71,9 +70,10 @@ if (app) {
   const {
     connect: button,
     activate: activateButton,
+    leave: leaveButtons,
     microphone: microphoneButton,
     canvas,
-    service,
+    models,
   } = render(app);
   let link: Link | undefined;
   setTaskActions(async ({ kind, card }) => {
@@ -108,6 +108,7 @@ if (app) {
   let active: string | null | undefined;
   let pending: LocalAudioTrack | undefined;
   let published = false;
+  let activeHere: boolean | undefined;
   let cardsState: CardsState | undefined;
   let endWait: "none" | "window" | "speech" = "none";
   let endTimer: ReturnType<typeof setTimeout> | undefined;
@@ -189,6 +190,23 @@ if (app) {
       micOff: !microphone,
     };
   };
+  const screenView = (state: EyeState): ScreenView => {
+    const kind = !wanted
+      ? "connect"
+      : state === "offline"
+        ? "offline"
+        : state === "inactive" || activeHere === false
+          ? "inactive"
+          : "main";
+    return {
+      kind,
+      title: "",
+      sub: "",
+      short: "",
+      canRetry: false,
+      canOpenChat: false,
+    };
+  };
   const update = () => {
     const state = eyeState();
     if (state !== "offline") {
@@ -208,6 +226,8 @@ if (app) {
       state === "offline" || state === "inactive" ? 0 : marks.pending,
     );
     setState(stateLabel(state));
+    setScreen(screenView(state));
+    setHint(state === "waiting" ? "Позовите агента по имени" : null);
   };
   const stopLevels = () => {
     micLevel?.stop();
@@ -216,7 +236,7 @@ if (app) {
     agentLevel = undefined;
     eye.level(null);
   };
-  mountModels(service, (value) => {
+  mountModels(models, (value) => {
     if (asleep !== value) {
       asleep = value;
       update();
@@ -267,7 +287,7 @@ if (app) {
       pending?.stop();
       pending = undefined;
     }
-    setActive(mine && published);
+    activeHere = mine && published;
     update();
   };
   const applyActive = () => {
@@ -436,7 +456,7 @@ if (app) {
           link = undefined;
           active = undefined;
           published = false;
-          setActive(undefined);
+          activeHere = undefined;
           cardsState = undefined;
           setCards(undefined);
           stopLevels();
@@ -513,7 +533,7 @@ if (app) {
     pending?.stop();
     pending = undefined;
     setMode(undefined);
-    setActive(undefined);
+    activeHere = undefined;
     cardsState = undefined;
     setCards(undefined);
     stopLevels();
@@ -545,28 +565,47 @@ if (app) {
       }
     }
   }
+  const failed = (error: unknown) => {
+    stop();
+    link = undefined;
+    pending?.stop();
+    pending = undefined;
+    update();
+    const message = error instanceof Error ? error.message : String(error);
+    setErrorLine(`ошибка: ${message}`);
+  };
   button.addEventListener("click", async () => {
+    if (wanted) {
+      return;
+    }
     button.disabled = true;
     try {
-      if (!wanted) {
-        wanted = true;
-        setConnected(true);
-        unlockSignals();
-        pending = await captureMicrophone();
-        await open();
-      } else {
-        await leave();
-      }
+      wanted = true;
+      setConnected(true);
+      unlockSignals();
+      pending = await captureMicrophone();
+      await open();
     } catch (error) {
-      stop();
-      link = undefined;
-      pending?.stop();
-      pending = undefined;
-      setState(error instanceof Error ? error.message : String(error));
+      failed(error);
     } finally {
       button.disabled = false;
     }
   });
+  for (const leaveButton of leaveButtons) {
+    leaveButton.addEventListener("click", async () => {
+      if (!wanted) {
+        return;
+      }
+      leaveButton.disabled = true;
+      try {
+        await leave();
+      } catch (error) {
+        failed(error);
+      } finally {
+        leaveButton.disabled = false;
+      }
+    });
+  }
   activateButton.addEventListener("click", async () => {
     const current = link;
     if (current === undefined) {
