@@ -403,3 +403,78 @@ def test_close_cancels_job(tmp_path: Path) -> None:
         assert stand.agent.skill_outcomes == {}
 
     asyncio.run(main())
+
+
+READY = "Скилл «alpha» готов: Альфа: утренняя сводка."
+
+
+def skill_facts(agent: VocaAgent) -> list[tuple[str, str]]:
+    return [
+        (item.type, item.output if item.type == "function_call_output" else "")
+        for item in agent.chat_ctx.items
+        if item.type in ("function_call", "function_call_output")
+        and item.name == "skill_write"
+    ]
+
+
+def test_announced_in_pause_with_device(tmp_path: Path) -> None:
+    async def main() -> None:
+        fake = FakeSummarizer(Summary(ALPHA, 1, 1))
+        stand = Stand(tmp_path, skill_model=fake)
+        session = FakeSession()
+        stand.start(session)
+        await stand.agent.skill_write(ctx("c1"), "create", request="сводка")
+        await until(lambda: stand.agent.skill_job is None)
+        await settle()
+        assert READY not in [text for text, _, _ in session.calls]
+        stand.open()
+        await until(lambda: READY in [text for text, _, _ in session.calls])
+        assert (READY, True, False) in session.calls
+        await until(lambda: stand.agent.skill_outcomes == {})
+        [call, output] = skill_facts(stand.agent)
+        assert call[0] == "function_call"
+        assert output[0] == "function_call_output"
+        assert json.loads(output[1]) == {
+            "event": "written",
+            "op": "create",
+            "name": "alpha",
+            "description": "Альфа: утренняя сводка.",
+        }
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_failure_announced(tmp_path: Path) -> None:
+    async def main() -> None:
+        fake = FakeSummarizer(Summary(skill_text("morning-brief"), 1, 1))
+        stand = Stand(tmp_path, skill_model=fake)
+        session = FakeSession()
+        stand.start(session)
+        stand.open()
+        await stand.agent.skill_write(ctx("c1"), "create", request="сводка")
+        said = "Скилл с таким именем уже есть."
+        await until(lambda: said in [text for text, _, _ in session.calls])
+        await until(lambda: stand.agent.skill_outcomes == {})
+        [_, output] = skill_facts(stand.agent)
+        assert json.loads(output[1])["reason"] == "taken"
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_interrupted_announcement_repeated_once_in_history(tmp_path: Path) -> None:
+    async def main() -> None:
+        fake = FakeSummarizer(Summary(ALPHA, 1, 1))
+        stand = Stand(tmp_path, skill_model=fake)
+        session = FakeSession(interrupts=[False, True])
+        stand.start(session)
+        await stand.agent.skill_write(ctx("c1"), "create", request="сводка")
+        await until(lambda: stand.agent.skill_job is None)
+        stand.open()
+        await until(lambda: [text for text, _, _ in session.calls].count(READY) == 2)
+        await until(lambda: stand.agent.skill_outcomes == {})
+        assert len(skill_facts(stand.agent)) == 2
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())

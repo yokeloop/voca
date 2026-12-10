@@ -944,7 +944,9 @@ class VocaAgent(Agent):
                 taken.append(self.queue.get_nowait())
             tasks: list[Task] = []
             for key in taken:
-                if key.startswith((APPROVAL_KEY, REMIND_KEY, BUTTON_KEY, QUESTION_KEY)):
+                if key.startswith(
+                    (APPROVAL_KEY, REMIND_KEY, BUTTON_KEY, QUESTION_KEY, SKILL_KEY)
+                ):
                     continue
                 task = await self.delegation.repo.get(key)
                 if task is None or task.is_open or task.delivered_at is not None:
@@ -969,8 +971,14 @@ class VocaAgent(Agent):
             }
             now = self.delegation.clock()
             pressed: list[str] = []
+            skilled: list[tuple[str, SkillOutcome]] = []
             notice: list[str] = []
             for key in taken:
+                if key.startswith(SKILL_KEY):
+                    written = self.skill_outcomes.get(key)
+                    if written is not None:
+                        skilled.append((key, written))
+                    continue
                 if key.startswith(QUESTION_KEY):
                     event = questions.get(key.removeprefix(QUESTION_KEY))
                     asked_task = (
@@ -1003,7 +1011,7 @@ class VocaAgent(Agent):
                     continue
                 notice.append(key)
             asked.sort(key=lambda item: (item[1].created_at, item[1].id or 0))
-            if not (tasks or notice or pressed or asked):
+            if not (tasks or notice or pressed or asked or skilled):
                 return True
             if self.mode == "wait":
                 self._set_mode("talk", "event")
@@ -1014,6 +1022,38 @@ class VocaAgent(Agent):
                 except RuntimeError:
                     return False
                 await answered.wait_for_playout()
+            if skilled:
+                for _, written in skilled:
+                    if not written.noted:
+                        await self._fact(
+                            "skill_write",
+                            {"op": written.op, "name": written.name},
+                            written.output,
+                            is_error=not written.ok,
+                        )
+                        written.noted = True
+                try:
+                    said = self._say_code(
+                        session, " ".join(written.text for _, written in skilled)
+                    )
+                except RuntimeError:
+                    return False
+                await said.wait_for_playout()
+                if said.interrupted:
+                    if not await _idle(session):
+                        return False
+                    self.replied = False
+                    self.retry.update(
+                        [
+                            *(key for key, _ in skilled),
+                            *notice,
+                            *keys,
+                            *(key for key, _, _ in asked),
+                        ]
+                    )
+                    return True
+                for key, _ in skilled:
+                    self.skill_outcomes.pop(key)
             if notice:
                 try:
                     said = self._say_code(

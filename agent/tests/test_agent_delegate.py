@@ -34,6 +34,7 @@ from voca.conversation.agent import (
     SPEECH_LIMIT,
     TOOL_RESULT_LIMIT,
     UNHEARD_RETRY_S,
+    SkillOutcome,
     VocaAgent,
     clip,
     events_prompt,
@@ -940,6 +941,45 @@ def test_delivery_once_per_task(tmp_path: Path) -> None:
         last = stand.rows("a")[-1]
         assert last["delivered"] is True
         assert last["interrupted"] is False
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def test_skill_announcement_shares_queue(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        stand = Stand(tmp_path)
+        session = FakeSession()
+        stand.start(session)
+        passes: list[str] = []
+        speak = stand.agent._speak_events
+
+        async def counted(session: AgentSession[Any], first: str) -> bool:
+            passes.append(first)
+            return await speak(session, first)
+
+        monkeypatch.setattr(stand.agent, "_speak_events", counted)
+        ready = "Скилл «alpha» готов: Альфа."
+        stand.agent.skill_outcomes["skill:x"] = SkillOutcome(
+            "create",
+            "alpha",
+            True,
+            ready,
+            {"event": "written", "op": "create", "name": "alpha"},
+        )
+        stand.agent._put("skill:x")
+        stand.agent.enqueue(stand.put(finished("a")))
+        stand.open()
+        await until(lambda: stand.repo.tasks["a"].delivered_at is not None)
+        await settle()
+        assert passes == ["skill:x"]
+        spoken = [event for event in session.events if event[0] in ("say", "reply")]
+        assert spoken[0] == ("say", ready)
+        assert spoken[1][0] == "reply"
+        assert len(session.replies) == 1
+        assert stand.agent.skill_outcomes == {}
         await stand.agent.stop_delegation()
 
     asyncio.run(main())
