@@ -10,7 +10,9 @@
 - 30 шагов LoRA r16 прошли без ошибок: после компиляции около 1.05 с на шаг (медиана шагов 4–30), первый шаг 40 с, среднее по шагам 2–30 — 2.72 с. Loss 4.24 → 0.46.
 - Видеопамяти впритык: пик `nvidia-smi` 11689 из 12282 MiB, `torch.cuda.max_memory_allocated` 9742 MiB при самом длинном тексте 716 токенов. Аллокатор пишет `expandable_segments: memory mapping failed with OOM`. Стенд на время обучения нужно останавливать. Длинные диалоги (близко к `max_seq_length` 2048) не проверены и могут не влезть.
 - Адаптер сохранён конвертером llama.cpp `b12167` (той же версии, что бинарь стенда) в LoRA-GGUF 55 МБ и подключается к llama-server стенда флагом `--lora`. Адаптер реально меняет ответ: при scale 0 ответ другой. Все проверки `llm_template.py`, которые прошли без адаптера, прошли и с ним.
-- Сам этот адаптер для работы не годится: 30 шагов на 16 диалогах переучили модель. `agent_ru` на 8 сценариях вне набора — 8/8 без адаптера и 6/8 с ним (в `t3` вызов напечатан текстом JSON, в `k2` пустой ответ). Это проба «идёт ли обучение», а не дообучение поведения.
+- Сам этот адаптер для работы не годится: 30 шагов на 16 диалогах переучили модель. `agent_ru` на 8 сценариях вне набора — 8/8 без адаптера и 6/8 с ним (в `t3` вызов напечатан текстом JSON, `k2` кончился таймаутом запроса к модели). Это проба «идёт ли обучение», а не дообучение поведения.
+- С адаптером запрос `k2` не дождался ответа: `llm_error` «Request timed out.», сервер отменил задачу (`stop: cancel task` в логе), `llm_errors` 1 против 0 без адаптера. Вероятно, генерация пошла вразнос; такой таймаут под адаптером — тоже ограничение.
+- План загружал модель только с `offload_layers="auto"`; отступление от плана — явный `device_map` с таблицей `per_layer` на CPU (`probe.py --device-map`, по умолчанию; `--device-map null` — вызов плана).
 
 ## 2. Окружение
 
@@ -34,11 +36,13 @@
 
 - `per_layer_params` 2 904 696 064, из них таблица `embed_tokens_per_layer` (262144×10752) в ОЗУ под хуком accelerate (`per_layer_devices` — `cuda:0` и `meta`), проекции `per_layer_*` на карте;
 - `total_params` 6 427 298 816 (упакованные блоки GGUF считаются по своим элементам);
-- `chat_template: true`, шаблон взят из GGUF. Контрольная генерация на «Привет! Как дела?» дала связный русский ответ.
+- `chat_template: true`, шаблон взят из GGUF.
 
 ## 4. Обучение (`probe.py train`, `.local/gguf_train/train/result.json`)
 
 Параметры: LoRA r16, alpha 16, dropout 0, модули `q_proj`, `k_proj`, `v_proj`, `o_proj`, `gate_proj`, `up_proj`, `down_proj` (Unsloth превращает список в регулярное выражение по слоям языковой модели, оно записано в `target_modules`), обучаемых параметров 34 881 536. 30 шагов, lr 2e-4, batch 1, accumulation 1, `adamw_8bit`, `max_seq_length` 2048. Набор — 16 диалогов `bench/gguf_train/data/train.jsonl`, самый длинный 716 токенов, длиннее 2048 — 0.
+
+Схемы инструментов в наборе — из настоящего тела запроса агента (`llm_template.agent_body`), но `VocaAgent` подменён `functools.partial(tools=agent_ru.own_schemas(...))`: сам `agent_body` отдаёт только инструменты поручений, без `get_weather` и других своих. Результаты инструментов — ответы `agent_ru.Mocks` (моки корпуса, моки бенча, `SkillsTool` для `k1`).
 
 | | Значение |
 | --- | --- |
@@ -92,12 +96,12 @@ A — `bench/gguf_train/serve.sh bolt-e4b-base`, B — `bench/gguf_train/serve.s
 | s4 | PASS | `web_search` | PASS | `web_search` |
 | d4 | PASS | `delegate` | PASS | `delegate` |
 | p13 | PASS | `mypi_task_list` | PASS | `mypi_task_list` |
-| k2 | PASS | `skill_read`, `mypi_task_list`, `get_weather` | FAIL | нет, пустой ответ |
+| k2 | PASS | `skill_read`, `mypi_task_list`, `get_weather` | FAIL | нет; таймаут запроса, сервер отменил задачу, ответ пустой |
 | q5 | PASS | `unload_models` | PASS | `unload_models` |
 | k9 | PASS | `mypi_task_show` | PASS | `mypi_task_show` |
-| Итого | 8/8 | | 6/8, `pseudo_calls` 1 | |
+| Итого | 8/8, `llm_errors` 0 | | 6/8, `pseudo_calls` 1, `llm_errors` 1 | |
 
-Все вызовы B — структурные (`by: model`). Падения B — ожидаемое переобучение: в наборе один вызов на диалог и сразу ответ, а `k2` требует цепочки из трёх вызовов.
+Все вызовы B — структурные (`by: model`). `t3` под B — вызов текстом вместо структурного, вероятно переобучение. `k2` под B кончился `llm_error` «Request timed out.» (`retries` 2, в логе сервера `stop: cancel task, id_task = 1912`); почему генерация не уложилась в таймаут, не выяснялось — догадка: адаптер сбил модель в бесконечное размышление.
 
 ## 7. Как повторить
 
@@ -110,13 +114,31 @@ scripts/down.sh llm decision tts            # в клоне с unit'ами ст�
 uv run --project bench/gguf_train --locked python bench/gguf_train/probe.py load
 git clone --depth 1 --branch b12167 https://github.com/ggml-org/llama.cpp .local/gguf_train/llama.cpp
 uv run --project bench/gguf_train --locked python bench/gguf_train/probe.py train
-bench/gguf_train/serve.sh bolt-e4b-base &   # прогон A, потом остановить
-VOCA_LLM_PROFILE=bolt-e4b-base uv run --project agent python bench/llm_template.py all
-VOCA_LLM_PROFILE=bolt-e4b-base uv run --project agent python bench/agent_ru.py --mode model --only w3,t3,s4,d4,p13,k2,q5,k9
-bench/gguf_train/serve.sh bolt-e4b-lora .local/gguf_train/train/lora_gguf/unsloth-lora-q8_0.gguf &   # прогон B
-curl -fsS 127.0.0.1:8081/lora-adapters
-VOCA_LLM_PROFILE=bolt-e4b-lora uv run --project agent python bench/llm_template.py all
-VOCA_LLM_PROFILE=bolt-e4b-lora uv run --project agent python bench/agent_ru.py --mode model --only w3,t3,s4,d4,p13,k2,q5,k9
+ONLY=w3,t3,s4,d4,p13,k2,q5,k9
+wait_health() { for i in $(seq 120); do curl -fsS 127.0.0.1:8081/health >/dev/null 2>&1 && return; sleep 1; done; return 1; }
+stop_server() { kill "$pid"; while kill -0 "$pid" 2>/dev/null; do sleep 1; done; }
+
+# прогон A
+bench/gguf_train/serve.sh bolt-e4b-base > .local/gguf_train/serve-bolt-e4b-base.log 2>&1 & pid=$!
+wait_health
+VOCA_LLM_PROFILE=bolt-e4b-base uv run --project agent python bench/llm_template.py all | tee .local/gguf_train/template-base.txt
+VOCA_LLM_PROFILE=bolt-e4b-base uv run --project agent python bench/agent_ru.py --mode model --only $ONLY | tee .local/gguf_train/agent-base.txt
+stop_server
+
+# прогон B
+adapter="$(jq -r .adapter.path .local/gguf_train/train/result.json)"
+bench/gguf_train/serve.sh bolt-e4b-lora "$adapter" > .local/gguf_train/serve-bolt-e4b-lora.log 2>&1 & pid=$!
+wait_health
+curl -fsS 127.0.0.1:8081/lora-adapters > .local/gguf_train/lora-adapters.json
+head -1 bench/gguf_train/data/train.jsonl | jq -c '{model:"bolt-e4b-lora",temperature:0,max_tokens:64,messages:[{role:"user",content:"Какая погода в Берлине?"}],tools:[.tools[]|select(.function.name=="get_weather")]}' > .local/gguf_train/req.json
+ask() { curl -fsS 127.0.0.1:8081/v1/chat/completions -H 'Content-Type: application/json' -d @.local/gguf_train/req.json | jq -c '.choices[0].message'; }
+scale() { curl -fsS -X POST 127.0.0.1:8081/lora-adapters -H 'Content-Type: application/json' -d "[{\"id\":0,\"scale\":$1}]" >/dev/null; }
+r1=$(ask); scale 0; r0=$(ask); scale 1; r1b=$(ask)
+jq -n --argjson a "$r1" --argjson b "$r0" --argjson c "$r1b" --slurpfile req .local/gguf_train/req.json '{request:$req[0],scale_1:$a,scale_0:$b,scale_1_again:$c,differs_at_scale_0:($a!=$b),deterministic_at_scale_1:($a==$c)}' > .local/gguf_train/lora-toggle.json
+VOCA_LLM_PROFILE=bolt-e4b-lora uv run --project agent python bench/llm_template.py all | tee .local/gguf_train/template-lora.txt
+VOCA_LLM_PROFILE=bolt-e4b-lora uv run --project agent python bench/agent_ru.py --mode model --only $ONLY | tee .local/gguf_train/agent-lora.txt
+stop_server
+
 scripts/up.sh llm decision tts
 ```
 
