@@ -333,7 +333,15 @@ Scripts:
   converter cloned into `.local/gguf_train/llama.cpp` (tag `b12167`);
   `bench/gguf_train/serve.sh <alias> [<lora.gguf>]` runs the stand's
   llama-server with the `bolt-e4b` profile, its own alias and the adapter on
-  8081. The probe needs about 10.7 GB of free video memory: run
+  8081. `make_data.py --full` writes `gguf_train/data/train_full.jsonl`: 5
+  dialogs with the agent's whole system prompt (`instructions.example` and the
+  skills listing) and all its tool schemas; `--chain N` chains N scenarios
+  into each of them (`train_full_xN.jsonl`); `probe.py train --data
+  bench/gguf_train/data/train_full.jsonl --steps 5 --no-save --out full/<rung>`
+  with `--rank`, `--modules attn-mlp|attn`, `--max-seq-length` and
+  `--offload-layers` (`from_pretrained`) or `--peft-offload-layers` (`get_peft_model`,
+  Unsloth's block swap) measures one rung of the full-length ladder without
+  saving the adapter. The probe needs about 10.7 GB of free video memory: run
   `scripts/down.sh llm decision tts` before it and `scripts/up.sh llm decision
   tts` after. Outputs go to `.local/gguf_train/`, the report is
   `report_gguf_training.md`.

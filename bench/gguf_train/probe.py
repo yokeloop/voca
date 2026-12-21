@@ -13,6 +13,7 @@ import inspect
 import itertools
 import json
 import os
+import resource
 import subprocess
 import sys
 import time
@@ -27,7 +28,11 @@ MODEL = Path(
 ).expanduser()
 PER_LAYER_ON_CPU = '{"model.embed_tokens_per_layer": "cpu", "": 0}'
 LLAMA_CPP_TAG = "b12167"
-TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+ATTENTION = ["q_proj", "k_proj", "v_proj", "o_proj"]
+TARGETS = {
+    "attn-mlp": [*ATTENTION, "gate_proj", "up_proj", "down_proj"],
+    "attn": ATTENTION,
+}
 PACKAGES = ("unsloth", "unsloth_zoo", "transformers", "trl", "peft", "gguf")
 
 
@@ -94,7 +99,9 @@ def load_model(args: argparse.Namespace, result: dict[str, Any]) -> tuple[Any, A
         "model_name": str(args.model.parent),
         "gguf_file": args.model.name,
         "gguf_packed": True,
-        "offload_layers": "auto",
+        "offload_layers": int(args.offload_layers)
+        if args.offload_layers.isdigit()
+        else args.offload_layers,
         "max_seq_length": args.max_seq_length,
     }
     device_map = json.loads(args.device_map)
@@ -169,12 +176,17 @@ def run_train(
     model, tokenizer = load_model(args, result)
 
     result["phase"] = "peft"
+    peft_offload = {}
+    if args.peft_offload_layers is not None:
+        peft_offload["offload_layers"] = args.peft_offload_layers
+    result["peft_offload"] = peft_offload
     model = FastLanguageModel.get_peft_model(
         model,
-        r=16,
-        lora_alpha=16,
+        **peft_offload,
+        r=args.rank,
+        lora_alpha=args.rank,
         lora_dropout=0,
-        target_modules=TARGETS,
+        target_modules=TARGETS[args.modules],
         use_gradient_checkpointing="unsloth",
         random_state=3407,
     )
@@ -188,6 +200,7 @@ def run_train(
     rows = texts(tokenizer, args.data)
     lengths = [len(tokenizer(text=text)["input_ids"]) for text in rows]
     result["samples"] = len(rows)
+    result["tokens"] = lengths
     result["max_tokens"] = max(lengths)
     result["over_limit"] = sum(n > args.max_seq_length for n in lengths)
     result["sample_text"] = rows[0]
@@ -215,14 +228,23 @@ def run_train(
             optim="adamw_8bit",
             logging_steps=1,
             seed=3407,
-            output_dir=str(OUT / "train" / "trainer"),
+            output_dir=str(phase_dir / "trainer"),
             report_to="none",
         ),
     )
+    if "input_ids" in trainer.train_dataset.column_names:
+        result["trained_tokens"] = [
+            len(ids) for ids in trainer.train_dataset["input_ids"]
+        ]
     torch.cuda.reset_peak_memory_stats()
     start = time.monotonic()
-    with VramSampler(phase_dir / "nvidia-smi.csv") as sampler:
-        trainer.train()
+    sampler = VramSampler(phase_dir / "nvidia-smi.csv")
+    try:
+        with sampler:
+            trainer.train()
+    finally:
+        result["torch_max_allocated_mib"] = torch.cuda.max_memory_allocated() // 2**20
+        result["smi_peak_mib"] = sampler.peak
     result["train_sec"] = round(time.monotonic() - start, 1)
     steps = [start, *marks]
     durations = [b - a for a, b in itertools.pairwise(steps)]
@@ -233,11 +255,11 @@ def run_train(
     result["step_sec"] = [round(d, 2) for d in durations]
     result["first_step_sec"] = round(durations[0], 2)
     result["sec_per_step"] = round(sum(durations[1:]) / len(durations[1:]), 2)
-    result["torch_max_allocated_mib"] = torch.cuda.max_memory_allocated() // 2**20
-    result["smi_peak_mib"] = sampler.peak
+    if args.no_save:
+        return
 
     result["phase"] = "save_peft"
-    peft_dir = OUT / "train" / "peft"
+    peft_dir = phase_dir / "peft"
     model.save_pretrained(str(peft_dir))
     tokenizer.save_pretrained(str(peft_dir))
 
@@ -257,7 +279,7 @@ def run_train(
     ).stdout.strip()
     result["llama_cpp_commit"] = commit
     result["llama_cpp_pinned"] = commit == tag
-    gguf_dir = OUT / "train" / "lora_gguf"
+    gguf_dir = phase_dir / "lora_gguf"
     model.save_pretrained_gguf(
         str(gguf_dir), tokenizer, save_method="lora", quantization_method="q8_0"
     )
@@ -279,9 +301,15 @@ def main() -> int:
     parser.add_argument(
         "--data", type=Path, default=ROOT / "bench/gguf_train/data/train.jsonl"
     )
+    parser.add_argument("--rank", type=int, default=16)
+    parser.add_argument("--modules", choices=list(TARGETS), default="attn-mlp")
+    parser.add_argument("--no-save", action="store_true")
+    parser.add_argument("--offload-layers", default="auto")
+    parser.add_argument("--peft-offload-layers", type=int)
+    parser.add_argument("--out")
     args = parser.parse_args()
 
-    phase_dir = OUT / args.command
+    phase_dir = OUT / (args.out or args.command)
     phase_dir.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault(
         "UNSLOTH_COMPILE_LOCATION", str(OUT / "unsloth_compiled_cache")
@@ -306,6 +334,7 @@ def main() -> int:
         result["traceback"] = traceback.format_exc()
         print(result["traceback"], file=sys.stderr)
         code = 1
+    result["max_rss_mib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
     (phase_dir / "result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     )

@@ -1,8 +1,9 @@
 """VOCA-99: the public training set of the GGUF probe, one tool call per dialog.
 
-uv run --project agent python bench/gguf_train/make_data.py
+uv run --project agent python bench/gguf_train/make_data.py [--full] [--chain N]
 """
 
+import argparse
 import asyncio
 import functools
 import json
@@ -19,6 +20,8 @@ import llm_template
 from llm_common import SYSTEM_RU
 
 OUT = Path(__file__).resolve().parent / "data" / "train.jsonl"
+OUT_FULL = OUT.with_name("train_full.jsonl")
+FULL = ["w1", "s1", "d1", "p7", "k1"]
 
 SAMPLES: list[dict[str, Any]] = [
     {
@@ -139,17 +142,20 @@ def row(
     sample: dict[str, Any],
     case: dict[str, Any],
     schemas: dict[str, dict[str, Any]],
+    system: str,
+    full: bool,
 ) -> dict[str, Any]:
     name = case["calls"][0]
     if name not in schemas:
         raise SystemExit(f"{sample['id']}: {name} нет в схемах инструментов агента")
     result = agent_ru.Mocks(case)(name, sample["arguments"])
-    tools = [schemas[key] for key in dict.fromkeys([name, "delegate"])]
+    keys = schemas if full else [name, "delegate"]
+    tools = [schemas[key] for key in dict.fromkeys(keys)]
     return {
         "id": sample["id"],
         "tools": tools,
         "messages": [
-            {"role": "system", "content": SYSTEM_RU},
+            {"role": "system", "content": system},
             {"role": "user", "content": case["user"]},
             {
                 "role": "assistant",
@@ -177,16 +183,54 @@ def row(
     }
 
 
+def chain(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    messages = rows[0]["messages"][:1]
+    for number, item in enumerate(rows, 1):
+        for message in item["messages"][1:]:
+            message = dict(message)
+            if "tool_calls" in message:
+                message["tool_calls"] = [
+                    {**call, "id": f"call_{number}"} for call in message["tool_calls"]
+                ]
+            if "tool_call_id" in message:
+                message["tool_call_id"] = f"call_{number}"
+            messages.append(message)
+    return {
+        "id": "+".join(item["id"] for item in rows),
+        "tools": rows[0]["tools"],
+        "messages": messages,
+    }
+
+
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true")
+    parser.add_argument("--chain", type=int, default=1)
+    args = parser.parse_args()
+    full = args.full or args.chain > 1
+    system = agent_ru.loader().load().text if full else SYSTEM_RU
+    samples = [s for s in SAMPLES if s["id"] in FULL] if full else SAMPLES
+    out = OUT_FULL if full else OUT
+    if args.chain > 1:
+        out = OUT_FULL.with_name(f"train_full_x{args.chain}.jsonl")
     schemas = {tool["function"]["name"]: tool for tool in asyncio.run(agent_tools())}
     cases = {case["id"]: case for case in agent_ru.load_corpus()}
-    lines = [
-        json.dumps(row(sample, cases[sample["id"]], schemas), ensure_ascii=False)
-        for sample in SAMPLES
+    starts = [SAMPLES.index(sample) for sample in samples]
+    dialogs = [
+        chain(
+            [
+                row(item, cases[item["id"]], schemas, system, full)
+                for item in (
+                    SAMPLES[(start + step) % len(SAMPLES)] for step in range(args.chain)
+                )
+            ]
+        )
+        for start in starts
     ]
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"written {OUT.name} {len(lines)}")
+    lines = [json.dumps(dialog, ensure_ascii=False) for dialog in dialogs]
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"written {out.name} {len(lines)}")
 
 
 if __name__ == "__main__":
