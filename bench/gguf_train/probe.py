@@ -175,8 +175,13 @@ def run_train(
     model, tokenizer = load_model(args, result)
 
     result["phase"] = "peft"
+    peft_offload = {}
+    if args.peft_offload_layers is not None:
+        peft_offload["offload_layers"] = args.peft_offload_layers
+    result["peft_offload"] = peft_offload
     model = FastLanguageModel.get_peft_model(
         model,
+        **peft_offload,
         r=args.rank,
         lora_alpha=args.rank,
         lora_dropout=0,
@@ -299,6 +304,7 @@ def main() -> int:
     parser.add_argument("--modules", choices=list(TARGETS), default="attn-mlp")
     parser.add_argument("--no-save", action="store_true")
     parser.add_argument("--offload-layers", default="auto")
+    parser.add_argument("--peft-offload-layers", type=int)
     parser.add_argument("--out")
     args = parser.parse_args()
 
