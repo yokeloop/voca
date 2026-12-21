@@ -1,8 +1,9 @@
 """VOCA-99: the public training set of the GGUF probe, one tool call per dialog.
 
-uv run --project agent python bench/gguf_train/make_data.py
+uv run --project agent python bench/gguf_train/make_data.py [--full]
 """
 
+import argparse
 import asyncio
 import functools
 import json
@@ -19,6 +20,8 @@ import llm_template
 from llm_common import SYSTEM_RU
 
 OUT = Path(__file__).resolve().parent / "data" / "train.jsonl"
+OUT_FULL = OUT.with_name("train_full.jsonl")
+FULL = ["w1", "s1", "d1", "p7", "k1"]
 
 SAMPLES: list[dict[str, Any]] = [
     {
@@ -139,17 +142,20 @@ def row(
     sample: dict[str, Any],
     case: dict[str, Any],
     schemas: dict[str, dict[str, Any]],
+    system: str,
+    full: bool,
 ) -> dict[str, Any]:
     name = case["calls"][0]
     if name not in schemas:
         raise SystemExit(f"{sample['id']}: {name} нет в схемах инструментов агента")
     result = agent_ru.Mocks(case)(name, sample["arguments"])
-    tools = [schemas[key] for key in dict.fromkeys([name, "delegate"])]
+    keys = schemas if full else [name, "delegate"]
+    tools = [schemas[key] for key in dict.fromkeys(keys)]
     return {
         "id": sample["id"],
         "tools": tools,
         "messages": [
-            {"role": "system", "content": SYSTEM_RU},
+            {"role": "system", "content": system},
             {"role": "user", "content": case["user"]},
             {
                 "role": "assistant",
@@ -178,15 +184,24 @@ def row(
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--full", action="store_true")
+    args = parser.parse_args()
+    system = agent_ru.loader().load().text if args.full else SYSTEM_RU
+    samples = [s for s in SAMPLES if s["id"] in FULL] if args.full else SAMPLES
+    out = OUT_FULL if args.full else OUT
     schemas = {tool["function"]["name"]: tool for tool in asyncio.run(agent_tools())}
     cases = {case["id"]: case for case in agent_ru.load_corpus()}
     lines = [
-        json.dumps(row(sample, cases[sample["id"]], schemas), ensure_ascii=False)
-        for sample in SAMPLES
+        json.dumps(
+            row(sample, cases[sample["id"]], schemas, system, args.full),
+            ensure_ascii=False,
+        )
+        for sample in samples
     ]
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    print(f"written {OUT.name} {len(lines)}")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print(f"written {out.name} {len(lines)}")
 
 
 if __name__ == "__main__":
