@@ -6,9 +6,11 @@ uv run --project bench/gguf_train --locked python bench/gguf_train/probe.py load
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib
 import importlib.metadata
 import inspect
+import itertools
 import json
 import os
 import subprocess
@@ -24,6 +26,8 @@ MODEL = Path(
     "~/models/unsloth/NVIDIA-Nemotron-3.5-Bolt-E4B-UD-Q4_K_XL.gguf"
 ).expanduser()
 PER_LAYER_ON_CPU = '{"model.embed_tokens_per_layer": "cpu", "": 0}'
+LLAMA_CPP_TAG = "b12167"
+TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
 PACKAGES = ("unsloth", "unsloth_zoo", "transformers", "trl", "peft", "gguf")
 
 
@@ -126,12 +130,155 @@ def run_load(args: argparse.Namespace, phase_dir: Path, result: dict[str, Any]) 
     result["smi_peak_mib"] = sampler.peak
 
 
+def texts(tokenizer: Any, path: Path) -> list[str]:
+    found = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        sample = json.loads(line)
+        messages = sample["messages"]
+        for message in messages:
+            for call in message.get("tool_calls", []):
+                call["function"]["arguments"] = json.loads(
+                    call["function"]["arguments"]
+                )
+        found.append(
+            tokenizer.apply_chat_template(
+                messages, tools=sample["tools"], tokenize=False
+            )
+        )
+    return found
+
+
+def sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as file:
+        for chunk in iter(lambda: file.read(2**20), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def run_train(
+    args: argparse.Namespace, phase_dir: Path, result: dict[str, Any]
+) -> None:
+    import torch
+    from datasets import Dataset
+    from transformers import TrainerCallback
+    from trl import SFTConfig, SFTTrainer
+    from unsloth import FastLanguageModel
+
+    result["phase"] = "load"
+    model, tokenizer = load_model(args, result)
+
+    result["phase"] = "peft"
+    model = FastLanguageModel.get_peft_model(
+        model,
+        r=16,
+        lora_alpha=16,
+        lora_dropout=0,
+        target_modules=TARGETS,
+        use_gradient_checkpointing="unsloth",
+        random_state=3407,
+    )
+    targets = model.peft_config["default"].target_modules
+    result["target_modules"] = targets if isinstance(targets, str) else sorted(targets)
+    result["trainable_params"] = sum(
+        p.numel() for p in model.parameters() if p.requires_grad
+    )
+
+    result["phase"] = "data"
+    rows = texts(tokenizer, args.data)
+    lengths = [len(tokenizer(text=text)["input_ids"]) for text in rows]
+    result["samples"] = len(rows)
+    result["max_tokens"] = max(lengths)
+    result["over_limit"] = sum(n > args.max_seq_length for n in lengths)
+    result["sample_text"] = rows[0]
+    dataset = Dataset.from_list([{"text": text} for text in rows])
+
+    result["phase"] = "train"
+    marks: list[float] = []
+
+    class StepTimes(TrainerCallback):
+        def on_step_end(self, *_: Any, **__: Any) -> None:
+            marks.append(time.monotonic())
+
+    trainer = SFTTrainer(
+        model=model,
+        processing_class=tokenizer,
+        train_dataset=dataset,
+        callbacks=[StepTimes()],
+        args=SFTConfig(
+            dataset_text_field="text",
+            max_length=args.max_seq_length,
+            per_device_train_batch_size=1,
+            gradient_accumulation_steps=1,
+            max_steps=args.steps,
+            learning_rate=2e-4,
+            optim="adamw_8bit",
+            logging_steps=1,
+            seed=3407,
+            output_dir=str(OUT / "train" / "trainer"),
+            report_to="none",
+        ),
+    )
+    torch.cuda.reset_peak_memory_stats()
+    start = time.monotonic()
+    with VramSampler(phase_dir / "nvidia-smi.csv") as sampler:
+        trainer.train()
+    result["train_sec"] = round(time.monotonic() - start, 1)
+    steps = [start, *marks]
+    durations = [b - a for a, b in itertools.pairwise(steps)]
+    result["steps"] = len(marks)
+    result["loss"] = [
+        entry["loss"] for entry in trainer.state.log_history if "loss" in entry
+    ]
+    result["step_sec"] = [round(d, 2) for d in durations]
+    result["first_step_sec"] = round(durations[0], 2)
+    result["sec_per_step"] = round(sum(durations[1:]) / len(durations[1:]), 2)
+    result["torch_max_allocated_mib"] = torch.cuda.max_memory_allocated() // 2**20
+    result["smi_peak_mib"] = sampler.peak
+
+    result["phase"] = "save_peft"
+    peft_dir = OUT / "train" / "peft"
+    model.save_pretrained(str(peft_dir))
+    tokenizer.save_pretrained(str(peft_dir))
+
+    result["phase"] = "save_gguf"
+    llama_cpp = Path(os.environ["UNSLOTH_LLAMA_CPP_PATH"])
+    commit = subprocess.run(
+        ["git", "-C", str(llama_cpp), "rev-parse", "HEAD"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    tag = subprocess.run(
+        ["git", "-C", str(llama_cpp), "rev-parse", f"{LLAMA_CPP_TAG}^{{commit}}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout.strip()
+    result["llama_cpp_commit"] = commit
+    result["llama_cpp_pinned"] = commit == tag
+    gguf_dir = OUT / "train" / "lora_gguf"
+    model.save_pretrained_gguf(
+        str(gguf_dir), tokenizer, save_method="lora", quantization_method="q8_0"
+    )
+    (adapter,) = gguf_dir.glob("*.gguf")
+    result["adapter"] = {
+        "path": str(adapter),
+        "bytes": adapter.stat().st_size,
+        "sha256": sha256(adapter),
+    }
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["load"])
+    parser.add_argument("command", choices=["load", "train"])
     parser.add_argument("--model", type=Path, default=MODEL)
     parser.add_argument("--max-seq-length", type=int, default=2048)
     parser.add_argument("--device-map", default=PER_LAYER_ON_CPU)
+    parser.add_argument("--steps", type=int, default=30)
+    parser.add_argument(
+        "--data", type=Path, default=ROOT / "bench/gguf_train/data/train.jsonl"
+    )
     args = parser.parse_args()
 
     phase_dir = OUT / args.command
@@ -139,6 +286,8 @@ def main() -> int:
     os.environ.setdefault(
         "UNSLOTH_COMPILE_LOCATION", str(OUT / "unsloth_compiled_cache")
     )
+    os.environ.setdefault("UNSLOTH_LLAMA_CPP_PATH", str(OUT / "llama.cpp"))
+    os.environ.setdefault("UNSLOTH_AUTO_INSTALL", "0")
     log = (phase_dir / "stdout.log").open("w")
     sys.stdout = Tee(sys.__stdout__, log)  # type: ignore[assignment]
     sys.stderr = Tee(sys.__stderr__, log)  # type: ignore[assignment]
@@ -147,7 +296,10 @@ def main() -> int:
     code = 0
     try:
         result["versions"] = versions()
-        run_load(args, phase_dir, result)
+        if args.command == "load":
+            run_load(args, phase_dir, result)
+        else:
+            run_train(args, phase_dir, result)
         result["ok"] = True
     except Exception as exc:  # noqa: BLE001
         result["error"] = repr(exc)
