@@ -321,6 +321,30 @@ Scripts:
   setup, `SpeechLanguageClient` (adds `language` to `/audio/speech`; the class
   lives in `voca.app.wiring`, `audio_stand.py` re-exports it), WAV helpers, the
   server health check.
+- `gguf_train/` (VOCA-99) — the probe of LoRA training on the stand's GGUF
+  through Unsloth (`gguf_packed=True`); its own uv project `bench/gguf_train`,
+  not the `agent/` environment: `uv sync --project bench/gguf_train --locked`.
+  `uv run --project agent python bench/gguf_train/make_data.py` writes the
+  public training set `gguf_train/data/train.jsonl` (16 dialogs of
+  `corpus/agent_ru.json`, one tool call each, answers from `Mocks`);
+  `uv run --project bench/gguf_train --locked python bench/gguf_train/probe.py load|train`
+  loads the GGUF (the `per_layer` table on the CPU, `--device-map`) and trains
+  30 LoRA steps, then saves the adapter as a LoRA-GGUF with the llama.cpp
+  converter cloned into `.local/gguf_train/llama.cpp` (tag `b12167`);
+  `bench/gguf_train/serve.sh <alias> [<lora.gguf>]` runs the stand's
+  llama-server with the `bolt-e4b` profile, its own alias and the adapter on
+  8081. `make_data.py --full` writes `gguf_train/data/train_full.jsonl`: 5
+  dialogs with the agent's whole system prompt (`instructions.example` and the
+  skills listing) and all its tool schemas; `--chain N` chains N scenarios
+  into each of them (`train_full_xN.jsonl`); `probe.py train --data
+  bench/gguf_train/data/train_full.jsonl --steps 5 --no-save --out full/<rung>`
+  with `--rank`, `--modules attn-mlp|attn`, `--max-seq-length` and
+  `--offload-layers` (`from_pretrained`) or `--peft-offload-layers` (`get_peft_model`,
+  Unsloth's block swap) measures one rung of the full-length ladder without
+  saving the adapter. The probe needs about 10.7 GB of free video memory: run
+  `scripts/down.sh llm decision tts` before it and `scripts/up.sh llm decision
+  tts` after. Outputs go to `.local/gguf_train/`, the report is
+  `report_gguf_training.md`.
 
 `scripts/up.sh llm` starts the default profile `bolt-e4b`, the agent's
 model (VOCA-36); the G3/G4 baselines of `report_g3_g4.md` were measured on it.
@@ -365,6 +389,7 @@ Reports, one per measurement task:
 - `report_g6.md` (VOCA-16)
 - `report_delegation_tools.md` (VOCA-36)
 - `report_decision.md` (VOCA-36)
+- `report_gguf_training.md` (VOCA-99)
 
 Corpora are plain text or JSON in `bench/corpus/`. Voice recordings stay out of the
 repository, in `.local/bench/`; each report names the recordings it used with
