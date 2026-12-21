@@ -339,7 +339,8 @@ Scripts:
   into each of them (`train_full_xN.jsonl`); `probe.py train --data
   bench/gguf_train/data/train_full.jsonl --steps 5 --no-save --out full/<rung>`
   with `--rank`, `--modules attn-mlp|attn`, `--max-seq-length` and
-  `--offload-layers` measures one rung of the full-length ladder without
+  `--offload-layers` (`from_pretrained`) or `--peft-offload-layers` (`get_peft_model`,
+  Unsloth's block swap) measures one rung of the full-length ladder without
   saving the adapter. The probe needs about 10.7 GB of free video memory: run
   `scripts/down.sh llm decision tts` before it and `scripts/up.sh llm decision
   tts` after. Outputs go to `.local/gguf_train/`, the report is
