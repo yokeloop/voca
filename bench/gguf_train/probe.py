@@ -259,7 +259,7 @@ def run_train(
         return
 
     result["phase"] = "save_peft"
-    peft_dir = OUT / "train" / "peft"
+    peft_dir = phase_dir / "peft"
     model.save_pretrained(str(peft_dir))
     tokenizer.save_pretrained(str(peft_dir))
 
@@ -279,7 +279,7 @@ def run_train(
     ).stdout.strip()
     result["llama_cpp_commit"] = commit
     result["llama_cpp_pinned"] = commit == tag
-    gguf_dir = OUT / "train" / "lora_gguf"
+    gguf_dir = phase_dir / "lora_gguf"
     model.save_pretrained_gguf(
         str(gguf_dir), tokenizer, save_method="lora", quantization_method="q8_0"
     )
