@@ -1,6 +1,6 @@
 """VOCA-99: the public training set of the GGUF probe, one tool call per dialog.
 
-uv run --project agent python bench/gguf_train/make_data.py [--full]
+uv run --project agent python bench/gguf_train/make_data.py [--full] [--chain N]
 """
 
 import argparse
@@ -183,22 +183,51 @@ def row(
     }
 
 
+def chain(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    messages = rows[0]["messages"][:1]
+    for number, item in enumerate(rows, 1):
+        for message in item["messages"][1:]:
+            message = dict(message)
+            if "tool_calls" in message:
+                message["tool_calls"] = [
+                    {**call, "id": f"call_{number}"} for call in message["tool_calls"]
+                ]
+            if "tool_call_id" in message:
+                message["tool_call_id"] = f"call_{number}"
+            messages.append(message)
+    return {
+        "id": "+".join(item["id"] for item in rows),
+        "tools": rows[0]["tools"],
+        "messages": messages,
+    }
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--chain", type=int, default=1)
     args = parser.parse_args()
-    system = agent_ru.loader().load().text if args.full else SYSTEM_RU
-    samples = [s for s in SAMPLES if s["id"] in FULL] if args.full else SAMPLES
-    out = OUT_FULL if args.full else OUT
+    full = args.full or args.chain > 1
+    system = agent_ru.loader().load().text if full else SYSTEM_RU
+    samples = [s for s in SAMPLES if s["id"] in FULL] if full else SAMPLES
+    out = OUT_FULL if full else OUT
+    if args.chain > 1:
+        out = OUT_FULL.with_name(f"train_full_x{args.chain}.jsonl")
     schemas = {tool["function"]["name"]: tool for tool in asyncio.run(agent_tools())}
     cases = {case["id"]: case for case in agent_ru.load_corpus()}
-    lines = [
-        json.dumps(
-            row(sample, cases[sample["id"]], schemas, system, args.full),
-            ensure_ascii=False,
+    starts = [SAMPLES.index(sample) for sample in samples]
+    dialogs = [
+        chain(
+            [
+                row(item, cases[item["id"]], schemas, system, full)
+                for item in (
+                    SAMPLES[(start + step) % len(SAMPLES)] for step in range(args.chain)
+                )
+            ]
         )
-        for sample in samples
+        for start in starts
     ]
+    lines = [json.dumps(dialog, ensure_ascii=False) for dialog in dialogs]
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"written {out.name} {len(lines)}")
