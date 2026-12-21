@@ -13,6 +13,7 @@ import inspect
 import itertools
 import json
 import os
+import resource
 import subprocess
 import sys
 import time
@@ -333,6 +334,7 @@ def main() -> int:
         result["traceback"] = traceback.format_exc()
         print(result["traceback"], file=sys.stderr)
         code = 1
+    result["max_rss_mib"] = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
     (phase_dir / "result.json").write_text(
         json.dumps(result, ensure_ascii=False, indent=2) + "\n"
     )
