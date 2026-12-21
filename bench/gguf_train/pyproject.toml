@@ -1,0 +1,8 @@
+[project]
+name = "voca-gguf-train"
+version = "0"
+requires-python = "==3.13.*"
+dependencies = ["unsloth==2026.12.13", "unsloth_zoo==2026.12.11", "gguf==0.19.0"]
+
+[tool.uv]
+package = false
