@@ -335,7 +335,8 @@ Scripts:
   llama-server with the `bolt-e4b` profile, its own alias and the adapter on
   8081. `make_data.py --full` writes `gguf_train/data/train_full.jsonl`: 5
   dialogs with the agent's whole system prompt (`instructions.example` and the
-  skills listing) and all its tool schemas; `probe.py train --data
+  skills listing) and all its tool schemas; `--chain N` chains N scenarios
+  into each of them (`train_full_xN.jsonl`); `probe.py train --data
   bench/gguf_train/data/train_full.jsonl --steps 5 --no-save --out full/<rung>`
   with `--rank`, `--modules attn-mlp|attn`, `--max-seq-length` and
   `--offload-layers` measures one rung of the full-length ladder without
