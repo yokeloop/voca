@@ -98,7 +98,9 @@ def load_model(args: argparse.Namespace, result: dict[str, Any]) -> tuple[Any, A
         "model_name": str(args.model.parent),
         "gguf_file": args.model.name,
         "gguf_packed": True,
-        "offload_layers": "auto",
+        "offload_layers": int(args.offload_layers)
+        if args.offload_layers.isdigit()
+        else args.offload_layers,
         "max_seq_length": args.max_seq_length,
     }
     device_map = json.loads(args.device_map)
@@ -296,6 +298,7 @@ def main() -> int:
     parser.add_argument("--rank", type=int, default=16)
     parser.add_argument("--modules", choices=list(TARGETS), default="attn-mlp")
     parser.add_argument("--no-save", action="store_true")
+    parser.add_argument("--offload-layers", default="auto")
     parser.add_argument("--out")
     args = parser.parse_args()
 
