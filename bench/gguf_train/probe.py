@@ -27,7 +27,11 @@ MODEL = Path(
 ).expanduser()
 PER_LAYER_ON_CPU = '{"model.embed_tokens_per_layer": "cpu", "": 0}'
 LLAMA_CPP_TAG = "b12167"
-TARGETS = ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+ATTENTION = ["q_proj", "k_proj", "v_proj", "o_proj"]
+TARGETS = {
+    "attn-mlp": [*ATTENTION, "gate_proj", "up_proj", "down_proj"],
+    "attn": ATTENTION,
+}
 PACKAGES = ("unsloth", "unsloth_zoo", "transformers", "trl", "peft", "gguf")
 
 
@@ -171,10 +175,10 @@ def run_train(
     result["phase"] = "peft"
     model = FastLanguageModel.get_peft_model(
         model,
-        r=16,
-        lora_alpha=16,
+        r=args.rank,
+        lora_alpha=args.rank,
         lora_dropout=0,
-        target_modules=TARGETS,
+        target_modules=TARGETS[args.modules],
         use_gradient_checkpointing="unsloth",
         random_state=3407,
     )
@@ -188,6 +192,7 @@ def run_train(
     rows = texts(tokenizer, args.data)
     lengths = [len(tokenizer(text=text)["input_ids"]) for text in rows]
     result["samples"] = len(rows)
+    result["tokens"] = lengths
     result["max_tokens"] = max(lengths)
     result["over_limit"] = sum(n > args.max_seq_length for n in lengths)
     result["sample_text"] = rows[0]
@@ -215,14 +220,23 @@ def run_train(
             optim="adamw_8bit",
             logging_steps=1,
             seed=3407,
-            output_dir=str(OUT / "train" / "trainer"),
+            output_dir=str(phase_dir / "trainer"),
             report_to="none",
         ),
     )
+    if "input_ids" in trainer.train_dataset.column_names:
+        result["trained_tokens"] = [
+            len(ids) for ids in trainer.train_dataset["input_ids"]
+        ]
     torch.cuda.reset_peak_memory_stats()
     start = time.monotonic()
-    with VramSampler(phase_dir / "nvidia-smi.csv") as sampler:
-        trainer.train()
+    sampler = VramSampler(phase_dir / "nvidia-smi.csv")
+    try:
+        with sampler:
+            trainer.train()
+    finally:
+        result["torch_max_allocated_mib"] = torch.cuda.max_memory_allocated() // 2**20
+        result["smi_peak_mib"] = sampler.peak
     result["train_sec"] = round(time.monotonic() - start, 1)
     steps = [start, *marks]
     durations = [b - a for a, b in itertools.pairwise(steps)]
@@ -233,8 +247,8 @@ def run_train(
     result["step_sec"] = [round(d, 2) for d in durations]
     result["first_step_sec"] = round(durations[0], 2)
     result["sec_per_step"] = round(sum(durations[1:]) / len(durations[1:]), 2)
-    result["torch_max_allocated_mib"] = torch.cuda.max_memory_allocated() // 2**20
-    result["smi_peak_mib"] = sampler.peak
+    if args.no_save:
+        return
 
     result["phase"] = "save_peft"
     peft_dir = OUT / "train" / "peft"
@@ -279,9 +293,13 @@ def main() -> int:
     parser.add_argument(
         "--data", type=Path, default=ROOT / "bench/gguf_train/data/train.jsonl"
     )
+    parser.add_argument("--rank", type=int, default=16)
+    parser.add_argument("--modules", choices=list(TARGETS), default="attn-mlp")
+    parser.add_argument("--no-save", action="store_true")
+    parser.add_argument("--out")
     args = parser.parse_args()
 
-    phase_dir = OUT / args.command
+    phase_dir = OUT / (args.out or args.command)
     phase_dir.mkdir(parents=True, exist_ok=True)
     os.environ.setdefault(
         "UNSLOTH_COMPILE_LOCATION", str(OUT / "unsloth_compiled_cache")
