@@ -1,0 +1,39 @@
+# Hermes API server of profile voca for hermes-voca.priney.com (tailnet-only; Cloudflare DNS-only A hermes-voca.priney.com -> 100.108.52.92).
+# Added out-of-band (not managed by Dokploy). TLS via the existing letsencrypt DNS-01 (Cloudflare) resolver.
+# Backend: Hermes profile "voca" gateway (user unit hermes-gateway-voca), API server bound to the docker_gwbridge gateway (172.20.0.1:8643),
+# reached from the Traefik container like hermes.yml; not bound on tailscale0 or the LAN. API_SERVER_KEY of profile voca required.
+# A2A bridge (VOCA-100): /a2a and /.well-known/agent-card.json go to the user unit voca-hermes-a2a (172.20.0.1:8644),
+# which serves A2A v1.0 over the Runs API of profile voca; the rest (/health, /v1/*) still goes to Hermes.
+# Installed by scripts/hermes-a2a.sh of yokeloop/voca from hermes-a2a/deploy/hermes-voca.yml.
+# Documented in yokeloop/voca README (Воспроизведение с нуля, 1.3) and mypi home projects/yokeloop/voca/deployment.md.
+http:
+  routers:
+    hermes-voca-api:
+      rule: "Host(`hermes-voca.priney.com`)"
+      entryPoints: [websecure]
+      service: hermes-voca-api
+      tls:
+        certResolver: letsencrypt
+    hermes-voca-api-redirect:
+      rule: "Host(`hermes-voca.priney.com`)"
+      entryPoints: [web]
+      middlewares: [redirect-to-https]
+      service: hermes-voca-api
+    hermes-voca-a2a:
+      rule: "Host(`hermes-voca.priney.com`) && (PathPrefix(`/a2a`) || Path(`/.well-known/agent-card.json`))"
+      entryPoints: [websecure]
+      priority: 1000
+      service: hermes-voca-a2a
+      tls:
+        certResolver: letsencrypt
+  services:
+    hermes-voca-api:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://172.20.0.1:8643"
+    hermes-voca-a2a:
+      loadBalancer:
+        passHostHeader: true
+        servers:
+          - url: "http://172.20.0.1:8644"
