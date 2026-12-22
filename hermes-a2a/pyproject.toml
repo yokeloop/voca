@@ -1,0 +1,38 @@
+[build-system]
+requires = ["hatchling>=1.33,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hermes-a2a"
+version = "0.1.0"
+description = "A2A v1.0 bridge to the Runs API of the Hermes profile voca"
+requires-python = ">=3.13,<3.14"
+dependencies = [
+  "aiohttp>=3.14.4,<4",
+  "httpx>=0.28.1,<1",
+]
+
+[project.scripts]
+hermes-a2a = "hermes_a2a.__main__:main"
+
+[dependency-groups]
+dev = [
+  "mypy>=2.4,<3",
+  "pytest>=9.2,<10",
+  "ruff>=0.17,<1",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/hermes_a2a"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff]
+target-version = "py313"
+
+[tool.mypy]
+python_version = "3.13"
+strict = true
+files = ["src/hermes_a2a"]
