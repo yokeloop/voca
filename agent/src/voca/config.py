@@ -412,6 +412,7 @@ class DelegationConfig(BaseModel):
     approval_timeout_s: float = Field(default=300.0, gt=0)
     approval_reminder_s: float = Field(default=60.0, ge=0)
     answer_timeout_s: float = Field(default=300.0, gt=0)
+    agents: list[DelegationAgent] = []
 
     @field_validator("path")
     @classmethod
@@ -422,6 +423,15 @@ class DelegationConfig(BaseModel):
     def reminder_before_timeout(self) -> Self:
         if self.approval_reminder_s >= self.approval_timeout_s:
             raise ValueError("delegation: approval_reminder_s < approval_timeout_s")
+        return self
+
+    @model_validator(mode="after")
+    def unique_agents(self) -> Self:
+        names: set[str] = set()
+        for agent in self.agents:
+            if agent.name in names:
+                raise ValueError(f"delegation.agents: имя повторяется: {agent.name}")
+            names.add(agent.name)
         return self
 
 
@@ -586,6 +596,21 @@ class Settings(BaseSettings):
             env_settings,
             ConfigFile(settings_cls, toml_file=config_path()),
         )
+
+    def delegation_agents(self) -> list[DelegationAgent]:
+        if self.delegation.agents:
+            return self.delegation.agents
+        url = self.hermes_url.strip().rstrip("/")
+        if not url:
+            return []
+        return [
+            DelegationAgent(
+                name="hermes",
+                card_url=f"{url}/.well-known/agent-card.json",
+                token_env="VOCA_HERMES_KEY",
+                url=f"{url}/a2a",
+            )
+        ]
 
     def trim_at_tokens(self) -> int:
         return int(self.compression.hard_limit * self.model.context_tokens)
