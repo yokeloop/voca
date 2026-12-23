@@ -10,7 +10,7 @@ from hermes_a2a.server import create_app
 
 async def serve(args: argparse.Namespace) -> None:
     app = create_app(args.upstream, args.public_url, args.session_key)
-    runner = web.AppRunner(app, access_log=None)
+    runner = web.AppRunner(app, access_log=None, handler_cancellation=True)
     await runner.setup()
     site = web.TCPSite(runner, args.host, args.port)
     await site.start()

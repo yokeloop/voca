@@ -2,7 +2,8 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Awaitable
+from collections.abc import AsyncGenerator, Awaitable
+from contextlib import aclosing, suppress
 from typing import Any
 
 import httpx
@@ -26,6 +27,8 @@ from hermes_a2a.runs import Runs, Unreachable, Upstream
 log = logging.getLogger("hermes_a2a")
 
 POLL_S = 1.0
+KEEPALIVE_S = 10.0
+KEEPALIVE = b": keepalive\n\n"
 BLOCK_S = 60.0
 STEERABLE = frozenset({"started", "running", "queued"})
 ASKING = frozenset({"started", "running", "stopping"})
@@ -297,22 +300,23 @@ class Session:
 
     async def updates(
         self, task: dict[str, Any], last_seq: int | None
-    ) -> AsyncIterator[dict[str, Any]]:
+    ) -> AsyncGenerator[dict[str, Any]]:
         task_id = task["id"]
         context_id = task["contextId"]
         events = self.runs.events(self.token, task_id, last_seq)
-        async for event in call_stream(events):
-            step = step_of(event)
-            if step is None:
-                continue
-            yield {
-                "statusUpdate": {
-                    "taskId": task_id,
-                    "contextId": context_id,
-                    "status": {"state": "TASK_STATE_WORKING", "timestamp": now()},
-                    "metadata": {EXT: step},
+        async with aclosing(call_stream(events)) as steps:
+            async for event in steps:
+                step = step_of(event)
+                if step is None:
+                    continue
+                yield {
+                    "statusUpdate": {
+                        "taskId": task_id,
+                        "contextId": context_id,
+                        "status": {"state": "TASK_STATE_WORKING", "timestamp": now()},
+                        "metadata": {EXT: step},
+                    }
                 }
-            }
         last = await self.get(task_id)
         yield {
             "statusUpdate": {
@@ -324,11 +328,12 @@ class Session:
 
 
 async def call_stream(
-    events: AsyncIterator[dict[str, Any]],
-) -> AsyncIterator[dict[str, Any]]:
+    events: AsyncGenerator[dict[str, Any]],
+) -> AsyncGenerator[dict[str, Any]]:
     try:
-        async for event in events:
-            yield event
+        async with aclosing(events):
+            async for event in events:
+                yield event
     except (Upstream, Unreachable) as error:
         raise fault(error, "events") from error
 
@@ -343,6 +348,14 @@ def last_seq_of(params: dict[str, Any]) -> int | None:
     return None
 
 
+def failure_of(error: Exception) -> Fault:
+    if isinstance(error, Fault):
+        return error
+    if isinstance(error, BadRun):
+        return Fault(-32006, str(error))
+    return Fault(-32600, "unauthorized")
+
+
 async def stream(
     request: web.Request,
     session: Session,
@@ -354,23 +367,43 @@ async def stream(
         headers={"Content-Type": "text/event-stream", "Cache-Control": "no-cache"}
     )
     await response.prepare(request)
-    await response.write(frame({"jsonrpc": "2.0", "id": rid, "result": {"task": task}}))
+    updates = session.updates(task, last_seq)
+    pending: asyncio.Future[dict[str, Any]] | None = None
+    failure: Fault | None = None
     try:
-        async for update in session.updates(task, last_seq):
+        await response.write(
+            frame({"jsonrpc": "2.0", "id": rid, "result": {"task": task}})
+        )
+        while True:
+            if pending is None:
+                pending = asyncio.ensure_future(anext(updates))
+            done, _ = await asyncio.wait({pending}, timeout=KEEPALIVE_S)
+            if not done:
+                await response.write(KEEPALIVE)
+                continue
+            finished, pending = pending, None
+            try:
+                update = finished.result()
+            except StopAsyncIteration:
+                break
             await response.write(frame({"jsonrpc": "2.0", "id": rid, "result": update}))
-    except Unauthorized:
-        error = Fault(-32600, "unauthorized")
-        await response.write(
-            frame({"jsonrpc": "2.0", "id": rid, "error": error.error()})
-        )
-    except Fault as error:
-        await response.write(
-            frame({"jsonrpc": "2.0", "id": rid, "error": error.error()})
-        )
-    except BadRun as error:
-        bad = Fault(-32006, str(error))
-        await response.write(frame({"jsonrpc": "2.0", "id": rid, "error": bad.error()}))
-    await response.write_eof()
+    except ConnectionResetError:
+        log.info("%s stream closed by the client", task["id"])
+        return response
+    except (Unauthorized, Fault, BadRun) as error:
+        failure = failure_of(error)
+    finally:
+        if pending is not None:
+            pending.cancel()
+            with suppress(asyncio.CancelledError, Exception):
+                await pending
+        await updates.aclose()
+    with suppress(ConnectionResetError):
+        if failure is not None:
+            await response.write(
+                frame({"jsonrpc": "2.0", "id": rid, "error": failure.error()})
+            )
+        await response.write_eof()
     return response
 
 

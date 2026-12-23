@@ -14,6 +14,7 @@ OK_EVENTS = [
 RUNS = web.AppKey("runs", dict[str, dict[str, Any]])
 KEYS = web.AppKey("keys", dict[str, str])
 LOG = web.AppKey("log", list[dict[str, Any]])
+OPEN = web.AppKey("open", list[str])
 
 
 def clarify_control(question: str) -> dict[str, Any]:
@@ -86,6 +87,7 @@ def make_app(key: str = "k") -> web.Application:
     app[RUNS] = {}
     app[KEYS] = {}
     app[LOG] = []
+    app[OPEN] = []
 
     @web.middleware
     async def auth(request: web.Request, handler: Any) -> web.StreamResponse:
@@ -202,18 +204,23 @@ def make_app(key: str = "k") -> web.Application:
         last_seq = int(request.query.get("last_seq", "0"))
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream"})
         await response.prepare(request)
-        while True:
-            for event in run["events"]:
-                if event["seq"] > last_seq:
-                    last_seq = event["seq"]
-                    await response.write(f"data: {json.dumps(event)}\n\n".encode())
-            if run["scenario"] == "ok":
-                run["streamed"] = True
-                if run["status"] == "running":
-                    finish(run, f"done: {run['rest']}")
-            if run["status"] in TERMINAL:
-                break
-            await asyncio.sleep(0.02)
+        app[OPEN].append(run["run_id"])
+        try:
+            while True:
+                for event in run["events"]:
+                    if event["seq"] > last_seq:
+                        last_seq = event["seq"]
+                        await response.write(f"data: {json.dumps(event)}\n\n".encode())
+                if run["scenario"] == "ok":
+                    run["streamed"] = True
+                    if run["status"] == "running":
+                        finish(run, f"done: {run['rest']}")
+                if run["status"] in TERMINAL:
+                    break
+                await response.write(b": keepalive\n\n")
+                await asyncio.sleep(0.02)
+        finally:
+            app[OPEN].remove(run["run_id"])
         await response.write_eof()
         return response
 
@@ -233,7 +240,7 @@ def make_app(key: str = "k") -> web.Application:
 
 
 async def serve(port: int, key: str) -> None:
-    runner = web.AppRunner(make_app(key), access_log=None)
+    runner = web.AppRunner(make_app(key), access_log=None, handler_cancellation=True)
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", port)
     await site.start()

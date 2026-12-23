@@ -9,8 +9,10 @@ from types import ModuleType
 from typing import Any
 
 import httpx
+import pytest
 from aiohttp.test_utils import TestServer
 
+from hermes_a2a import server
 from hermes_a2a.mapping import EXT
 from hermes_a2a.server import create_app
 
@@ -32,6 +34,7 @@ fake_runs = load()
 class Bridge:
     client: httpx.AsyncClient
     log: list[dict[str, Any]]
+    upstream: Any
 
     async def rpc(
         self,
@@ -92,6 +95,9 @@ class Bridge:
     def sent(self, path: str) -> list[dict[str, Any]]:
         return [entry for entry in self.log if entry["path"] == path]
 
+    def opened(self) -> list[str]:
+        return self.upstream[fake_runs.OPEN]
+
 
 def bridged(scenario: Callable[[Bridge], Awaitable[None]]) -> None:
     async def run() -> None:
@@ -105,7 +111,7 @@ def bridged(scenario: Callable[[Bridge], Awaitable[None]]) -> None:
             async with httpx.AsyncClient(
                 base_url=str(bridge.make_url("")), timeout=10.0
             ) as client:
-                await scenario(Bridge(client, fake_app[fake_runs.LOG]))
+                await scenario(Bridge(client, fake_app[fake_runs.LOG], fake_app))
         finally:
             await bridge.close()
             await fake.close()
@@ -457,5 +463,73 @@ def test_blocking_send() -> None:
             {"message": {"messageId": "m1", "parts": [{"text": "approve:rm -r x"}]}},
         )
         assert state(body["result"]["task"]) == "TASK_STATE_INPUT_REQUIRED"
+
+    bridged(scenario)
+
+
+def test_subscribe_keepalive(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "KEEPALIVE_S", 0.05)
+
+    async def scenario(bridge: Bridge) -> None:
+        task = await bridge.send("wait:")
+        lines: list[str] = []
+
+        async def read() -> None:
+            async with bridge.client.stream(
+                "POST",
+                "/a2a",
+                json={
+                    "jsonrpc": "2.0",
+                    "id": 7,
+                    "method": "SubscribeToTask",
+                    "params": {"id": task["id"]},
+                },
+                headers={"Authorization": "Bearer k"},
+                timeout=httpx.Timeout(5.0, read=0.3),
+            ) as response:
+                async for line in response.aiter_lines():
+                    lines.append(line)
+
+        reader = asyncio.create_task(read())
+        await asyncio.sleep(1.0)
+        assert not reader.done()
+        await bridge.call("CancelTask", {"id": task["id"]})
+        await asyncio.wait_for(reader, 5)
+        assert ": keepalive" in lines
+        last = frames("\n".join(lines))[-1]
+        assert (
+            last["result"]["statusUpdate"]["status"]["state"] == "TASK_STATE_CANCELED"
+        )
+
+    bridged(scenario)
+
+
+def test_disconnect_closes_upstream(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(server, "KEEPALIVE_S", 0.05)
+
+    async def scenario(bridge: Bridge) -> None:
+        task = await bridge.send("wait:")
+        async with bridge.client.stream(
+            "POST",
+            "/a2a",
+            json={
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "SubscribeToTask",
+                "params": {"id": task["id"]},
+            },
+            headers={"Authorization": "Bearer k"},
+        ) as response:
+            assert response.status_code == 200
+            for _ in range(100):
+                if bridge.opened():
+                    break
+                await asyncio.sleep(0.02)
+            assert bridge.opened() == [task["id"]]
+        for _ in range(100):
+            if not bridge.opened():
+                break
+            await asyncio.sleep(0.02)
+        assert bridge.opened() == []
 
     bridged(scenario)

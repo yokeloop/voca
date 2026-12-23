@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from typing import Any
 
 import httpx
@@ -119,7 +119,7 @@ class Runs:
 
     async def events(
         self, token: str, run_id: str, last_seq: int | None
-    ) -> AsyncIterator[dict[str, Any]]:
+    ) -> AsyncGenerator[dict[str, Any]]:
         params = {} if last_seq is None else {"last_seq": last_seq}
         try:
             async with self.client.stream(
