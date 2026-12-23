@@ -10,6 +10,7 @@ from collections.abc import (
     Awaitable,
     Callable,
     Coroutine,
+    Sequence,
 )
 from dataclasses import dataclass, replace
 from datetime import date, datetime
@@ -582,6 +583,7 @@ class VocaAgent(Agent):
         skills: SkillsTool | None = None,
         skill_model: Summarizer | None = None,
         skill_context_items: int = 20,
+        agents: Sequence[tuple[str, str]] = (),
     ) -> None:
         assert sorter is None or sorter_prompt is not None
         memory = read_memory(memory_path) if memory_path is not None else None
@@ -591,6 +593,36 @@ class VocaAgent(Agent):
             else compose(instructions.text, memory.text)
         )
         super().__init__(instructions=text, chat_ctx=chat_ctx, tools=[*(tools or [])])
+        self.agents = tuple(agents)
+        if len(self.agents) > 1:
+            agent_names = [name for name, _ in self.agents]
+
+            async def delegate_many(
+                context: RunContext[Any], task: str, agent: str = ""
+            ) -> llm.ToolResult:
+                if agent and agent not in agent_names:
+                    raise ToolError(
+                        f"Нет агента {agent}; есть: {', '.join(agent_names)}"
+                    )
+                return await self._delegate(context, task, agent or None)
+
+            many = function_tool(
+                delegate_many,
+                name="delegate",
+                description=(
+                    "Поручить работу одному из агентов: код, репозитории, файлы, "
+                    "серверы, логи, исследования, длинные тексты и всё, что требует "
+                    "времени. task — полная формулировка поручения по-русски. "
+                    f"agent — имя агента из списка, без него — {agent_names[0]}. Агенты: "
+                    + "; ".join(
+                        f"{name} — {description}" for name, description in self.agents
+                    )
+                ),
+            )
+            self._tools = [
+                many if tool.id == "delegate" else tool for tool in self._tools
+            ]
+            self._chat_ctx = self._chat_ctx.copy(tools=self._tools)
         self.loader = loader
         self.current = instructions
         self.skipped = instructions.skipped
@@ -2704,11 +2736,17 @@ class VocaAgent(Agent):
         if text is not None:
             self._say_code(self.session, text)
 
-    async def _send(self, key: str, text: str, input: str | None = None) -> Task:
+    async def _send(
+        self,
+        key: str,
+        text: str,
+        input: str | None = None,
+        agent: str | None = None,
+    ) -> Task:
         assert self.delegation is not None
         self.in_tool.add(key)
         try:
-            found = await self.delegation.delegate(key, text, input)
+            found = await self.delegation.delegate(key, text, input, agent)
         except Unavailable:
             await self.delegation.mark_delivered(key)
             raise
@@ -2724,6 +2762,11 @@ class VocaAgent(Agent):
     @function_tool
     async def delegate(self, context: RunContext[Any], task: str) -> llm.ToolResult:
         """Поручить работу основному агенту Hermes: код, репозитории, файлы, серверы, логи, исследования, длинные тексты и всё, что требует времени. task — полная формулировка поручения по-русски."""
+        return await self._delegate(context, task, None)
+
+    async def _delegate(
+        self, context: RunContext[Any], task: str, agent: str | None
+    ) -> llm.ToolResult:
         if self.delegation is None:
             raise ToolError(DELEGATE_UNAVAILABLE)
         key = context.function_call.call_id
@@ -2733,7 +2776,7 @@ class VocaAgent(Agent):
                 json.dumps(output, ensure_ascii=False), reply_required=False
             )
         try:
-            await self._send(key, task)
+            await self._send(key, task, None, agent)
         except Unavailable:
             raise ToolError(DELEGATE_UNAVAILABLE) from None
         spoken = False

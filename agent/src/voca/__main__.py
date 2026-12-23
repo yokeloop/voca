@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import os
 import sys
 import uuid
 from collections.abc import Callable
@@ -53,6 +54,11 @@ def task_printer() -> Callable[["Task"], None]:
                 f"\n  command: {task.approval.get('command')}"
                 f"\n  choices: {', '.join(map(str, task.approval.get('choices') or []))}"
             )
+        if task.status == "waiting_answer" and task.question is not None:
+            line += (
+                f"\n  question: {task.question.get('question')}"
+                f"\n  choices: {', '.join(map(str, task.question.get('choices') or []))}"
+            )
         if shown.get(task.tool_call_id) != line:
             shown[task.tool_call_id] = line
             print(line, flush=True)
@@ -72,27 +78,36 @@ def print_outcome(task: "Task") -> int:
 
 
 async def bench_delegate(settings: Settings, args: argparse.Namespace) -> int:
-    from voca.delegation.hermes import HermesBackend
+    from voca.delegation.a2a import connect
     from voca.delegation.ports import (
         ApprovalNotActive,
         DelegationError,
+        NotSteerable,
         TaskNotFound,
+        TaskNotOpen,
         Unavailable,
     )
     from voca.delegation.service import DelegationService
     from voca.delegation.sqlite import SqliteTaskRepository, TaskStoreError
 
-    assert settings.hermes_key is not None
+    backends = await connect(settings.delegation_agents(), os.environ)
+    if not backends:
+        print(
+            "voca bench: нет агента делегирования (карточка или ключ)", file=sys.stderr
+        )
+        return 2
     try:
         repo = SqliteTaskRepository.open(settings.delegation.path)
     except TaskStoreError as error:
+        for backend in backends:
+            await backend.aclose()
         print(f"voca bench: {error}", file=sys.stderr)
         return 2
-    backend = HermesBackend(settings.hermes_url, settings.hermes_key.get_secret_value())
     print_task = task_printer()
     service = DelegationService(
         repo,
-        backend,
+        backends[0],
+        agents={backend.name: backend for backend in backends},
         run_timeout=args.timeout or settings.delegation.run_timeout,
         answer_timeout=settings.delegation.answer_timeout_s,
         on_change=print_task,
@@ -112,6 +127,46 @@ async def bench_delegate(settings: Settings, args: argparse.Namespace) -> int:
                 return 1
             print(f"approval: {args.approve} отправлено")
             return 0
+        if args.answer is not None:
+            found = await repo.get(args.key)
+            if found is None:
+                print(f"voca bench: нет задачи {args.key}", file=sys.stderr)
+                return 2
+            if found.status != "waiting_answer":
+                print("voca bench: вопроса нет", file=sys.stderr)
+                return 1
+            try:
+                await service.steer(args.key, args.answer)
+            except DelegationError as error:
+                print(f"voca bench: {error}", file=sys.stderr)
+                return 1
+            print("answer: отправлено")
+            return 0
+        if args.steer is not None:
+            try:
+                await service.steer_running(args.key, args.steer)
+            except TaskNotFound:
+                print(f"voca bench: нет задачи {args.key}", file=sys.stderr)
+                return 2
+            except NotSteerable:
+                print("voca bench: задача не выполняется", file=sys.stderr)
+                return 1
+            except DelegationError as error:
+                print(f"voca bench: {error}", file=sys.stderr)
+                return 1
+            print("steer: отправлено")
+            return 0
+        if args.cancel:
+            try:
+                task = await service.cancel(args.key)
+            except TaskNotFound:
+                print(f"voca bench: нет задачи {args.key}", file=sys.stderr)
+                return 2
+            except TaskNotOpen:
+                print("voca bench: задача уже закрыта", file=sys.stderr)
+                return 1
+            print_task(task)
+            return print_outcome(task)
         if args.recover:
             code = 0
             for task in await service.recover():
@@ -124,7 +179,7 @@ async def bench_delegate(settings: Settings, args: argparse.Namespace) -> int:
         key = args.key or f"cli-{uuid.uuid4().hex}"
         print(f"key: {key}", flush=True)
         try:
-            task = await service.delegate(key, args.text)
+            task = await service.delegate(key, args.text, agent=args.agent)
         except Unavailable as error:
             print(f"voca bench: делегирование недоступно ({error})", file=sys.stderr)
             return 1
@@ -135,7 +190,8 @@ async def bench_delegate(settings: Settings, args: argparse.Namespace) -> int:
             await service.mark_delivered(key)
         return print_outcome(task)
     finally:
-        await backend.aclose()
+        for backend in backends:
+            await backend.aclose()
         repo.close()
 
 
@@ -212,6 +268,10 @@ def main() -> None:
     delegate.add_argument("--recover", action="store_true")
     delegate.add_argument("--timeout", type=float)
     delegate.add_argument("--approve", choices=["once", "deny"])
+    delegate.add_argument("--answer")
+    delegate.add_argument("--steer")
+    delegate.add_argument("--cancel", action="store_true")
+    delegate.add_argument("--agent")
     models = commands.add_parser(
         "models", help="show, unload and load the agent's models"
     )
@@ -255,19 +315,31 @@ def main() -> None:
                 file=sys.stderr,
             )
             sys.exit(2)
-        approving = bool(args.approve and args.key) and not (args.text or args.recover)
-        recovering = args.recover and not (args.text or args.key or args.approve)
-        sending = bool(args.text) and not (args.recover or args.approve)
-        if not (approving or recovering or sending):
+        modes = [
+            bool(args.text),
+            args.recover,
+            bool(args.approve),
+            args.answer is not None,
+            args.steer is not None,
+            args.cancel,
+        ]
+        keyed = any(modes[2:])
+        if (
+            sum(modes) != 1
+            or (keyed and not args.key)
+            or (args.recover and args.key)
+            or (args.agent and not args.text)
+        ):
             print(
-                "voca bench delegate: нужен текст, --recover или --approve с --key",
+                "voca bench delegate: нужен текст, --recover или --approve, --answer, "
+                "--steer, --cancel с --key",
                 file=sys.stderr,
             )
             sys.exit(2)
-        if not settings.hermes_url or settings.hermes_key is None:
+        if not settings.delegation_agents():
             print(
                 "voca bench: VOCA_HERMES_URL и VOCA_HERMES_KEY не заданы "
-                "(set -a; . ./.env; set +a)",
+                "или нет [[delegation.agents]] (set -a; . ./.env; set +a)",
                 file=sys.stderr,
             )
             sys.exit(2)

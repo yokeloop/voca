@@ -27,12 +27,13 @@ Hermes. This file is the working contract for agents and contributors.
   (the `voca.cards` and `voca.history` channels, the `tasks` list on join, `actions.py`: the page's RPC, `browser.py`: the agent's RPC to the page, `toolcalls.py`: the labels of tool calls for the page (pure)), `telemetry/` (`.local/events.jsonl`), `session/`
   (`SessionStore`: the session snapshot and the archive in one SQLite file,
   «Session store»; `voca archive search`), `delegation/` (`DelegationService`:
-  tasks given to Hermes through the Runs API, the state machine, polling, the
-  deadline with `/stop`, `recover()`, `follow()` — the progress watcher of
-  `/events` — `approve()` and `steer()` — `/steer` for a running task,
-  `/clarify` for a task waiting for an answer; `hermes.py` — the Runs API
-  adapter, the SSE stream of `/events`, `/clarify` and the only status mapping; `sse.py` — the SSE frames
-  of `/events`, the step of an event, the `now` line and the step view (pure);
+  tasks given to A2A agents, each task routed to its agent, the state machine,
+  polling, the deadline with `CancelTask`, `recover()`, `follow()` — the progress
+  watcher of `SubscribeToTask` — `approve()` and `steer()` — text for a running
+  task, the answer for a task waiting for an answer; `a2a.py` — the A2A client
+  (`A2ABackend`, `connect`, the only status mapping), the VOCA control extension
+  `docs/a2a-control-v1.md`; `sse.py` — the SSE frames of A2A streams, the step
+  of an event, the `now` line and the step view (pure);
   `sqlite.py` — the task file `[delegation].path`; `events.py` — the event kinds (approval, question, result, failure) and states, the event on
   arrival; `danger.py` — the table of danger levels by Hermes descriptions; `voca bench delegate`), `models/`
   (`ModelControl` in `control.py`: the hybrid unload and load — `scripts/down.sh`/`up.sh`
@@ -57,6 +58,15 @@ Hermes. This file is the working contract for agents and contributors.
   `delegation/events`, `delegation/danger` and `delegation/sse` are pure
   modules, which
   `tests/test_import_boundaries.py` checks.
+- `hermes-a2a/` — the A2A bridge to the Hermes Runs API of the profile `voca`:
+  its own uv project (Python 3.13, aiohttp and httpx), the package
+  `hermes_a2a` (`server.py` — the JSON-RPC server and the streams, `runs.py` —
+  the Runs API client, `mapping.py` — a run as an A2A task, pure, `card.py` —
+  the Agent Card), tests against the fake Runs API `tests/fake_runs.py`, and
+  `deploy/` with the user unit `voca-hermes-a2a.service.in` and the Traefik
+  route `hermes-voca.yml`.
+- `docs/` — `a2a-control-v1.md`, the VOCA control extension of A2A
+  (approvals, questions, steering, stop, steps).
 - `instructions.example/` — a sample `SOUL.md`, `user.md` and `agent.md` and the
   sample skill `skills/morning-brief/SKILL.md`; the real files live outside the
   repository, in `VOCA_INSTRUCTIONS_DIR`, which also holds `skills/` (system
@@ -82,7 +92,8 @@ Hermes. This file is the working contract for agents and contributors.
 - `scripts/` — the stand: `up.sh`, `down.sh`, `run.sh` (the table of
   services), `systemd.sh` and `systemd/` (the unit template `voca.service.in`,
   `voca.target`, `voca-backup.service.in` and `voca-backup.timer`), `update.sh`,
-  `backup.sh` (the daily copy of `~/.voca`), `fetch.sh`, `env.sh`, `decision.sh`, the
+  `backup.sh` (the daily copy of `~/.voca`), `hermes-a2a.sh` (install, status
+  and removal of the A2A bridge on the Hermes host), `fetch.sh`, `env.sh`, `decision.sh`, the
   `SHA256SUMS` of every download, the audio.cpp `server.json` and
   `server-tts.json` templates, the voice samples in `voices/` and
   `llm-profiles/`, one llama-server model profile per file.
@@ -100,6 +111,11 @@ From the repository root:
 (cd agent && uv run --offline --no-sync mypy)
 sqlite3 --version
 (cd agent && uv run --offline --no-sync pytest -q)
+(cd hermes-a2a && uv sync --locked --group dev)
+(cd hermes-a2a && uv run --offline --no-sync ruff format --check src tests)
+(cd hermes-a2a && uv run --offline --no-sync ruff check src tests)
+(cd hermes-a2a && uv run --offline --no-sync mypy)
+(cd hermes-a2a && uv run --offline --no-sync pytest -q)
 pnpm --dir web install --frozen-lockfile
 pnpm --dir web format:check
 pnpm --dir web lint
@@ -152,8 +168,10 @@ stand's downloads; it is a stand check, not a CI check.
 | `VOCA_STATE_DIR` | `$VOCA_ROOT/.local` | Directory of `events.jsonl`: the agent, `voca web` and `voca models` write there |
 | `VOCA_NO_SYSTEMD` | empty | `1` — `scripts/up.sh` starts directly through `nohup`, as `--direct`; inherited by what it starts |
 | `VOCA_BACKUP_DIR` | empty | Directory of the copies of `~/.voca` made by `scripts/backup.sh` (absolute; 14 newest kept); empty — `backup.sh` refuses and `scripts/systemd.sh install` leaves out `voca-backup.timer`; set only in `.env` |
-| `VOCA_HERMES_URL` | empty | Hermes API server URL for `bench/hermes_runs.py` and the agent (`voca bench delegate`, the `delegate` tool); `https://hermes-voca.priney.com` (the Hermes profile `voca`) on the stand |
-| `VOCA_HERMES_KEY` | empty | `API_SERVER_KEY` of the Hermes profile `voca`; read by `bench/hermes_runs.py` and the agent; a secret, only in `.env` |
+| `VOCA_HERMES_URL` | empty | Hermes URL; `https://hermes-voca.priney.com` (the Hermes profile `voca`) on the stand. While there is no `[[delegation.agents]]`, the agent (`voca bench delegate`, the `delegate` tool) builds the agent `hermes` from it: card `<URL>/.well-known/agent-card.json`, JSON-RPC `<URL>/a2a` (the bridge `hermes-a2a`); `bench/hermes_runs.py` still calls the Runs API there |
+| `VOCA_HERMES_KEY` | empty | `API_SERVER_KEY` of the Hermes profile `voca`; the key of the agent `hermes` (the bridge passes it to Hermes) and of `bench/hermes_runs.py`; a secret, only in `.env` |
+| `VOCA_HERMES_A2A_SSH` | `pi` | SSH host of `scripts/hermes-a2a.sh`: where the A2A bridge runs |
+| `VOCA_HERMES_A2A_DIR` | `Apps/voca-hermes-a2a` | Directory of the A2A bridge on that host, relative to its home |
 | `VOCA_LITELLM_KEY` | empty | LiteLLM virtual key `voca` for `https://litellm.priney.com` (the session summariser, the memory model and the skill writer); a secret, only in `.env` |
 
 Everything downloaded lives outside the clone, in the machine's shared
@@ -198,7 +216,12 @@ a section) are no longer read.
   (300: Hermes `approvals.timeout` of the `voca` profile) and
   `approval_reminder_s` (60: the reminder before the expiry; 0 — off),
   `answer_timeout_s` (300: VOCA answers a Hermes question «Пользователь не
-  ответил.» after it).
+  ответил.» after it), `[[delegation.agents]]` (the A2A agents of `delegate`:
+  `name` (`[a-z][a-z0-9_-]{0,31}`, unique), `card_url`, `token_env` (the
+  environment variable with the key), optional `url` (default: the JSONRPC
+  address of the card); the first one is the default; without the list the
+  agent `hermes` is built from `VOCA_HERMES_URL` and `VOCA_HERMES_KEY`; with two
+  or more `delegate` gets the argument `agent`).
 - `[decision]` — the decision model of the reply sorter and the notification
   stream: `enabled` (true; false — nothing is approved or denied by voice, the
   buttons answer), `url` (`http://127.0.0.1:8086`, env `VOCA_DECISION__URL`,
@@ -297,11 +320,11 @@ in `voca.history` («Client channel»); `[session].path` is the session store
 `[memory].path` (default `~/.voca/memory.md`, env `VOCA_MEMORY__PATH`) is the agent memory file («Agent memory»); VOCA loads it and the memory model rewrites it («Agent memory», «Extraction»). It is backed up with `~/.voca/` (E5).
 
 `[delegation].path` (default `~/.voca/tasks.sqlite3`, env
-`VOCA_DELEGATION__PATH`) is the task file, tables `tasks`, `events` and `steps`; the schema is 6 (`question` in `tasks`: the open Hermes question of a `waiting_answer` task — `request_id`, `execution_generation`, `question`, `choices`, `multi_select`, `asked_at`; migration 5 → 6 recreates `tasks` and `events` (new table, copy, drop, rename) and keeps every row and event id; `input` in `tasks`: the text sent to Hermes, on every launch and relaunch, when it differs from `text`; `steps`: the last 20 steps of a task from Hermes `/events` — `seq`, `kind`, `tool`, `preview` (at most 200 chars), `error`, `at`; the preview is kept only here): the directory 0700 and the file 0600
+`VOCA_DELEGATION__PATH`) is the task file, tables `tasks`, `events` and `steps`; the schema is 7 (`agent` in `tasks`: the name of the task's delegation agent, `NULL` — the first agent; migration 6 → 7 adds it; `question` in `tasks`: the open Hermes question of a `waiting_answer` task — `request_id`, `execution_generation`, `question`, `choices`, `multi_select`, `asked_at`; migration 5 → 6 recreates `tasks` and `events` (new table, copy, drop, rename) and keeps every row and event id; `input` in `tasks`: the text sent to Hermes, on every launch and relaunch, when it differs from `text`; `steps`: the last 20 steps of a task from the agent's `SubscribeToTask` stream — `seq`, `kind`, `tool`, `preview` (at most 200 chars), `error`, `at`; the preview is kept only here): the directory 0700 and the file 0600
 when VOCA creates them, WAL, migrations by `user_version`; a newer schema is
 refused. It is separate from the session store and is backed up with `~/.voca/`
 (E5). `[delegation].run_timeout` (900 s, `VOCA_DELEGATION__RUN_TIMEOUT`) counts
-from a task's creation; after it VOCA sends `/stop` to the run.
+from a task's creation; after it VOCA sends `CancelTask` to the run.
 
 Trim: above `hard_limit · context_tokens` estimated tokens (`len(text) // 3`)
 the oldest turns are dropped until `trim_to · context_tokens` remain. The rules
@@ -315,7 +338,9 @@ the start of each job the agent reads `GET /props` of llama-server and writes a
 The summariser, memory model and skill writer key comes only from `VOCA_LITELLM_KEY` (the table above);
 `litellm_key`, `api_key` and any unknown key in the file are rejected. The
 Hermes URL and key come only from the environment (`VOCA_HERMES_URL`,
-`VOCA_HERMES_KEY`); `hermes_key` in the file is rejected. A file
+`VOCA_HERMES_KEY`); `hermes_key` in the file is rejected. The keys of the
+`[[delegation.agents]]` live only in
+environment variables, the one each entry names in `token_env`. A file
 with an error makes `voca agent` print `конфиг не прочитан` with the path and
 exit with code 1.
 

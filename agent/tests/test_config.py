@@ -3,7 +3,13 @@ from pathlib import Path
 import pydantic
 import pytest
 
-from voca.config import DecisionConfig, Settings, ToolsConfig, default_root
+from voca.config import (
+    DecisionConfig,
+    DelegationAgent,
+    Settings,
+    ToolsConfig,
+    default_root,
+)
 from voca.conversation.approval_stream import Thresholds
 
 EXAMPLE = Path(__file__).resolve().parents[2] / "config.example.toml"
@@ -219,6 +225,61 @@ def test_hermes_key_only_from_env(
     monkeypatch.delenv("VOCA_HERMES_URL")
     write_config(tmp_path, monkeypatch, 'hermes_key = "x"\n')
     with pytest.raises(ValueError, match="VOCA_HERMES_KEY"):
+        Settings()
+
+
+def test_delegation_agents_default(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert Settings().delegation_agents() == []
+    monkeypatch.setenv("VOCA_HERMES_URL", "https://h.example/")
+    assert Settings().delegation_agents() == [
+        DelegationAgent(
+            name="hermes",
+            card_url="https://h.example/.well-known/agent-card.json",
+            token_env="VOCA_HERMES_KEY",
+            url="https://h.example/a2a",
+        )
+    ]
+
+
+AGENTS = """
+[[delegation.agents]]
+name = "hermes"
+card_url = "https://h.example/.well-known/agent-card.json"
+token_env = "VOCA_HERMES_KEY"
+
+[[delegation.agents]]
+name = "mypi"
+card_url = "https://m.example/.well-known/agent-card.json"
+token_env = "VOCA_MYPI_A2A_KEY"
+url = "https://m.example/a2a"
+"""
+
+
+def test_delegation_agents_from_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("VOCA_HERMES_URL", "https://other.example")
+    write_config(tmp_path, monkeypatch, AGENTS)
+    agents = Settings().delegation_agents()
+    assert [(agent.name, agent.token_env, agent.url) for agent in agents] == [
+        ("hermes", "VOCA_HERMES_KEY", ""),
+        ("mypi", "VOCA_MYPI_A2A_KEY", "https://m.example/a2a"),
+    ]
+    for text in (
+        AGENTS.replace('"mypi"', '"hermes"'),
+        AGENTS.replace('url = "https://m.example/a2a"', 'token = "x"'),
+        AGENTS.replace('"mypi"', '"Bad"'),
+        AGENTS.replace('"VOCA_MYPI_A2A_KEY"', '"lower"'),
+        AGENTS.replace(
+            'card_url = "https://m.example/.well-known/agent-card.json"',
+            'card_url = ""',
+        ),
+    ):
+        write_config(tmp_path, monkeypatch, text)
+        with pytest.raises(ValueError):
+            Settings()
+    write_config(tmp_path, monkeypatch, AGENTS.replace('"mypi"', '"hermes"'))
+    with pytest.raises(ValueError, match="имя повторяется: hermes"):
         Settings()
 
 

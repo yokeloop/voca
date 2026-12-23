@@ -19,7 +19,7 @@ from voca.delegation.model import Task, TaskStatus
 from voca.delegation.ports import Step
 from voca.delegation.sse import STEPS_KEPT
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 MIGRATIONS = (
     Path(__file__).parent / "migrations" / "001-tasks.sql",
     Path(__file__).parent / "migrations" / "002-stop-reason.sql",
@@ -27,11 +27,12 @@ MIGRATIONS = (
     Path(__file__).parent / "migrations" / "004-input.sql",
     Path(__file__).parent / "migrations" / "005-steps.sql",
     Path(__file__).parent / "migrations" / "006-question.sql",
+    Path(__file__).parent / "migrations" / "007-agent.sql",
 )
 COLUMNS = (
     "tool_call_id, text, status, run_id, result, error, "
     "created_at, delivered_at, stop_requested_at, approval, stop_reason, input, "
-    "question"
+    "question, agent"
 )
 EVENT_COLUMNS = "id, tool_call_id, kind, request_id, danger, state, created_at, updated_at, closed_reason"
 
@@ -73,6 +74,7 @@ def task_of(row: tuple[Any, ...]) -> Task:
         stop_reason=row[10],
         input=row[11],
         question=None if row[12] is None else json.loads(row[12]),
+        agent=row[13],
     )
 
 
@@ -136,7 +138,7 @@ class SqliteTaskRepository:
 
     def _insert(self, task: Task) -> tuple[Task, bool]:
         cursor = self.db.execute(
-            f"INSERT INTO tasks ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+            f"INSERT INTO tasks ({COLUMNS}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
             "ON CONFLICT(tool_call_id) DO NOTHING",
             (
                 task.tool_call_id,
@@ -152,6 +154,7 @@ class SqliteTaskRepository:
                 task.stop_reason,
                 task.input,
                 dump_question(task),
+                task.agent,
             ),
         )
         if cursor.rowcount == 0:
