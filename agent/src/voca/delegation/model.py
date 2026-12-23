@@ -92,6 +92,7 @@ class Task:
     approval: dict[str, Any] | None = None
     input: str | None = None
     question: dict[str, Any] | None = None
+    agent: str | None = None
 
     def transition(self, status: TaskStatus, **changes: Any) -> "Task":
         if status not in ALLOWED[self.status]:

@@ -27,13 +27,13 @@ def test_wal_and_user_version(tmp_path: Path) -> None:
     SqliteTaskRepository.open(path).close()
     with closing(sqlite3.connect(path)) as db:
         assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
 
 
 def test_newer_schema_refused(tmp_path: Path) -> None:
     path = tmp_path / "tasks.sqlite3"
     with closing(sqlite3.connect(path)) as db:
-        db.execute("PRAGMA user_version = 7")
+        db.execute("PRAGMA user_version = 8")
     with pytest.raises(TaskStoreError):
         SqliteTaskRepository.open(path)
 
@@ -59,7 +59,7 @@ def test_migrates_v1_to_v2(tmp_path: Path) -> None:
     stopped, plain = asyncio.run(main())
     repo.close()
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
     assert stopped is not None
     assert stopped.stop_reason == "timeout"
     assert plain is not None
@@ -99,7 +99,7 @@ def test_migrates_v2_to_v3(tmp_path: Path) -> None:
     (ok, cancelled, asks, plain), events = asyncio.run(main())
     repo.close()
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
     assert ok == Task("ok", "a", TaskStatus.SUCCEEDED, 1.0, result="готово")
     assert cancelled == Task(
         "cancelled",
@@ -167,7 +167,7 @@ def test_migrates_v3_to_v4(tmp_path: Path) -> None:
     ok, plain = asyncio.run(main())
     repo.close()
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
     assert ok == Task("ok", "a", TaskStatus.SUCCEEDED, 1.0, result="готово")
     assert plain == Task("plain", "b", TaskStatus.RUNNING, 2.0, run_id="r")
     assert ok is not None and ok.input is None
@@ -196,7 +196,7 @@ def test_migrates_v4_to_v5(tmp_path: Path) -> None:
     (ok, plain), steps = asyncio.run(main())
     repo.close()
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
     assert ok == Task("ok", "a", TaskStatus.SUCCEEDED, 1.0, result="готово")
     assert plain == Task(
         "plain", "b", TaskStatus.RUNNING, 2.0, run_id="r", input="вход"
@@ -271,7 +271,7 @@ def test_migrates_v5_to_v6(tmp_path: Path) -> None:
     ]
     assert steps == [Step(0, "tool.started", "terminal", "ls", None, 2.5)]
     with closing(sqlite3.connect(path)) as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
         assert db.execute("PRAGMA foreign_key_check").fetchall() == []
         tables = dict(
@@ -289,6 +289,73 @@ def test_migrates_v5_to_v6(tmp_path: Path) -> None:
     assert "tasks_new" not in tables
     assert "events_new" not in tables
     assert {"tasks_open", "events_open"} <= indexes
+
+
+def test_migrates_v6_to_v7(tmp_path: Path) -> None:
+    path = tmp_path / "tasks.sqlite3"
+    with closing(sqlite3.connect(path, autocommit=True)) as db:
+        for migration in MIGRATIONS[:6]:
+            db.executescript(migration.read_text(encoding="utf-8"))
+        db.execute("PRAGMA user_version = 6")
+        db.execute(
+            "INSERT INTO tasks (tool_call_id, text, status, run_id, created_at, "
+            "question) VALUES ('asks', 'b', 'waiting_answer', 'r', 2.0, ?)",
+            ('{"request_id": "q1", "question": "Какой?"}',),
+        )
+        db.execute(
+            "INSERT INTO events (id, tool_call_id, kind, request_id, state, "
+            "created_at, updated_at) "
+            "VALUES (9, 'asks', 'question', 'q1', 'arrived', 2.0, 2.0)"
+        )
+        db.execute(
+            "INSERT INTO steps (tool_call_id, seq, kind, tool, preview, error, at) "
+            "VALUES ('asks', 1, 'tool.started', 'terminal', 'ls', NULL, 2.5)"
+        )
+    repo = SqliteTaskRepository.open(path)
+
+    async def main() -> tuple[Task | None, list[Event], list[Step]]:
+        return (
+            await repo.get("asks"),
+            await repo.list_events(open_only=False),
+            await repo.list_steps("asks"),
+        )
+
+    asks, events, steps = asyncio.run(main())
+    repo.close()
+    assert asks == Task(
+        "asks",
+        "b",
+        TaskStatus.WAITING_ANSWER,
+        2.0,
+        run_id="r",
+        question={"request_id": "q1", "question": "Какой?"},
+    )
+    assert asks is not None and asks.agent is None
+    assert [event.id for event in events] == [9]
+    assert steps == [Step(1, "tool.started", "terminal", "ls", None, 2.5)]
+    with closing(sqlite3.connect(path)) as db:
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        assert db.execute("SELECT agent FROM tasks").fetchall() == [(None,)]
+
+
+def test_agent_round_trip(tmp_path: Path) -> None:
+    path = tmp_path / "tasks.sqlite3"
+    repo = SqliteTaskRepository.open(path)
+    task = Task("k", "слова", TaskStatus.QUEUED, 1.0, agent="mypi")
+
+    async def main() -> tuple[Task | None, Task | None]:
+        await repo.insert(task)
+        await repo.insert(Task("n", "без агента", TaskStatus.QUEUED, 1.0))
+        await repo.save(task.transition(TaskStatus.RUNNING, run_id="r"), 2.0)
+        return await repo.get("k"), await repo.get("n")
+
+    stored, plain = asyncio.run(main())
+    repo.close()
+    assert stored is not None
+    assert stored.agent == "mypi"
+    assert stored.status == TaskStatus.RUNNING
+    assert plain is not None and plain.agent is None
 
 
 def test_steps_round_trip(tmp_path: Path) -> None:
