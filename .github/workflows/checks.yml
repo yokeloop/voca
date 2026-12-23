@@ -25,6 +25,19 @@ jobs:
       - run: bash -n scripts/*.sh scripts/llm-profiles/*.sh
       - run: git diff --check
 
+  hermes-a2a:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff
+        with:
+          version: 0.12.23
+      - run: (cd hermes-a2a && uv sync --locked --group dev)
+      - run: (cd hermes-a2a && uv run --offline --no-sync ruff format --check src tests)
+      - run: (cd hermes-a2a && uv run --offline --no-sync ruff check src tests)
+      - run: (cd hermes-a2a && uv run --offline --no-sync mypy)
+      - run: (cd hermes-a2a && uv run --offline --no-sync pytest -q)
+
   web:
     runs-on: ubuntu-latest
     steps:
