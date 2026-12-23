@@ -395,6 +395,15 @@ class CompressionConfig(BaseModel):
         return self
 
 
+class DelegationAgent(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,31}$")
+    card_url: str = Field(min_length=1)
+    token_env: str = Field(pattern=r"^[A-Z][A-Z0-9_]*$")
+    url: str = ""
+
+
 class DelegationConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
