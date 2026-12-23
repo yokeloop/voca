@@ -76,7 +76,8 @@ class Bridge:
 
     async def get(self, task_id: str) -> dict[str, Any]:
         body = await self.call("GetTask", {"id": task_id})
-        task: dict[str, Any] = body["result"]["task"]
+        task: dict[str, Any] = body["result"]
+        assert "task" not in task
         return task
 
     async def answer(self, task_id: str, part: dict[str, Any]) -> dict[str, Any]:
@@ -220,7 +221,7 @@ def test_legacy_method_names() -> None:
         )
         task_id = sent["result"]["task"]["id"]
         got = await bridge.call("tasks/get", {"id": task_id})
-        assert got["result"]["task"]["id"] == task_id
+        assert got["result"]["id"] == task_id
 
     bridged(scenario)
 

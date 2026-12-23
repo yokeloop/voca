@@ -415,7 +415,7 @@ async def dispatch(
         return {"task": task}, task["id"]
     if kind == "get":
         task = await session.get(task_id_of(params))
-        return {"task": task}, task["id"]
+        return task, task["id"]
     if kind == "cancel":
         task = await session.cancel(task_id_of(params))
         return task, task["id"]

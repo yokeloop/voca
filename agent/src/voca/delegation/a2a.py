@@ -264,7 +264,7 @@ class A2ABackend:
             raise OutcomeUnknown(str(error.code)) from error
         except RpcHttp as error:
             raise OutcomeUnknown(str(error.status)) from error
-        return map_task(task_of(result), stop_reason)
+        return map_task(result, stop_reason)
 
     async def stop(self, run_id: str, reason: str) -> RunState | None:
         try:

@@ -351,7 +351,7 @@ def test_get_run_not_found() -> None:
     client, _ = backend(reply(500))
     with pytest.raises(OutcomeUnknown):
         asyncio.run(closing(client, client.get_run("run_1", None)))
-    client, _ = backend(result({"task": task("TASK_STATE_WORKING")}))
+    client, _ = backend(result(task("TASK_STATE_WORKING")))
     state = asyncio.run(closing(client, client.get_run("run_1", None)))
     assert state == RunState("r", TaskStatus.RUNNING)
 
