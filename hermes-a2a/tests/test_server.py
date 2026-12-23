@@ -505,8 +505,11 @@ def test_subscribe_keepalive(monkeypatch: pytest.MonkeyPatch) -> None:
     bridged(scenario)
 
 
-def test_disconnect_closes_upstream(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(server, "KEEPALIVE_S", 0.05)
+@pytest.mark.parametrize("keepalive", [0.05, 60.0])
+def test_disconnect_closes_upstream(
+    monkeypatch: pytest.MonkeyPatch, keepalive: float
+) -> None:
+    monkeypatch.setattr(server, "KEEPALIVE_S", keepalive)
 
     async def scenario(bridge: Bridge) -> None:
         task = await bridge.send("wait:")
