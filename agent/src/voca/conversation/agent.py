@@ -1863,6 +1863,8 @@ class VocaAgent(Agent):
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
     ) -> None:
+        if self._leave_command(new_message.text_content or ""):
+            await self._leave(self.session)
         if self.models is not None and not self.models.running("llm"):
             await self._asleep_turn(new_message.text_content or "")
         streamed = False
@@ -3145,19 +3147,18 @@ class VocaAgent(Agent):
             json.dumps(output, ensure_ascii=False), reply_required=False
         )
 
-    @function_tool
-    async def leave_room(self, context: RunContext[Any]) -> llm.ToolResult:
-        """Отключить браузер пользователя от разговора, когда пользователь просит отключиться или завершить разговор. Ничего не говори до и после вызова: агент скажет сам."""
-        if self.browser is None:
-            raise ToolError(BROWSER_UNAVAILABLE)
-        if not self.browser.connected():
-            raise ToolError(NOT_LINKED)
-        handle = self._say_code(context.session, LEAVING, allow_interruptions=False)
-        self._spawn(self._leave_after(context.session, handle))
-        output = {"event": "leaving"}
-        return llm.ToolResult(
-            json.dumps(output, ensure_ascii=False), reply_required=False
-        )
+    async def _leave(self, session: AgentSession[Any]) -> NoReturn:
+        if self.browser is None or not self.browser.connected():
+            reason = BROWSER_UNAVAILABLE if self.browser is None else NOT_LINKED
+            logging.getLogger("voca.browser").warning("leave skipped: %s", reason)
+            try:
+                self._say_code(session, LEAVE_FAILED)
+            except RuntimeError:
+                pass
+            raise StopResponse()
+        handle = self._say_code(session, LEAVING, allow_interruptions=False)
+        self._spawn(self._leave_after(session, handle))
+        raise StopResponse()
 
     async def _leave_after(
         self, session: AgentSession[Any], handle: SpeechHandle
