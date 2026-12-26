@@ -211,6 +211,7 @@ BROWSER_UNAVAILABLE = "Управление браузером недоступ�
 MICROPHONE_OFF = "Микрофон выключен."
 LEAVING = "Отключаюсь."
 LEAVE_FAILED = "Не удалось отключиться."
+LEAVE_COMMAND = ("отключись",)
 APPROVAL_KEY = "approval:"
 REMIND_KEY = "remind:"
 BUTTON_KEY = "button:"
@@ -226,7 +227,6 @@ ASK_TIMEOUT_S = 20.0
 CHECK_TIMEOUT_S = 8.0
 BUSY = ("thinking", "speaking")
 WAIT_TEXT = "Жду обращения."
-LEAVE_STEM = "отключ"
 CLAUSE_BREAK = re.compile(r"[,.;!?:…—–]|\s-\s")
 
 
@@ -1740,7 +1740,7 @@ class VocaAgent(Agent):
             if (
                 dropped
                 and self._ending(text, result) is None
-                and not self._leaving(text)
+                and not self._leave_command(text)
                 and not await self._answering()
             ):
                 self._drop_final()
@@ -1812,7 +1812,7 @@ class VocaAgent(Agent):
     def _ending(
         self, text: str, result: Sorted | DecisionFailure | None
     ) -> tuple[str, dict[str, object]] | None:
-        if self.mode != "talk" or self.stream is not None or self._leaving(text):
+        if self.mode != "talk" or self.stream is not None or self._leave_command(text):
             return None
         if self._stop_phrase(text):
             return "phrase", {}
@@ -1837,12 +1837,8 @@ class VocaAgent(Agent):
     def _unnamed(self, text: str) -> tuple[str, ...]:
         return tuple(word for word in words(text) if not named(word, self.names))
 
-    def _leaving(self, text: str) -> bool:
-        return (
-            self.mode == "talk"
-            and self.stream is None
-            and any(word.startswith(LEAVE_STEM) for word in words(text))
-        )
+    def _leave_command(self, text: str) -> bool:
+        return self._unnamed(text) == LEAVE_COMMAND
 
     def _end_turn(self, text: str, result: Sorted | DecisionFailure | None) -> None:
         ending = self._ending(text, result)
@@ -1867,6 +1863,8 @@ class VocaAgent(Agent):
     async def on_user_turn_completed(
         self, turn_ctx: llm.ChatContext, new_message: llm.ChatMessage
     ) -> None:
+        if self._leave_command(new_message.text_content or ""):
+            await self._leave(self.session)
         if self.models is not None and not self.models.running("llm"):
             await self._asleep_turn(new_message.text_content or "")
         streamed = False
@@ -3149,19 +3147,18 @@ class VocaAgent(Agent):
             json.dumps(output, ensure_ascii=False), reply_required=False
         )
 
-    @function_tool
-    async def leave_room(self, context: RunContext[Any]) -> llm.ToolResult:
-        """Отключить браузер пользователя от разговора, когда пользователь просит отключиться или завершить разговор. Ничего не говори до и после вызова: агент скажет сам."""
-        if self.browser is None:
-            raise ToolError(BROWSER_UNAVAILABLE)
-        if not self.browser.connected():
-            raise ToolError(NOT_LINKED)
-        handle = self._say_code(context.session, LEAVING, allow_interruptions=False)
-        self._spawn(self._leave_after(context.session, handle))
-        output = {"event": "leaving"}
-        return llm.ToolResult(
-            json.dumps(output, ensure_ascii=False), reply_required=False
-        )
+    async def _leave(self, session: AgentSession[Any]) -> NoReturn:
+        if self.browser is None or not self.browser.connected():
+            reason = BROWSER_UNAVAILABLE if self.browser is None else NOT_LINKED
+            logging.getLogger("voca.browser").warning("leave skipped: %s", reason)
+            try:
+                self._say_code(session, LEAVE_FAILED)
+            except RuntimeError:
+                pass
+            raise StopResponse()
+        handle = self._say_code(session, LEAVING, allow_interruptions=False)
+        self._spawn(self._leave_after(session, handle))
+        raise StopResponse()
 
     async def _leave_after(
         self, session: AgentSession[Any], handle: SpeechHandle

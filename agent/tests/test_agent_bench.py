@@ -917,7 +917,6 @@ def test_empty_final_after_silent_tools() -> None:
     for key, tool in (
         ("q5", "unload_models"),
         ("v1", "mute_microphone"),
-        ("v3", "leave_room"),
     ):
         call = bench.call_record(tool, "{}", {}, by="model")
         found = bench.score(BY_ID[key], [call], "", [])

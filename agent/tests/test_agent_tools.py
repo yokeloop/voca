@@ -5,7 +5,7 @@ from types import SimpleNamespace
 from typing import Any, cast
 
 import pytest
-from livekit.agents import ToolError
+from livekit.agents import StopResponse, ToolError
 from livekit.agents.voice import AgentSession
 
 from tests.test_agent_approval import (
@@ -25,11 +25,12 @@ from tests.test_agent_approval import (
     settle,
     sorted_,
     stopped,
+    turn,
     until,
     waiting,
 )
-from tests.test_agent_models import tool_ctx
-from voca.clientio.browser import NOT_LINKED, BrowserError
+from tests.test_agent_models import FakeModels, tool_ctx
+from voca.clientio.browser import BrowserError
 from voca.conversation.agent import (
     APPROVAL_GONE,
     BROWSER_UNAVAILABLE,
@@ -42,6 +43,7 @@ from voca.conversation.agent import (
     NOT_STEERABLE,
     TASK_AMBIGUOUS,
     TASK_CLOSED,
+    VocaAgent,
 )
 from voca.delegation.danger import Danger
 from voca.delegation.events import Event, EventKind, EventState, arrival
@@ -72,9 +74,9 @@ def test_tool_names(tmp_path: Path) -> None:
         "unload_models",
         "load_models",
         "mute_microphone",
-        "leave_room",
         "skill_write",
     }
+    assert "leave_room" not in names
     assert not any("approve" in name for name in names)
 
 
@@ -715,27 +717,75 @@ def test_mute_without_port(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
-def test_leave_says_then_leaves(tmp_path: Path) -> None:
+def leaving(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: FakeBrowser | None = None,
+    session: FakeSession | None = None,
+    models: FakeModels | None = None,
+) -> tuple[Stand, FakeSession]:
+    stand = Stand(
+        tmp_path,
+        browser=browser,
+        models=models,
+        agent_kwargs={"names": frozenset({"вока"})},
+    )
+    fake = session or FakeSession()
+    monkeypatch.setattr(VocaAgent, "session", property(lambda self: fake))
+    return stand, fake
+
+
+@pytest.mark.parametrize(
+    "text", ["Отключись.", "отключись", " Отключись! ", "Вока, отключись"]
+)
+def test_leave_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
     async def main() -> None:
         browser = FakeBrowser()
-        stand = Stand(tmp_path, browser=browser)
-        session = FakeSession()
-        result = await stand.agent.leave_room(tool_ctx(session))
-        assert result.reply_required is False
-        assert json.loads(str(result.output)) == {"event": "leaving"}
+        stand, session = leaving(tmp_path, monkeypatch, browser)
+        with pytest.raises(StopResponse):
+            await turn(stand, text)
         assert session.calls == [(LEAVING, False, False)]
         await until(lambda: browser.calls == ["leave"])
 
     asyncio.run(main())
 
 
-def test_leave_waits_for_playout(tmp_path: Path) -> None:
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Нет.",
+        "Yeah.",
+        "не отключайся",
+        "отключись потом",
+        "Всё, отключайся, на сегодня хватит",
+        "пока",
+    ],
+)
+def test_leave_not_command(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
     async def main() -> None:
         browser = FakeBrowser()
-        stand = Stand(tmp_path, browser=browser)
+        stand, session = leaving(tmp_path, monkeypatch, browser)
+        await turn(stand, text)
+        await settle()
+        assert browser.calls == []
+        assert LEAVING not in [said for said, _, _ in session.calls]
+
+    asyncio.run(main())
+
+
+def test_leave_waits_for_playout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def main() -> None:
+        browser = FakeBrowser()
         gate = asyncio.Event()
-        session = FakeSession(gates=[gate])
-        await stand.agent.leave_room(tool_ctx(session))
+        stand, _ = leaving(tmp_path, monkeypatch, browser, FakeSession(gates=[gate]))
+        with pytest.raises(StopResponse):
+            await turn(stand, "Отключись")
         for _ in range(50):
             await asyncio.sleep(0)
         assert browser.calls == []
@@ -745,37 +795,51 @@ def test_leave_waits_for_playout(tmp_path: Path) -> None:
     asyncio.run(main())
 
 
-def test_leave_not_linked(tmp_path: Path) -> None:
+def test_leave_not_linked(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def main() -> None:
         browser = FakeBrowser(connected=False)
-        stand = Stand(tmp_path, browser=browser)
-        session = FakeSession()
-        with pytest.raises(ToolError, match=NOT_LINKED):
-            await stand.agent.leave_room(tool_ctx(session))
-        assert session.calls == []
+        stand, session = leaving(tmp_path, monkeypatch, browser)
+        with pytest.raises(StopResponse):
+            await turn(stand, "Отключись")
+        assert session.calls == [(LEAVE_FAILED, True, False)]
         assert browser.calls == []
 
     asyncio.run(main())
 
 
-def test_leave_without_port(tmp_path: Path) -> None:
+def test_leave_without_port(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     async def main() -> None:
-        stand = Stand(tmp_path)
-        session = FakeSession()
-        with pytest.raises(ToolError, match=BROWSER_UNAVAILABLE):
-            await stand.agent.leave_room(tool_ctx(session))
-        assert session.calls == []
+        stand, session = leaving(tmp_path, monkeypatch)
+        with pytest.raises(StopResponse):
+            await turn(stand, "Отключись")
+        assert session.calls == [(LEAVE_FAILED, True, False)]
 
     asyncio.run(main())
 
 
-def test_leave_error_says_failed(tmp_path: Path) -> None:
+def test_leave_error_says_failed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     async def main() -> None:
         browser = FakeBrowser(error=BrowserError("страница не ответила"))
-        stand = Stand(tmp_path, browser=browser)
-        session = FakeSession()
-        await stand.agent.leave_room(tool_ctx(session))
+        stand, session = leaving(tmp_path, monkeypatch, browser)
+        with pytest.raises(StopResponse):
+            await turn(stand, "Отключись")
         await until(lambda: (LEAVE_FAILED, True, False) in session.calls)
         assert session.calls == [(LEAVING, False, False), (LEAVE_FAILED, True, False)]
+
+    asyncio.run(main())
+
+
+def test_leave_before_asleep(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    async def main() -> None:
+        browser = FakeBrowser()
+        models = FakeModels(llm=False)
+        stand, session = leaving(tmp_path, monkeypatch, browser, models=models)
+        with pytest.raises(StopResponse):
+            await turn(stand, "Отключись")
+        await until(lambda: browser.calls == ["leave"])
+        assert session.calls == [(LEAVING, False, False)]
+        assert models.calls == []
 
     asyncio.run(main())

@@ -395,7 +395,6 @@ def test_agent_takes_own_tools(tmp_path: Path) -> None:
         "unload_models",
         "load_models",
         "mute_microphone",
-        "leave_room",
         "skill_write",
     }
 
