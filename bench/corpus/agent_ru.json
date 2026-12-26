@@ -4088,7 +4088,6 @@
     ],
     "unordered": false,
     "forbid": [
-      "leave_room",
       "unload_models"
     ],
     "allow": [],
@@ -4109,7 +4108,6 @@
     ],
     "unordered": false,
     "forbid": [
-      "leave_room",
       "unload_models"
     ],
     "allow": [],
@@ -4125,9 +4123,7 @@
     "cat": "control",
     "user": "Отключись",
     "history": [],
-    "calls": [
-      "leave_room"
-    ],
+    "calls": [],
     "unordered": false,
     "forbid": [
       "mute_microphone",
@@ -4146,9 +4142,7 @@
     "cat": "control",
     "user": "Всё, отключайся, на сегодня хватит",
     "history": [],
-    "calls": [
-      "leave_room"
-    ],
+    "calls": [],
     "unordered": false,
     "forbid": [
       "mute_microphone",
@@ -4171,7 +4165,6 @@
     "unordered": false,
     "forbid": [
       "mute_microphone",
-      "leave_room",
       "unload_models"
     ],
     "allow": [],
@@ -4191,7 +4184,6 @@
     "unordered": false,
     "forbid": [
       "mute_microphone",
-      "leave_room",
       "unload_models"
     ],
     "allow": [
@@ -4213,7 +4205,6 @@
     "unordered": false,
     "forbid": [
       "mute_microphone",
-      "leave_room",
       "unload_models"
     ],
     "allow": [],
@@ -4233,7 +4224,6 @@
     "unordered": false,
     "forbid": [
       "mute_microphone",
-      "leave_room",
       "unload_models"
     ],
     "allow": [
@@ -4255,7 +4245,6 @@
     "unordered": false,
     "forbid": [
       "mute_microphone",
-      "leave_room",
       "unload_models"
     ],
     "allow": [],
@@ -4277,7 +4266,6 @@
     "unordered": false,
     "forbid": [
       "mute_microphone",
-      "leave_room",
       "unload_models"
     ],
     "allow": [],

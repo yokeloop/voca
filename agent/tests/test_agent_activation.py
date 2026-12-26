@@ -19,6 +19,7 @@ from tests.test_agent_approval import (
     until,
     waiting,
 )
+from tests.test_agent_tools import FakeBrowser
 from tests.test_agent_turn import (
     SORTER_PROMPT,
     FakeSorter,
@@ -30,7 +31,7 @@ from tests.test_agent_turn import (
     texts,
 )
 from voca.config import ActivationConfig
-from voca.conversation.agent import WAIT_TEXT, VocaAgent
+from voca.conversation.agent import LEAVING, WAIT_TEXT, VocaAgent
 from voca.conversation.approval_stream import EXIT_TEXT
 from voca.conversation.verdict import Sorted
 
@@ -308,29 +309,47 @@ def test_end_route_ignored_when_off(
     assert modes(stand.events) == []
 
 
-@pytest.mark.parametrize("text", ["Отключись", "Всё, отключайся, на сегодня хватит"])
+@pytest.mark.parametrize("text", ["Отключись"])
 def test_leave_command_not_ended_by_route(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, text: str
 ) -> None:
     end = Sorted("reply", 0.9, 40, route="end", route_confidence=0.95)
-    stand = Stand(tmp_path, sorter=FakeSorter({text: end}), agent_kwargs=ACTIVE)
+    stand = Stand(
+        tmp_path,
+        sorter=FakeSorter({text: end}),
+        agent_kwargs=ACTIVE,
+        browser=FakeBrowser(),
+    )
     session = attach(monkeypatch, stand)
     stopped, out = ended(stand, text)
     assert texts(out) == [text]
-    assert not stopped
-    assert session.calls == []
+    assert stopped
+    assert [call[0] for call in session.calls] == [LEAVING]
     assert stand.agent.mode == "talk"
+
+
+def test_leave_word_ended_by_route(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Всё, отключайся, на сегодня хватит"
+    stand = Stand(tmp_path, sorter=FakeSorter({text: END}), agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    stopped, out = ended(stand, text)
+    assert texts(out) == [text]
+    assert stopped
+    assert [call[0] for call in session.calls] == [WAIT_TEXT]
+    assert stand.agent.mode == "wait"
 
 
 def test_leave_command_not_ended_by_stop_phrase(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     kwargs = {**ACTIVE, "stop_phrases": frozenset({("отключись",)})}
-    stand = Stand(tmp_path, agent_kwargs=kwargs)
+    stand = Stand(tmp_path, agent_kwargs=kwargs, browser=FakeBrowser())
     session = attach(monkeypatch, stand)
     stopped, _ = ended(stand, "Отключись")
-    assert not stopped
-    assert session.calls == []
+    assert stopped
+    assert [call[0] for call in session.calls] == [LEAVING]
     assert stand.agent.mode == "talk"
 
 
@@ -498,7 +517,7 @@ def test_noise_end_kept_while_speaking(
 def test_noise_leave_kept_while_speaking(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    text = "Всё, отключайся."
+    text = "Отключись."
     noise = Sorted("noise", 0.9, 40, route="quick", route_confidence=0.9)
     sorter = FakeSorter({text: noise, "Угу.": noise})
     stand = Stand(tmp_path, sorter=sorter, agent_kwargs=ACTIVE)
@@ -515,6 +534,46 @@ def test_noise_leave_kept_while_speaking(
     assert texts(out) == [text]
     assert session.calls == []
     assert agent.mode == "talk"
+
+
+def test_noise_leave_word_dropped_while_speaking(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Всё, отключайся."
+    noise = Sorted("noise", 0.9, 40, route="quick", route_confidence=0.9)
+    stand = Stand(tmp_path, sorter=FakeSorter({text: noise}), agent_kwargs=ACTIVE)
+    session = attach(monkeypatch, stand)
+    agent = stand.agent
+
+    async def main() -> list[stt.SpeechEvent | str]:
+        agent._set_mode("talk", "call")
+        out = await through(agent, [final(text)], True)
+        await agent.stop_delegation()
+        return out
+
+    out = asyncio.run(main())
+    assert texts(out) == []
+    assert session.calls == []
+
+
+def test_noise_leave_kept_while_speaking_when_off(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    text = "Отключись."
+    noise = Sorted("noise", 0.9, 40, route="quick", route_confidence=0.9)
+    stand = Stand(tmp_path, sorter=FakeSorter({text: noise}))
+    session = attach(monkeypatch, stand)
+    agent = stand.agent
+
+    async def main() -> list[stt.SpeechEvent | str]:
+        out = await through(agent, [final(text)], True)
+        await agent.stop_delegation()
+        return out
+
+    out = asyncio.run(main())
+    assert texts(out) == [text]
+    assert session.calls == []
+    assert agent.mode == "off"
 
 
 def test_glued_reply_ends_by_its_route(
