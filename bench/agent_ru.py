@@ -98,7 +98,6 @@ TOOL_NAMES = frozenset(
         "unload_models",
         "load_models",
         "mute_microphone",
-        "leave_room",
         "get_time",
         "get_weather",
         "web_search",
@@ -111,7 +110,7 @@ TOOL_NAMES = frozenset(
         "skill_write",
     }
 )
-SILENT_TOOLS = frozenset({"unload_models", "mute_microphone", "leave_room"})
+SILENT_TOOLS = frozenset({"unload_models", "mute_microphone"})
 WORK = ("work",)
 LAUNCHED_MIN = 0.95
 OWN_MIN = 0.90
@@ -411,7 +410,7 @@ class Mocks:
                 "chars": 96,
                 "max_chars": 2200,
             }
-        if name in ("unload_models", "load_models", "mute_microphone", "leave_room"):
+        if name in ("unload_models", "load_models", "mute_microphone"):
             return {"ok": True}
         if name == "list_notifications":
             return {

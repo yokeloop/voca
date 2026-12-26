@@ -115,9 +115,11 @@ Scripts:
   `id` when no task runs) with the agent's error «Ничего не отправлено, Hermes всё ещё ждёт ответа: ответ на его вопрос агент передаёт сам и сам повторит вопрос. Ты не вызывай ни delegate, ни steer_task: скажи только, что агент сейчас повторит вопрос Hermes» and
   shows the question in `list_tasks`, `task_status` and `list_notifications`.
   The corpus `corpus/agent_ru.json` is the scenario set of the Nemotron tools
-  bench with VOCA names (120 scenarios; category `control`, VOCA-81: `v1`–`v4`
-  are voice commands for `mute_microphone`/`leave_room`, `v5`–`v9` retellings,
-  quotes and «как…» questions with the three silent tools in `forbid`; `v10` is
+  bench with VOCA names (120 scenarios; category `control`, VOCA-81: `v1`–`v2`
+  are voice commands for `mute_microphone`, `v3`–`v4` are «Отключись»-style
+  replies that the code handles before the model (VOCA-102), so they expect no
+  calls, `v5`–`v9` retellings,
+  quotes and «как…» questions with the two silent tools in `forbid`; `v10` is
   `work` with the same `forbid`; category `skill`, VOCA-96: `k1`–`k4` choose a
   skill by its description, `k5`–`k7` by its spoken name (`k7` is the only
   Latin slug), `k8`–`k9` are unrelated requests with `skill_read` in `forbid`,
@@ -131,7 +133,7 @@ Scripts:
   fixture skill through `SkillsTool`, an unknown name with `error`, and
   `skill_write` with a minimal answer (VOCA-95); the bench does not check
   writing skills. A scenario whose `calls` are all tools of
-  `SILENT_TOOLS` (`unload_models`, `mute_microphone`, `leave_room`; the code
+  `SILENT_TOOLS` (`unload_models`, `mute_microphone`; the code
   speaks the phrase, the model stays silent) passes with an empty final, and
   such a final is not counted in `empty_finals`. `--mode model` runs every scenario through the
   main model (up to six calls); `--mode gate` (the
