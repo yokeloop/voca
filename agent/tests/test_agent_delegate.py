@@ -2,7 +2,7 @@ import asyncio
 import itertools
 import json
 import shutil
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -485,6 +485,7 @@ class Stand:
         sorter: "RouteSorter | None" = None,
         route_threshold: float | None = None,
         skill_model: Summarizer | None = None,
+        agents: Sequence[tuple[str, str]] | None = None,
     ) -> None:
         directory = tmp_path / "instructions"
         shutil.copytree(EXAMPLE, directory, dirs_exist_ok=True)
@@ -514,6 +515,7 @@ class Stand:
             route_threshold=route_threshold,
             skills=SkillsTool(directory / "skills", SkillLimits()),
             skill_model=skill_model,
+            **({} if agents is None else {"agents": agents}),
         )
         self.service.on_change = self.agent.on_task_change
         self.history = asyncio.Event()
@@ -584,6 +586,67 @@ def test_delegate_returns_at_once(tmp_path: Path) -> None:
         assert session.calls == [
             ("Поручил Hermes: «сделай». Сообщу результат.", True, False)
         ]
+        await stand.agent.stop_delegation()
+
+    asyncio.run(main())
+
+
+def schemas(agent: VocaAgent) -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = []
+    for tool in agent.tools:
+        if isinstance(tool, llm.FunctionTool):
+            found.append(llm.utils.build_legacy_openai_schema(tool))
+        elif isinstance(tool, llm.RawFunctionTool):
+            found.append(tool.info.raw_schema)
+    return found
+
+
+def test_delegate_schema_single_agent(tmp_path: Path) -> None:
+    plain = schemas(Stand(tmp_path).agent)
+    assert any(item["function"]["name"] == "delegate" for item in plain)
+    assert schemas(Stand(tmp_path, agents=()).agent) == plain
+    one = Stand(tmp_path, agents=[("hermes", "Hermes agent.")]).agent
+    assert schemas(one) == plain
+    assert one.chat_ctx.copy().items == Stand(tmp_path).agent.chat_ctx.copy().items
+
+
+def test_delegate_many_agents(tmp_path: Path) -> None:
+    async def main() -> None:
+        stand = Stand(
+            tmp_path,
+            agents=[("hermes", "Hermes agent. Умения: Код."), ("mypi", "Задачи mypi.")],
+        )
+        second = FakeBackend()
+        stand.service.agents = {"hermes": stand.backend, "mypi": second}
+        second.created = ["run_m"]
+        second.runs["run_m"] = [RunState("run_m", TaskStatus.RUNNING)]
+        tools = [
+            tool
+            for tool in stand.agent.tools
+            if isinstance(tool, llm.FunctionTool) and tool.id == "delegate"
+        ]
+        assert len(tools) == 1
+        (tool,) = tools
+        schema = llm.utils.build_legacy_openai_schema(tool)["function"]
+        assert set(schema["parameters"]["properties"]) == {"task", "agent"}
+        assert "hermes — Hermes agent. Умения: Код." in schema["description"]
+        assert "mypi — Задачи mypi." in schema["description"]
+        assert "без него — hermes" in schema["description"]
+        stand.start(FakeSession())
+        stand.open()
+        reply = await asyncio.wait_for(tool(ctx("call-1"), "сделай", "mypi"), 1)
+        assert json.loads(reply.output) == {"id": "call-1", "event": "submitted"}
+        assert stand.repo.tasks["call-1"].agent == "mypi"
+        assert second.posts == [("call-1", "сделай")]
+        assert stand.backend.posts == []
+        with pytest.raises(ToolError, match="Нет агента nope; есть: hermes, mypi"):
+            await tool(ctx("call-2"), "сделай", "nope")
+        assert "call-2" not in stand.repo.tasks
+        stand.backend.created = ["run_h"]
+        stand.backend.runs["run_h"] = [RunState("run_h", TaskStatus.RUNNING)]
+        await asyncio.wait_for(tool(ctx("call-3"), "ещё"), 1)
+        assert stand.backend.posts == [("call-3", "ещё")]
+        assert stand.repo.tasks["call-3"].agent is None
         await stand.agent.stop_delegation()
 
     asyncio.run(main())

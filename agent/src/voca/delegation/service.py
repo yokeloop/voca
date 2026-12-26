@@ -1,6 +1,6 @@
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import Any, Literal
 
@@ -49,14 +49,21 @@ class DelegationService:
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
         on_change: Callable[[Task], None] | None = None,
+        agents: Mapping[str, DelegationBackend] | None = None,
     ) -> None:
         self.repo = repo
         self.backend = backend
+        self.agents = dict(agents or {})
         self.run_timeout = run_timeout
         self.answer_timeout = answer_timeout
         self.clock = clock
         self.sleep = sleep
         self.on_change = on_change
+
+    def _backend(self, task: Task) -> DelegationBackend:
+        if task.agent is not None:
+            return self.agents.get(task.agent, self.backend)
+        return self.backend
 
     async def _save(self, task: Task) -> Task:
         now = self.clock()
@@ -74,22 +81,37 @@ class DelegationService:
             raise TaskNotFound(key)
         return task
 
-    async def delegate(self, key: str, text: str, input: str | None = None) -> Task:
+    async def delegate(
+        self,
+        key: str,
+        text: str,
+        input: str | None = None,
+        agent: str | None = None,
+    ) -> Task:
+        if agent is not None and agent not in self.agents:
+            raise Unavailable(f"agent {agent}")
         task, created = await self.repo.insert(
-            Task(key, text, TaskStatus.QUEUED, created_at=self.clock(), input=input)
+            Task(
+                key,
+                text,
+                TaskStatus.QUEUED,
+                created_at=self.clock(),
+                input=input,
+                agent=agent,
+            )
         )
         if not created:
             return task
         if self.on_change is not None:
             self.on_change(task)
         try:
-            run_id = await self.backend.create_run(key, input or text)
+            run_id = await self._backend(task).create_run(key, input or text)
         except Rejected as error:
             await self._save(task.transition(TaskStatus.FAILED, error=UNAVAILABLE))
             raise Unavailable(error.reason) from error
         except OutcomeUnknown:
             try:
-                run_id = await self.backend.create_run(key, input or text)
+                run_id = await self._backend(task).create_run(key, input or text)
             except DelegationError as error:
                 await self._save(replace(task, error=UNAVAILABLE))
                 raise Unavailable(str(error)) from error
@@ -114,7 +136,9 @@ class DelegationService:
             run_id = task.run_id
             assert run_id is not None
             try:
-                state = await self.backend.get_run(run_id, stop_reason=task.stop_reason)
+                state = await self._backend(task).get_run(
+                    run_id, stop_reason=task.stop_reason
+                )
             except RunNotFound:
                 return await self._save(task.transition(TaskStatus.FAILED, error=LOST))
             except DelegationError:
@@ -123,7 +147,7 @@ class DelegationService:
             task = await self._apply(task, state)
             if state.status == TaskStatus.UNKNOWN and state.admission:
                 try:
-                    await self.backend.resolve_unknown(run_id, state.admission)
+                    await self._backend(task).resolve_unknown(run_id, state.admission)
                 except DelegationError:
                     pass
             if (
@@ -133,7 +157,7 @@ class DelegationService:
                 >= self.answer_timeout
             ):
                 try:
-                    await self.backend.clarify(run_id, task.question, NO_ANSWER)
+                    await self._backend(task).clarify(run_id, task.question, NO_ANSWER)
                 except DelegationError:
                     pass
             if not task.is_open:
@@ -148,7 +172,7 @@ class DelegationService:
             if task is None or not task.is_open or task.run_id is None:
                 return
             try:
-                async for event in self.backend.events(task.run_id, last_seq):
+                async for event in self._backend(task).events(task.run_id, last_seq):
                     seq = event.get("seq")
                     if isinstance(seq, int) and not isinstance(seq, bool):
                         last_seq = seq
@@ -214,7 +238,7 @@ class DelegationService:
             replace(task, stop_requested_at=self.clock(), stop_reason=STOP_TIMEOUT)
         )
         try:
-            state = await self.backend.stop(run_id, STOP_TIMEOUT)
+            state = await self._backend(task).stop(run_id, STOP_TIMEOUT)
         except DelegationError:
             state = None
         if state is not None and state.status in TERMINAL:
@@ -223,7 +247,9 @@ class DelegationService:
         while self.clock() < deadline:
             await self.sleep(POLL_S)
             try:
-                state = await self.backend.get_run(run_id, stop_reason=STOP_TIMEOUT)
+                state = await self._backend(task).get_run(
+                    run_id, stop_reason=STOP_TIMEOUT
+                )
             except RunNotFound:
                 return await self._save(task.transition(TaskStatus.FAILED, error=LOST))
             except DelegationError:
@@ -234,7 +260,7 @@ class DelegationService:
 
     async def _relaunch_refused(self, task: Task) -> None:
         try:
-            run_id = await self.backend.create_run(
+            run_id = await self._backend(task).create_run(
                 task.tool_call_id, task.input or task.text
             )
         except Rejected:
@@ -245,7 +271,7 @@ class DelegationService:
                 await self._save(task.transition(TaskStatus.FAILED, error=UNAVAILABLE))
             return
         try:
-            await self.backend.stop(run_id, STOP_TIMEOUT)
+            await self._backend(task).stop(run_id, STOP_TIMEOUT)
         except DelegationError:
             pass
         await self._save(
@@ -259,7 +285,7 @@ class DelegationService:
             )
             return False
         try:
-            run_id = await self.backend.create_run(
+            run_id = await self._backend(task).create_run(
                 task.tool_call_id, task.input or task.text
             )
         except Rejected:
@@ -299,7 +325,7 @@ class DelegationService:
         ):
             raise ApprovalNotActive(key)
         assert task.run_id is not None
-        await self.backend.approve(task.run_id, choice, task.approval)
+        await self._backend(task).approve(task.run_id, choice, task.approval)
         if choice == "deny":
             await self.repo.close_request(key, request_of(task), DENIED, self.clock())
 
@@ -324,7 +350,7 @@ class DelegationService:
         )
         state: RunState | None
         try:
-            state = await self.backend.stop(run_id, STOP_USER)
+            state = await self._backend(task).stop(run_id, STOP_USER)
         except DelegationError:
             state = None
         if state is None or state.status not in TERMINAL:
@@ -333,7 +359,9 @@ class DelegationService:
             while self.clock() < deadline:
                 await self.sleep(POLL_S)
                 try:
-                    polled = await self.backend.get_run(run_id, stop_reason=STOP_USER)
+                    polled = await self._backend(task).get_run(
+                        run_id, stop_reason=STOP_USER
+                    )
                 except RunNotFound:
                     break
                 except DelegationError:
@@ -359,7 +387,7 @@ class DelegationService:
             raise NotSteerable(key)
         if task.status == TaskStatus.WAITING_ANSWER and task.question is not None:
             assert task.run_id is not None
-            await self.backend.clarify(task.run_id, task.question, text)
+            await self._backend(task).clarify(task.run_id, task.question, text)
             return task.question
         await self.steer_running(key, text)
         return None
@@ -369,7 +397,7 @@ class DelegationService:
         if task.status != TaskStatus.RUNNING:
             raise NotSteerable(key)
         assert task.run_id is not None
-        await self.backend.steer(task.run_id, text)
+        await self._backend(task).steer(task.run_id, text)
 
     async def mark_delivered(self, key: str) -> Task:
         task = await self._get(key)

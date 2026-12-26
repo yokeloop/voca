@@ -1,0 +1,13 @@
+[Unit]
+Description=VOCA A2A bridge for the Hermes profile voca (VOCA-100)
+After=hermes-gateway-voca.service
+Wants=hermes-gateway-voca.service
+
+[Service]
+WorkingDirectory=@DIR@
+ExecStart=@DIR@/.venv/bin/hermes-a2a --host 172.20.0.1 --port 8644 --upstream http://172.20.0.1:8643 --public-url https://hermes-voca.priney.com/a2a --session-key voca
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

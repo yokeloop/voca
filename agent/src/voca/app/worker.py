@@ -48,7 +48,7 @@ from voca.conversation.agent import VocaAgent, records
 from voca.conversation.instructions import InstructionError, InstructionLoader
 from voca.conversation.memory_keeper import MemoryKeeper
 from voca.conversation.skills import skipped_rows
-from voca.delegation.hermes import HermesBackend
+from voca.delegation.a2a import A2ABackend, connect
 from voca.delegation.service import DelegationService
 from voca.delegation.sqlite import SqliteTaskRepository, TaskStoreError
 from voca.models.control import ModelControl
@@ -89,21 +89,22 @@ async def entrypoint(ctx: JobContext) -> None:
         logging.getLogger("voca.tasks").exception(
             "task store not opened: %s", settings.delegation.path
         )
-    backend: HermesBackend | None = None
+    backends: list[A2ABackend] = []
     delegation: DelegationService | None = None
-    if tasks is not None and settings.hermes_url and settings.hermes_key is not None:
-        backend = HermesBackend(
-            settings.hermes_url, settings.hermes_key.get_secret_value()
-        )
+    if tasks is not None:
+        backends = await connect(settings.delegation_agents(), os.environ)
+    if tasks is not None and backends:
         delegation = DelegationService(
             tasks,
-            backend,
+            backends[0],
+            agents={backend.name: backend for backend in backends},
             run_timeout=settings.delegation.run_timeout,
             answer_timeout=settings.delegation.answer_timeout_s,
         )
     elif tasks is not None:
         logging.getLogger("voca.tasks").warning(
-            "delegation off: VOCA_HERMES_URL or VOCA_HERMES_KEY not set"
+            "delegation off: no A2A agent (VOCA_HERMES_URL and VOCA_HERMES_KEY, "
+            "or [[delegation.agents]])"
         )
     restored = llm.ChatContext.from_dict(current.context)
     log.write(
@@ -174,6 +175,7 @@ async def entrypoint(ctx: JobContext) -> None:
         skills=SkillsTool(settings.instructions_dir / "skills", skill_limits(settings)),
         skill_model=skill_model,
         skill_context_items=settings.skills.context_items,
+        agents=[(backend.name, backend.description) for backend in backends],
     )
     active = ActiveDevice(
         ctx.room,
@@ -287,7 +289,7 @@ async def entrypoint(ctx: JobContext) -> None:
         await memory_model.close()
         await skill_model.close()
         save()
-        if backend is not None:
+        for backend in backends:
             await backend.aclose()
         await decider.aclose()
         await complete.aclose()

@@ -123,6 +123,19 @@ approval_timeout_s = 300
 approval_reminder_s = 60
 # Seconds the agent waits for the user's answer to a Hermes question; then VOCA answers «Пользователь не ответил.».
 answer_timeout_s = 300
+# A2A agents of delegate; the first one is the default, the keys come only from the variables named by token_env.
+# Without the list the agent "hermes" is built from VOCA_HERMES_URL/VOCA_HERMES_KEY:
+# card <URL>/.well-known/agent-card.json, JSON-RPC <URL>/a2a.
+# [[delegation.agents]]
+# name = "hermes"
+# card_url = "https://hermes-voca.priney.com/.well-known/agent-card.json"
+# token_env = "VOCA_HERMES_KEY"
+# url = "https://hermes-voca.priney.com/a2a"   (optional: default the JSONRPC address of the card)
+#
+# [[delegation.agents]]
+# name = "mypi"
+# card_url = "https://mypi.example/.well-known/agent-card.json"
+# token_env = "VOCA_MYPI_A2A_KEY"
 
 [models]
 # Model unload and load (voca models, /api/models, the unload_models and load_models tools).

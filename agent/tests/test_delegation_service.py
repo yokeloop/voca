@@ -1127,3 +1127,126 @@ def test_steer_with_question_refuses_running() -> None:
     with pytest.raises(NotSteerable):
         asyncio.run(service.steer("k", "синий", "p1"))
     assert backend.steers == []
+
+
+def make_agents() -> tuple[DelegationService, FakeRepo, FakeBackend, FakeBackend]:
+    repo = FakeRepo()
+    first = FakeBackend()
+    second = FakeBackend()
+    clock = FakeClock()
+    service = DelegationService(
+        repo,
+        first,
+        agents={"hermes": first, "mypi": second},
+        run_timeout=900,
+        clock=clock,
+        sleep=clock.sleep,
+    )
+    return service, repo, first, second
+
+
+def test_delegate_routes_by_agent() -> None:
+    service, repo, first, second = make_agents()
+    second.created = ["run_m"]
+    second.runs["run_m"] = [
+        state("run_m", TaskStatus.RUNNING),
+        state("run_m", TaskStatus.SUCCEEDED, result="готово"),
+    ]
+    second.streams["run_m"] = [[{"event": "tool.started", "seq": 1}]]
+
+    async def main() -> Task:
+        task = await service.delegate("k", "сделай", agent="mypi")
+        assert task.agent == "mypi"
+        _, done = await asyncio.gather(service.follow("k"), service.watch("k"))
+        return done
+
+    task = asyncio.run(main())
+    assert task.status == TaskStatus.SUCCEEDED
+    assert task.agent == "mypi"
+    assert repo.tasks["k"].agent == "mypi"
+    assert second.posts == [("k", "сделай")]
+    assert [run_id for run_id, _ in second.gets] == ["run_m", "run_m"]
+    assert second.follows[0] == ("run_m", None)
+    assert first.posts == []
+    assert first.gets == []
+    assert first.follows == []
+
+
+def test_recover_routes_by_agent() -> None:
+    service, repo, first, second = make_agents()
+    repo.tasks["r"] = Task(
+        "r", "a", TaskStatus.RUNNING, created_at=0, run_id="run_r", agent="mypi"
+    )
+    repo.tasks["q"] = Task("q", "b", TaskStatus.QUEUED, created_at=0, agent="mypi")
+    repo.tasks["h"] = Task("h", "c", TaskStatus.RUNNING, created_at=0, run_id="run_h")
+    second.runs["run_r"] = [state("run_r", TaskStatus.SUCCEEDED, result="r")]
+    second.created = ["run_q"]
+    second.runs["run_q"] = [state("run_q", TaskStatus.SUCCEEDED, result="q")]
+    first.runs["run_h"] = [state("run_h", TaskStatus.SUCCEEDED, result="h")]
+    asyncio.run(service.recover())
+    assert [repo.tasks[key].status for key in ("r", "q", "h")] == [
+        TaskStatus.SUCCEEDED
+    ] * 3
+    assert second.posts == [("q", "b")]
+    assert sorted(run_id for run_id, _ in second.gets) == ["run_q", "run_r"]
+    assert first.posts == []
+    assert [run_id for run_id, _ in first.gets] == ["run_h"]
+
+
+def test_cancel_and_approve_route_by_agent() -> None:
+    service, repo, first, second = make_agents()
+    repo.tasks["w"] = Task(
+        "w",
+        "a",
+        TaskStatus.WAITING_APPROVAL,
+        created_at=0,
+        run_id="run_w",
+        approval=APPROVAL,
+        agent="mypi",
+    )
+    repo.tasks["c"] = Task(
+        "c", "b", TaskStatus.RUNNING, created_at=0, run_id="run_c", agent="mypi"
+    )
+    repo.tasks["s"] = Task(
+        "s", "b", TaskStatus.RUNNING, created_at=0, run_id="run_s", agent="mypi"
+    )
+    second.stops = [state("run_c", TaskStatus.FAILED, error="cancelled")]
+
+    async def main() -> None:
+        await service.approve("w", "once")
+        await service.cancel("c")
+        await service.steer("s", "ещё")
+
+    asyncio.run(main())
+    assert second.approved == [("run_w", "once", APPROVAL)]
+    assert second.stopped == [("run_c", "user")]
+    assert second.steers == [("run_s", "ещё")]
+    assert first.approved == first.stopped == first.steers == []
+
+
+def test_unknown_agent_unavailable() -> None:
+    service, repo, first, second = make_agents()
+    with pytest.raises(Unavailable, match="agent nope"):
+        asyncio.run(service.delegate("k", "a", agent="nope"))
+    assert repo.tasks == {}
+    assert first.posts == second.posts == []
+
+
+def test_null_agent_uses_first() -> None:
+    service, repo, first, second = make_agents()
+    first.created = ["run_1"]
+    first.runs["run_1"] = [state("run_1", TaskStatus.SUCCEEDED, result="ok")]
+    first.runs["run_g"] = [state("run_g", TaskStatus.SUCCEEDED, result="g")]
+    repo.tasks["g"] = Task(
+        "g", "a", TaskStatus.RUNNING, created_at=0, run_id="run_g", agent="gone"
+    )
+
+    async def main() -> tuple[Task, Task]:
+        await service.delegate("k", "a")
+        return await service.watch("k"), await service.watch("g")
+
+    task, gone = asyncio.run(main())
+    assert task.agent is None
+    assert task.status == gone.status == TaskStatus.SUCCEEDED
+    assert first.posts == [("k", "a")]
+    assert second.posts == second.gets == []
